@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { CancelReview } from "@/features/imports/cancel-review";
 import { discardImport, saveReview } from "@/features/imports/save-review";
+import type { FoundItem } from "@/features/imports/stored-draft";
 import { useImport } from "@/features/imports/use-import";
 import { NotLoaded } from "@/features/recipes/not-loaded";
 import { useSettle } from "@/lib/live-query";
@@ -19,10 +20,11 @@ import { ImportPhoto } from "./import-photo";
 import {
   type Answer,
   amountWord,
+  askAboutMisfits,
+  choicesOf,
   type Found,
   firstAnswer,
   foundName,
-  type Identity,
   morePacks,
   named,
   questionOf,
@@ -71,18 +73,20 @@ export function StockReview({
 function Review({
   importId,
   photoIds,
-  items,
+  items: found,
   unusable,
   foods,
   note,
 }: {
   importId: string;
   photoIds: string[];
-  items: Found[];
+  items: FoundItem[];
   unusable: number[];
   foods: SavedFood[];
   note: string | null;
 }) {
+  // Decided once: no row turns into a question while somebody answers.
+  const [items] = useState(() => askAboutMisfits(found, foods));
   const [answers, setAnswers] = useState(() => items.map(firstAnswer));
   const [newIds] = useState(() => items.map(() => crypto.randomUUID()));
   const asked = useSheet<number>();
@@ -287,28 +291,10 @@ function WhichOne({
   foods: SavedFood[];
   onPick: (change: Partial<Answer>) => void;
 }) {
-  const options: Identity[] = item.alternatives.map((food) => ({
-    kind: "saved",
-    ...food,
-  }));
-  if (
-    item.match.kind === "existing" &&
-    !item.alternatives.some(
-      (food) =>
-        item.match.kind === "existing" && food.id === item.match.productId,
-    )
-  )
-    options.unshift({
-      kind: "saved",
-      id: item.match.productId,
-      name: item.match.name,
-    });
-  if (item.match.kind === "new")
-    options.push({ kind: "new", name: item.match.product.name });
   return (
     <>
       <Choices label={`Which one is ${item.draft.name}?`}>
-        {options.map((what) => (
+        {choicesOf(item, foods).map((what) => (
           <CheckRow
             key={what.kind === "saved" ? what.id : "new"}
             role="radio"

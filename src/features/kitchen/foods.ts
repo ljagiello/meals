@@ -1,5 +1,5 @@
 // Finding a saved food by the words somebody typed. Pure.
-import type { Location, NutritionSource } from "@/domain/drafts";
+import type { Location, NutritionSource, Per100g } from "@/domain/drafts";
 import { nameKey, nameWords } from "@/features/imports/alias";
 
 export type SavedFood = {
@@ -11,6 +11,8 @@ export type SavedFood = {
   barcode: string | null;
   /** Where its numbers come from. Only to know whether a label in a photo is better. */
   source: NutritionSource;
+  /** null = it has no numbers yet. */
+  per100g: Pick<Per100g, "proteinG" | "carbsG" | "fatG"> | null;
 };
 
 export const capital = (text: string): string =>

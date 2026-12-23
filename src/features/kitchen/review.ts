@@ -12,7 +12,10 @@ import type { FoundItem } from "@/features/imports/stored-draft";
 import { capital, exactFood, type SavedFood } from "./foods";
 import { THERE } from "./stock";
 
-export type Found = FoundItem;
+export type Found = FoundItem & {
+  /** The label in the photo cannot belong to the saved food that was matched. */
+  misfit?: true;
+};
 
 /** What a found food is: a saved one, or a new one with this name. */
 export type Identity =
@@ -29,6 +32,67 @@ export type Answer = {
   /** Somebody looked at it here, so it need not start as "Still there?". */
   looked: boolean;
 };
+
+/**
+ * How far apart kinds and brands of one food can be, in grams per 100 g. In USDA's numbers all yogurts, milks, breads, cuts of
+ * beef, rices and fish are closer than this; bread crumbs, dry beans instead of canned ones or protein powder are not.
+ */
+const SAME_FOOD = { proteinG: 10, carbsG: 20, fatG: 20 };
+
+/** The label numbers that Save would give to this saved food. */
+const labelFor = ({ nutrition }: Found, saved: SavedFood | undefined) =>
+  nutrition.from === "label" &&
+  saved &&
+  SOURCE_STRENGTH[saved.source] < SOURCE_STRENGTH.label
+    ? nutrition.per100g
+    : null;
+const fits = (
+  label: NonNullable<SavedFood["per100g"]>,
+  { per100g }: SavedFood,
+): boolean =>
+  per100g === null ||
+  (Math.abs(label.proteinG - per100g.proteinG) <= SAME_FOOD.proteinG &&
+    Math.abs(label.carbsG - per100g.carbsG) <= SAME_FOOD.carbsG &&
+    Math.abs(label.fatG - per100g.fatG) <= SAME_FOOD.fatG);
+
+/** A label that does not fit the matched food means that the match is probably wrong. Then somebody says which food it is. */
+export function askAboutMisfits(
+  items: FoundItem[],
+  foods: SavedFood[],
+): Found[] {
+  return items.map((item) => {
+    const { match } = item;
+    if (match.kind !== "existing" || item.needsLook) return item;
+    const saved = foods.find((food) => food.id === match.productId);
+    const label = labelFor(item, saved);
+    if (!label || !saved || fits(label, saved)) return item;
+    return { ...item, needsLook: true, include: false, misfit: true };
+  });
+}
+
+/** The answers to "Which one?": the matched food, similar ones, and the name that was read as something new. */
+export function choicesOf(item: Found, foods: SavedFood[]): Identity[] {
+  const { match, alternatives } = item;
+  const similar = alternatives.map(
+    (food): Identity => ({ kind: "saved", ...food }),
+  );
+  if (match.kind === "new")
+    return [...similar, { kind: "new", name: match.product.name }];
+  const { productId: id, name } = match;
+  const choices: Identity[] = alternatives.some((food) => food.id === id)
+    ? similar
+    : [{ kind: "saved", id, name }, ...similar];
+  // Two foods with one name could not be told apart later. Then it needs another name, and there is a field for that.
+  const read = foundName(item);
+  if (!item.misfit || nameKey(read) === nameKey(name)) return choices;
+  const other = foods.find((food) => nameKey(food.name) === nameKey(read));
+  return [
+    ...choices,
+    other
+      ? { kind: "saved", id: other.id, name: other.name }
+      : { kind: "new", name: read },
+  ];
+}
 
 export const foundName = (item: Found): string => capital(item.draft.name);
 
@@ -146,6 +210,7 @@ function foodToCreate(item: Found, name: string, id: string): ProductInput {
 /**
  * Everything Save writes. `newIds` are made once per review, one per item, so that a second try creates nothing twice.
  * A name is learned only when the photo was read without doubt: "cheese" must not mean cream cheese for ever.
+ * Numbers that do not fit a saved food are never written, whatever was tapped: a tap says which food it is, not that the label was read right.
  */
 export function reviewInput(
   items: Found[],
@@ -165,27 +230,26 @@ export function reviewInput(
     const answer = answers[i];
     if (!answer?.include || !answer.what) return;
     const { what } = answer;
-    const { draft, nutrition } = item;
+    const { draft, match } = item;
     let location: Location = item.location;
     let productId: string;
     if (what.kind === "saved") {
       productId = what.id;
       const saved = foods.find((food) => food.id === what.id);
       if (saved && draft.location === "unknown") location = saved.location;
-      const label = draft.label[0];
+      const label = labelFor(item, saved);
       if (
-        nutrition.from === "label" &&
-        nutrition.per100g &&
+        label &&
         saved &&
-        SOURCE_STRENGTH[saved.source] < SOURCE_STRENGTH.label &&
+        fits(label, saved) &&
         !input.nutrition.some((update) => update.productId === productId)
       )
         input.nutrition.push({
           productId,
           source: "label",
-          per100g: nutrition.per100g,
+          per100g: label,
           ref: null,
-          labelAsPrinted: label ?? null,
+          labelAsPrinted: draft.label[0] ?? null,
         });
     } else {
       const product = foodToCreate(item, what.name, newIds[i] ?? "");
@@ -203,11 +267,17 @@ export function reviewInput(
       }
     }
     const alias = aliasKey(scannedName(draft));
+    // A learned name that led to the wrong food moves on. The own name of a saved food never does.
+    const learns = item.misfit
+      ? match.kind === "existing" &&
+        match.how === "alias" &&
+        match.productId !== productId
+      : item.needsLook &&
+        draft.doubt !== "identity" &&
+        alias !== aliasKey(what.name);
     if (
-      item.needsLook &&
-      draft.doubt !== "identity" &&
+      learns &&
       alias !== "" &&
-      alias !== aliasKey(what.name) &&
       !input.aliases.some((other) => other.alias === alias)
     )
       input.aliases.push({ alias, productId });

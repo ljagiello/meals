@@ -8,6 +8,7 @@ const food = (name: string, ...aliases: string[]): SavedFood => ({
   aliases,
   barcode: null,
   source: "missing",
+  per100g: null,
 });
 const FOODS = [
   food("Eggs"),

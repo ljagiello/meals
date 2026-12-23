@@ -9,6 +9,8 @@ import { FoundItem } from "@/features/imports/stored-draft";
 import type { SavedFood } from "./foods";
 import {
   type Answer,
+  askAboutMisfits,
+  choicesOf,
   type Found,
   firstAnswer,
   morePacks,
@@ -30,6 +32,7 @@ const saved = (n: number, name: string, over: Partial<SavedFood> = {}) => ({
   aliases: [],
   barcode: null,
   source: "generic" as const,
+  per100g: null,
   ...over,
 });
 const FOODS: SavedFood[] = [
@@ -165,6 +168,100 @@ describe("what is asked", () => {
   test("typed words find a saved food", () => {
     expect(named("cream cheese", FOODS)).toMatchObject({ kind: "saved" });
     expect(named("feta", FOODS)).toEqual({ kind: "new", name: "Feta" });
+  });
+});
+
+describe("a label that does not fit the matched food", () => {
+  // Round numbers. The saved food has 10 g protein, 10 g carbs and 5 g fat.
+  const yogurt = saved(5, "Greek yogurt", {
+    per100g: { proteinG: 10, carbsG: 10, fatG: 5 },
+  });
+  const known = { kind: "saved", id: yogurt.id, name: yogurt.name } as const;
+  const label = (
+    numbers: Partial<Per100g>,
+    how: "name" | "alias" = "name",
+    name = "greek yogurt",
+  ) =>
+    found(name, {
+      match: { kind: "existing", productId: yogurt.id, name: yogurt.name, how },
+      nutrition: {
+        from: "label",
+        refName: null,
+        per100g: { ...NUMBERS, proteinG: 10, carbsG: 10, fatG: 5, ...numbers },
+      },
+    });
+  const review = (item: Found, food: SavedFood = yogurt) =>
+    askAboutMisfits([item], [food])[0] ?? item;
+  const asks = (item: Found, food?: SavedFood) => {
+    const seen = review(item, food);
+    return questionOf(seen, firstAnswer(seen)) === "which";
+  };
+
+  test("up to the limit it is another kind of the same food, and its numbers are taken over", () => {
+    for (const near of [{ proteinG: 20 }, { carbsG: 30 }, { fatG: 25 }]) {
+      const item = review(label(near));
+      expect(asks(label(near))).toBe(false);
+      expect(save([item], [answer(item)], [yogurt]).nutrition).toMatchObject([
+        { productId: yogurt.id, per100g: near },
+      ]);
+    }
+  });
+
+  test("beyond the limit it asks, and saves nothing until somebody answers", () => {
+    for (const far of [{ proteinG: 20.1 }, { carbsG: 30.1 }, { fatG: 25.1 }]) {
+      const item = review(label(far));
+      expect(asks(label(far))).toBe(true);
+      const result = save([item], [answer(item)], [yogurt]);
+      expect([result.nutrition, result.stock]).toEqual([[], []]);
+    }
+  });
+
+  test("no question when there is nothing to compare, or nothing would be replaced", () => {
+    const far = label({ proteinG: 80 });
+    const empty = { ...yogurt, source: "missing", per100g: null } as const;
+    expect(asks(far, empty)).toBe(false);
+    expect(asks(far, { ...yogurt, source: "manual" })).toBe(false);
+  });
+
+  test("the known food keeps its numbers, also when it is the answer", () => {
+    const item = review(label({ proteinG: 80 }));
+    const result = save([item], [answer(item, { what: known })], [yogurt]);
+    expect(result.nutrition).toEqual([]);
+    expect(result.stock).toMatchObject([{ productId: yogurt.id }]);
+    // The same goes for a saved food that is picked for an unsure one.
+    const guess = found("yogurt", {
+      ...unsure,
+      nutrition: label({ proteinG: 80 }).nutrition,
+    });
+    expect(
+      save([guess], [answer(guess, { what: known })], [yogurt]).nutrition,
+    ).toEqual([]);
+  });
+
+  test("the answers are the known food and the new one, but never two foods with one name", () => {
+    const powder = review(label({ proteinG: 80 }, "alias", "whey powder"));
+    expect(choicesOf(powder, [yogurt])).toEqual([
+      known,
+      { kind: "new", name: "Whey powder" },
+    ]);
+    const sameName = review(label({ proteinG: 80 }));
+    expect(choicesOf(sameName, [yogurt])).toEqual([known]);
+  });
+
+  test("a new food gets the label, and the known one keeps its name in later scans", () => {
+    const what = { kind: "new", name: "Whey powder" } as const;
+    const item = review(label({ proteinG: 80 }));
+    const result = save([item], [answer(item, { what })], [yogurt]);
+    expect(result.products).toMatchObject([
+      { id: ids[0], name: "Whey powder", nutritionSource: "label" },
+    ]);
+    expect(result.nutrition).toEqual([]);
+    expect(result.aliases).toEqual([]);
+    // A name that was learned wrongly moves on to the right food.
+    const learned = review(label({ proteinG: 80 }, "alias", "whey powder"));
+    expect(
+      save([learned], [answer(learned, { what })], [yogurt]).aliases,
+    ).toEqual([{ alias: "whey powder", productId: ids[0] }]);
   });
 });
 

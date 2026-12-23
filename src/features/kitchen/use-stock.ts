@@ -140,7 +140,7 @@ export const useSavedFoods = () =>
       const { data, error } = await createClient()
         .from("products")
         .select(
-          "id, name, location, barcode, nutrition_source, product_aliases(alias)",
+          "id, name, location, barcode, nutrition_source, protein_g, carbs_g, fat_g, product_aliases(alias)",
         )
         .is("archived_at", null)
         .eq("never_buy", false)
@@ -153,6 +153,16 @@ export const useSavedFoods = () =>
         aliases: food.product_aliases.map((row) => row.alias),
         barcode: food.barcode,
         source: food.nutrition_source as NutritionSource,
+        per100g:
+          food.protein_g === null ||
+          food.carbs_g === null ||
+          food.fat_g === null
+            ? null
+            : {
+                proteinG: food.protein_g,
+                carbsG: food.carbs_g,
+                fatG: food.fat_g,
+              },
       }));
     },
   });

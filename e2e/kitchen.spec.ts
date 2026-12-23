@@ -168,21 +168,22 @@ test("Gone on one phone is gone on the other within seconds, and Undo brings it 
   secondPhone,
 }) => {
   const id = await food("Loquat kefir");
-  // The page also refetches for other reasons, so the event itself is what counts.
+  // The page also refetches for other reasons, so the message about this change is what counts.
   const heard: string[] = [];
   secondPhone.on("websocket", (socket) =>
     socket.on("framereceived", ({ payload }) => heard.push(String(payload))),
   );
+  const listens = () =>
+    heard.some((text) =>
+      /"realtime:household:[^"]+","phx_reply",{"status":"ok"/.test(text),
+    );
   const changes = () =>
-    heard.filter((text) => /"table":"stock_items","type":"UPDATE"/.test(text))
-      .length;
+    heard.filter((text) => /"table": ?"stock_items"/.test(text)).length;
   await Promise.all([page.goto("/home"), secondPhone.goto("/home")]);
   const mine = page.getByRole("button", { name: "Loquat kefir" });
   const theirs = secondPhone.getByRole("button", { name: "Loquat kefir" });
   await expect(theirs).toBeVisible();
-  await expect
-    .poll(() => heard.some((text) => text.includes("Subscribed to PostgreSQL")))
-    .toBe(true);
+  await expect.poll(listens, { timeout: 15_000 }).toBe(true);
   expect(changes()).toBe(0);
 
   await mine.click();
@@ -1061,6 +1062,90 @@ test("another name for an unsure food, a failed save keeps the answers", async (
   await page.getByRole("button", { name: "Save" }).click();
   await page.waitForURL("**/home");
   expect(await savedAs("Quarkling")).toHaveLength(1);
+});
+
+test("a label that cannot belong to the known food asks which one, a close one is taken over quietly", async ({
+  page,
+}) => {
+  const numbers = (proteinG: number) => ({
+    kcal: 100,
+    proteinG,
+    carbsG: 5,
+    fatG: 2,
+    fiberG: null,
+    satFatG: null,
+    sugarsG: null,
+    sodiumMg: null,
+  });
+  /** A saved food with 10 g protein, and a photo with a label that says something else. */
+  const labelled = async (name: string, read: string, proteinG: number) => {
+    const id = randomUUID();
+    const nutrition = {
+      source: "database",
+      ref: null,
+      per100g: numbers(10),
+    } as const;
+    await db
+      .rpc("save_product", { p: productJson(newFood({ id, name, nutrition })) })
+      .throwOnError();
+    const item = seenFood({
+      draft: { name: read },
+      match: { kind: "existing", productId: id, name, how: "alias" },
+      nutrition: {
+        from: "label",
+        refName: null,
+        per100g: numbers(proteinG),
+      },
+    });
+    return { id, item };
+  };
+  const far = await labelled("Loquat kefir", "salsify", 80);
+  const known = await labelled("Quarkling", "quarkling", 80);
+  const near = await labelled("Loquat jam", "loquat jam", 12);
+  const { id } = await readImport(page, [far.item, known.item, near.item]);
+  await page.goto(reviewOf(id));
+
+  // The two that do not fit ask; the third is an ordinary row.
+  const asks = page.getByRole("button", { name: /Which one\?/ });
+  await expect(asks).toHaveText([/Salsify/, /Quarkling/]);
+  await expect(
+    page.getByRole("checkbox", { name: "Loquat jam" }),
+  ).toBeChecked();
+  await checkLook(page); // and no word about nutrition
+
+  await asks.first().click();
+  await expect(page.getByRole("radio")).toHaveText([/Loquat kefir/, /Salsify/]);
+  await checkLook(page);
+  await page.getByRole("radio", { name: /Salsify/ }).click();
+  await asks.click();
+  await page.getByRole("radio", { name: "Quarkling" }).click();
+  await page.getByRole("button", { name: "Save" }).click();
+  await page.waitForURL("**/home");
+
+  const { data } = await db
+    .from("products")
+    .select("name, protein_g, nutrition_source, stock_items(location)")
+    .in("name", ["Loquat jam", "Loquat kefir", "Quarkling", "Salsify"])
+    .order("name")
+    .throwOnError();
+  const there = [{ location: "fridge" }];
+  const row = (
+    name: string,
+    protein_g: number,
+    source: string,
+    at = there,
+  ) => ({
+    name,
+    protein_g,
+    nutrition_source: source,
+    stock_items: at,
+  });
+  expect(data).toEqual([
+    row("Loquat jam", 12, "label"),
+    row("Loquat kefir", 10, "database", []),
+    row("Quarkling", 10, "database"),
+    row("Salsify", 80, "label"),
+  ]);
 });
 
 test("photos without food lead to new ones", async ({ page }) => {
