@@ -10,7 +10,7 @@ import type {
   Unit,
 } from "../../domain/drafts.ts";
 import type { Raise } from "./ai/generate-recipe.ts";
-import { parseIngredientLine } from "./ai/ingredient-line.ts";
+import { parseIngredientLine, withoutBrackets } from "./ai/ingredient-line.ts";
 import type { PageRecipe } from "./ai/page-recipe.ts";
 import { checkLines, type LinesDraft } from "./ai/recipe-lines.ts";
 import { aisleOf, newFood } from "./food-facts.ts";
@@ -213,8 +213,7 @@ export function reviewDraft(
 const unread = (text: string): Row => ({
   text,
   name:
-    text
-      .replace(/\([^()]*\)/g, " ")
+    withoutBrackets(text)
       .replace(/^[\s\d½⅓⅔¼¾⅛.,/⁄–-]+(?:inch|cm|oz|ounce|g|lb|pound)?\b/i, "")
       .replace(/,.*$/, "")
       .replace(/\s+/g, " ")

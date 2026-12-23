@@ -26,6 +26,11 @@ describe("ingredient lines read by code alone", () => {
     ["half a lemon", [0.5, "piece", "lemon"]],
     ["a handful of basil", [1, "handful", "basil"]],
     ["Pinch of cayenne", [1, "pinch", "cayenne"]],
+    ["2 garlic cloves, minced", [2, "clove", "garlic"]],
+    [
+      "1 tbsp cooking/kosher salt ((for the water))",
+      [1, "tbsp", "cooking/kosher salt"],
+    ],
     ["Juice of 1 lime", [1, "piece", "lime"]],
     ["▢ 1 cup rice", [1, "cup", "rice"]],
   ])("%s", (line, expected) => {

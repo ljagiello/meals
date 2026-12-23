@@ -144,7 +144,8 @@ function nameIn(text: string): string {
 const NO_AMOUNT =
   /\b(to taste|to serve|to garnish|for (?:serving|garnish|dusting|frying|greasing|drizzling|sprinkling|the pan)|as needed|optional|pinch)\b|^(salt|pepper|kosher salt|freshly ground|sea salt|cooking spray|nonstick)/i;
 
-const clean = (line: string) => {
+/** Without prices and without what stands in brackets. */
+export const withoutBrackets = (line: string) => {
   let text = line.replace(/\$\d+(?:\.\d+)?\*?/g, "");
   while (/\([^()]*\)/.test(text)) text = text.replace(/\([^()]*\)/g, " "); // brackets inside brackets
   return text.replace(/\s+/g, " ").trim();
@@ -160,7 +161,7 @@ const found = (quantity: number, unit: Unit, text: string) => {
   const name = nameIn(text);
   // A digit, "each" or a second amount means that there is more in the line than was understood.
   return name.length < 2 ||
-    /\d|[½⅓⅔¼¾⅛⅜⅝⅞+/]|\beach\b|\bplus\b|^[-–]/i.test(name)
+    /\d|[½⅓⅔¼¾⅛⅜⅝⅞+]|\beach\b|\bplus\b|^[-–]/i.test(name)
     ? null
     : { quantity: Math.round(quantity * 1000) / 1000, unit, name };
 };
@@ -185,8 +186,10 @@ export function parseIngredientLine(line: string): ParsedLine | null {
     );
   const first = VAGUE.test(line.trim()) ? null : amount(text);
   if (!first) {
-    const name = nameIn(clean(text));
-    return NO_AMOUNT.test(clean(text)) && name.length > 1 && !/\d/.test(name)
+    const name = nameIn(withoutBrackets(text));
+    return NO_AMOUNT.test(withoutBrackets(text)) &&
+      name.length > 1 &&
+      !/\d/.test(name)
       ? { quantity: null, unit: "to_taste", name }
       : null;
   }
@@ -195,7 +198,7 @@ export function parseIngredientLine(line: string): ParsedLine | null {
   if (each) {
     const size = Number(each[1]);
     const unit = unitOf(each[2] ?? "")?.unit ?? "oz";
-    const after = clean(first.rest.slice(each[0].length));
+    const after = withoutBrackets(first.rest.slice(each[0].length));
     const pack = unitOf(after);
     const ounces =
       unit === "g" ? size / G_PER_OZ : unit === "lb" ? size * 16 : size;
@@ -212,7 +215,7 @@ export function parseIngredientLine(line: string): ParsedLine | null {
     );
   }
 
-  const rest = clean(first.rest);
+  const rest = withoutBrackets(first.rest);
   if (/^-\s*[a-z]/i.test(rest)) return null; // "1-inch piece": the number is a length, not a count
   let after = rest
     .replace(/^(?:-|–|to|or)\s*[\d½⅓⅔¼¾⅛.,/⁄ ]+/, " ") // range: keep the lower number
@@ -238,6 +241,8 @@ export function parseIngredientLine(line: string): ParsedLine | null {
       const herb = found(1, "piece", sized.slice(sprigs[0].length));
       return herb && { quantity: null, unit: "to_taste", name: herb.name };
     }
+    const cloves = /^(?:fresh )?garlic cloves?\b/i.exec(sized);
+    if (cloves) return found(first.value, "clove", "garlic");
     if (PIECE_WORDS.test(sized)) after = sized.replace(PIECE_WORDS, "");
     return found(first.value, "piece", after);
   }
