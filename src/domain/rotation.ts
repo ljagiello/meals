@@ -34,7 +34,11 @@ export type Context = {
   eaterIds: string[]; // who eats this meal; people who are away have no say
   neededDensity: number; // protein the adults need in this slot, in g per 100 kcal; 0 = nobody has targets yet
   // the other planned days, without the meal being replaced; dates[i] is the day of recipeIds[i]
-  plan: { recipeIds: string[]; mainProteinIds: string[]; dates?: (string | null)[] };
+  plan: {
+    recipeIds: string[];
+    mainProteinIds: string[];
+    dates?: (string | null)[];
+  };
   home: Record<string, "have" | "check" | "list">; // productId -> from home_check(): at home, maybe at home, already on the list
   reactions: Reaction[];
 };
