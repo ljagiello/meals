@@ -635,6 +635,40 @@ test("who eats what: rounded grams, a glass, nobody who is out", async ({
   await expect(page).toHaveURL(/\/$/);
 });
 
+test("something was different: less for one, and one more person who ate here after all", async ({
+  page,
+}) => {
+  await page.goto(`/plates/${dish.meal}`);
+  const sheet = page.getByRole("dialog");
+  const people = table(page).first();
+  await expect(people).toHaveText("Adult 1Teen");
+  await page.getByRole("button", { name: "Something was different" }).click();
+  await sheet.getByRole("button", { name: /^Teen/ }).click();
+  await checkLook(page);
+  await sheet.getByRole("radio", { name: "Less" }).click();
+  await expect(sheet.getByRole("button", { name: /^Teen/ })).toContainText(
+    "less",
+  );
+  await expect(page.locator(".toast")).toContainText("Teen: less");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(sheet.getByRole("button", { name: /^Teen/ })).toContainText(
+    "as planned",
+  );
+
+  await sheet.getByRole("button", { name: /^Adult 2/ }).click();
+  await sheet.getByRole("radio", { name: "Ate here" }).click();
+  await expect(page.locator(".toast")).toContainText("Adult 2: ate here");
+  await page.keyboard.press("Escape");
+  await expect(people).toHaveText("Adult 1Adult 2Teen");
+  await checkLook(page);
+  // Nobody is left with an empty plate.
+  const rice = table(page).filter({ hasText: "Rice" });
+  await expect(rice).toHaveText(/^Rice\d+ g\d+ g\d+ g$/);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(people).toHaveText("Adult 1Teen");
+  await expect(rice).toHaveText("Rice150 g300 g");
+});
+
 test("a weighed pot changes every plate, on both phones, and can be undone", async ({
   page,
   secondPhone,
