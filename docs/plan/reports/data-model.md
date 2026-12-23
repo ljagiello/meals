@@ -124,7 +124,7 @@ All are Postgres functions called with `rpc()`. They run as the signed-in user, 
 |---|---|---|
 | Every tap on a meal, and its Undo | `change_meal(id, mine, seen, steps)` | `saved`, and `saved` again for the same `id`. All steps are saved or none; see below |
 | New portions for planned meals, after a changed recipe or new targets | `resize_meals(meals)` | `saved` again. All or nothing. Refused if a meal is gone, was weighed, has a portion set by hand, or eats other leftovers than the phone thought; the app then reads the plan again and repeats, three tries in all |
-| Pot weighed | `weigh_component(id, grams, remember, seen_g)` | No answer; the same weight again is fine. Refused if the pot has another weight by now than `seen_g`, the one on the screen. With `remember` (the default) the recipe keeps the cooked weight for next time |
+| Pot weighed | `weigh_component(id, grams, remember, seen_g)` | No answer; the same weight again is fine. Refused if the pot has another weight by now than `seen_g`, the one on the screen; without `seen_g` nothing is compared. With `remember` (the default) the recipe keeps the cooked weight for next time |
 | Undo of that | `undo_weight(id, was)` | No answer; twice is fine. `was` is `{cooked_g, is_weighed, remembered_g, set_g}`: how it was before, and in `set_g` the weight that is taken back. Refused if the pot has another one by now. The recipe goes back to `remembered_g` only if it still has the weight of this pot |
 | App opens | `settle_past_meals()` | Number of past meals whose ingredients left the stock; then 0 |
 
@@ -137,7 +137,7 @@ The steps of `change_meal`. Most of them run a function that also works on its o
 | `cancel` | `cancel_meal(id, seen)` | Everybody eats out |
 | `leave` | `cancel_for_eater(id, seen, person, guess)` | One person eats out. Less is cooked, but never less than what is on the other plates. If the meal eats leftovers, the meal they come from gets smaller too, as long as that one is still ahead and not weighed. The last person leaving cancels the meal |
 | `remove` | `remove_meals(meals)` | Undo of new meals. Refused if a meal was weighed, has a portion set by hand, or another meal is waiting for its leftovers. The open list follows: what nobody bought goes, what was bought stays bought |
-| `record` | `record_intake(id, seen, entries, date, slot)` | What somebody ate. Replaces that person's record. A part can be named by its `position` in the dish. With `of`, the grams on the plate the phone saw, the amount follows the plate as it is now. `at` is when a record that comes back was made: food counted after that stays as counted |
+| `record` | `record_intake(id, seen, entries, date, slot)` | What somebody ate. Replaces that person's record. A part can be named by its `position` in the dish. With `of` next to its `grams`, the plate the phone saw, the amount follows the plate as it is now. `at`, in the entry, is when a record that comes back was made: food counted after that stays as counted |
 | `forget` | | No record any more: the meal counts as it was planned, and the stock follows |
 | `aside` | | Records that stay as they are while later steps write the meal, which is refused otherwise once somebody ate from it. Then the same records count again. Refused if somebody who ate the dish is no longer at the table |
 | `dislike`, `undislike` | | "Not for a while", and its Undo |
@@ -247,7 +247,7 @@ The steps of `change_meal`. Most of them run a function that also works on its o
 | `P0001` | There is a newer list | `reopen_shopping_list` |
 | `P0010` | The stock has changed since | `undo_answer` |
 | `P0010` | Somebody else has changed the recipe since | `save_recipe` |
-| `P0010` | Somebody has weighed the pot since. The Cook screen shows it as `changed_by_someone_else` | `weigh_component`, `undo_weight` |
+| `P0010` | The pot has another weight by now than the phone showed. The Cook screen shows it as `changed_by_someone_else` | `weigh_component`, `undo_weight` |
 | `P0002` | The line, list, shop, food, recipe, import, part or person is gone, or not this household's | `check_item`, `freeze_item`, `move_item`, `undo_answer`, `add_shopping_item` (no open list), `reopen_shopping_list`, `set_food`, `set_usual_meals`, `set_targets`, `save_recipe`, `save_import`, `weigh_component`, `undo_weight`, `record_intake` (a food in an entry) |
 | `22023` | Targets for a past day; "eaten as planned" without a planned meal; an unknown step | `set_targets`; `record_intake`; `change_meal` |
 | `22004` | No date given | `delete_eater_history` |
