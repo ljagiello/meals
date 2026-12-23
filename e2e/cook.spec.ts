@@ -235,8 +235,8 @@ const anotherDish = async (client: Client) =>
       .throwOnError()
   ).data;
 
-/** As an import leaves a line that nobody gave an amount. */
-const forgetHowMuch = async (food: (typeof FOODS)[number]) => {
+type Food = (typeof FOODS)[number];
+const changeAmount = async (food: Food, grams: number | null) => {
   const { data } = await db
     .from("products")
     .select("id")
@@ -246,14 +246,16 @@ const forgetHowMuch = async (food: (typeof FOODS)[number]) => {
   await db
     .from("recipe_ingredients")
     .update({
-      quantity: null,
-      grams: null,
-      unit: "to_taste",
-      amount_open: true,
+      quantity: grams,
+      grams,
+      unit: grams === null ? "to_taste" : "g",
+      amount_open: grams === null,
     })
     .eq("product_id", data.id)
     .throwOnError();
 };
+/** As an import leaves a line that nobody gave an amount. */
+const forgetHowMuch = (food: Food) => changeAmount(food, null);
 
 const step = (page: Page, title: string) =>
   page.getByRole("heading", { name: title });
@@ -333,6 +335,14 @@ test("another day's dish: its own amounts, where it is from, and Plan it", async
     .throwOnError();
   await page.goto("/recipes");
   const row = page.locator("main a.row", { hasText: "Creamy snaps" });
+  await expect(row).toContainText("all at home");
+  // Nobody knows whether it is enough.
+  await forgetHowMuch("Sugar snaps");
+  await page.reload();
+  await expect(row).toBeVisible();
+  await expect(row).not.toContainText("all at home");
+  await changeAmount("Sugar snaps", 200);
+  await page.reload();
   await expect(row).toContainText("all at home");
   await row.click();
   await expect(page.getByText("25 minutes, for 3")).toBeVisible();

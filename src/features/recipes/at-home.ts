@@ -3,8 +3,10 @@
 /** What a recipe takes, for its own number of servings. */
 export type Takes = {
   productId: string;
-  /** null = "to taste". Nobody goes shopping for that, so it does not count. */
+  /** null = "to taste", unless isOpen. Nobody goes shopping for that, so it does not count. */
   grams: number | null;
+  /** Nobody has said how much yet. */
+  isOpen: boolean;
   usableFraction: number;
   neverBuy: boolean;
   optional: boolean;
@@ -15,18 +17,20 @@ export type Stock = {
   lowG: number;
   isStale: boolean;
 }[];
-/** Grams to buy per product. */
+/** Grams to buy per product. Infinity = nobody knows how much: no amount at home is surely enough, and nothing is surely left for the next meal. */
 export type Amounts = Map<string, number>;
 
 export function amountsOf(takes: Takes, factor: number): Amounts {
   const sum: Amounts = new Map();
-  for (const line of takes)
-    if (line.grams !== null && !line.neverBuy && !line.optional)
-      sum.set(
-        line.productId,
-        (sum.get(line.productId) ?? 0) +
-          (line.grams * factor) / line.usableFraction,
-      );
+  for (const line of takes) {
+    if (line.neverBuy || line.optional) continue;
+    const grams = line.isOpen ? Number.POSITIVE_INFINITY : line.grams;
+    if (grams === null) continue;
+    sum.set(
+      line.productId,
+      (sum.get(line.productId) ?? 0) + (grams * factor) / line.usableFraction,
+    );
+  }
   return sum;
 }
 

@@ -20,7 +20,7 @@ const listQuery = queryOptions({
         .from("recipes")
         .select(
           `id, title, short_title, total_minutes, servings, recipe_ratings (rating),
-           recipe_components (id, recipe_ingredients (grams, optional, products (id, usable_fraction, never_buy)))`,
+           recipe_components (id, recipe_ingredients (grams, amount_open, optional, products (id, usable_fraction, never_buy)))`,
         )
         .is("archived_at", null),
       supabase.from("recipe_nutrition").select("recipe_id, last_cooked_on"),
@@ -40,12 +40,13 @@ const listQuery = queryOptions({
       lastCookedOn: last.get(row.id) ?? null,
       parts: row.recipe_components.map((part) => ({
         id: part.id,
-        takes: part.recipe_ingredients.map(({ grams, optional, products }) => ({
-          productId: products.id,
-          grams,
-          optional,
-          usableFraction: products.usable_fraction,
-          neverBuy: products.never_buy,
+        takes: part.recipe_ingredients.map((line) => ({
+          productId: line.products.id,
+          grams: line.grams,
+          isOpen: line.amount_open,
+          optional: line.optional,
+          usableFraction: line.products.usable_fraction,
+          neverBuy: line.products.never_buy,
         })),
       })),
     }));

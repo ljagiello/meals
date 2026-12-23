@@ -8,7 +8,7 @@ import {
 
 const recipe = (
   id: string,
-  takes: Record<string, number | null>,
+  takes: Record<string, number | null | "open">,
   more: Partial<ListedRecipe> = {},
 ): ListedRecipe => ({
   id,
@@ -23,7 +23,8 @@ const recipe = (
       id: `${id}-part`,
       takes: Object.entries(takes).map(([productId, grams]) => ({
         productId,
-        grams,
+        grams: grams === "open" ? null : grams,
+        isOpen: grams === "open",
         usableFraction: 1,
         neverBuy: false,
         optional: false,
@@ -115,6 +116,22 @@ test("food that an earlier meal takes is not at home for the next one", () => {
   expect(atHome(rows(recipes, soon, [there("rice", 900)]))).toHaveLength(3);
   const bigger = [meal("2026-12-22", "tonight", 2), ...soon.slice(1)];
   expect(atHome(rows(recipes, bigger, [there("rice", 500)]))).toEqual([]);
+});
+
+test("while nobody knows how much a dish takes, it is not all at home, nor is a later one with the same food", () => {
+  const stock = [there("rice", 5000), there("chicken", 5000)];
+  const recipes = [
+    recipe("asks", { rice: 300, chicken: "open" }),
+    recipe("salted", { rice: 300, salt: null }),
+    recipe("chicken", { chicken: 300 }),
+  ];
+  expect(atHome(rows(recipes, [], stock)).toSorted()).toEqual([
+    "chicken",
+    "salted",
+  ]);
+  expect(atHome(rows(recipes, [meal("2026-12-22", "asks")], stock))).toEqual([
+    "salted",
+  ]);
 });
 
 test("typing finds a recipe by any word of either name", () => {
