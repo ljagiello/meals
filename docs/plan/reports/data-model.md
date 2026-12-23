@@ -73,6 +73,7 @@ erDiagram
 **What the names do not tell**
 - `eaters.user_id` is the account of that person. The first setup sets it for the adult who does it, "Which one are you?" for the other one. It is empty for somebody without a login.
 - `planned_meals.last_change` and `intake_meals.last_change` are the id of the change that wrote the meal or the record last (section 3).
+- `planned_meals.cooked_at` is when somebody first said that they ate the meal. Food counted after that stays as counted. It stays when that record goes and another one is left; `change_meal` empties it when nobody says any more that they ate it.
 - `recipes.version` changes with every save of the recipe (section 3).
 - `recipe_ingredients.amount_open` means nobody has said how much yet, so the recipe goes on asking "How many?". Without it, a main ingredient without grams would look like salt.
 - `usual_meals.size` keeps Small, Normal or Big. The numbers next to it follow that person's calorie target.
@@ -137,9 +138,9 @@ The steps of `change_meal`. Most of them run a function that also works on its o
 | `cancel` | `cancel_meal(id, seen)` | Everybody eats out |
 | `leave` | `cancel_for_eater(id, seen, person, guess)` | One person eats out. Less is cooked, but never less than what is on the other plates. If the meal eats leftovers, the meal they come from gets smaller too, as long as that one is still ahead and not weighed. The last person leaving cancels the meal |
 | `remove` | `remove_meals(meals)` | Undo of new meals. Refused if a meal was weighed, has a portion set by hand, or another meal is waiting for its leftovers. The open list follows: what nobody bought goes, what was bought stays bought |
-| `record` | `record_intake(id, seen, entries, date, slot)` | What somebody ate. Replaces that person's record. A part can be named by its `position` in the dish. With `of` next to its `grams`, the plate the phone saw, the amount follows the plate as it is now. `at`, in the entry, is when a record that comes back was made: food counted after that stays as counted |
+| `record` | `record_intake(id, seen, entries, date, slot)` | What somebody ate. Replaces that person's record. A part can be named by its `position` in the dish. With `of` next to its `grams`, the plate the phone saw (above 0), the amount follows the plate as it is now. `at`, in the entry, is when a record that comes back was made: food counted after that stays as counted |
 | `forget` | | No record any more: the meal counts as it was planned, and the stock follows |
-| `aside` | | Records that stay as they are while later steps write the meal, which is refused otherwise once somebody ate from it. Then the same records count again. Refused if somebody who ate the dish is no longer at the table |
+| `aside` | | Records that stay as they are while later steps write the meal, which is refused otherwise once somebody ate from it. Then the same records count again, except one that a later step wrote anew. Refused if somebody who ate the dish is no longer at the table, or if the meal has moved to another day or time |
 | `dislike`, `undislike` | | "Not for a while", and its Undo |
 
 **No screen uses** `confirm_meal(id, seen)`, "We ate this", and `unconfirm_meal(id)`, its Undo. They are optional: a planned meal counts as eaten once its day is over. `record_intake` without a meal (`id` null, with date and slot) is not used either.
@@ -215,7 +216,7 @@ The steps of `change_meal`. Most of them run a function that also works on its o
 - **What counts as a change:** dish, time, status, people, plates, sides, a weighed pot, new macros, and what somebody recorded. The end of the day and food leaving the stock do not count.
 - **`seen`** lists the meals the tap may write or disturb, with those linked to them as leftovers: `{id, status, change}`, where `change` is their `last_change` as the phone loaded it. If one of them has another by now, nothing is written. The same goes for a step that names a meal which is neither in `seen` nor last written by this phone, so new meals that arrive twice do not go over what the other phone did in between.
 - **`mine`** are the last 50 changes of this phone. What it wrote itself, it has seen, also before it has fetched again.
-- **What one person ate** needs no `seen`. The step carries `change`, and `was`, the change that wrote that person's record (null = there was none). Only that record has to be the same, so two people can say at the same moment what they ate. If the meal has changed since, grams of a part count only with `of`; without it the step is refused.
+- **What one person ate** needs no `seen`. The step carries `change`, and `was`, the change that wrote that person's record (null = there was none). Only that record has to be the same, so two people can say at the same moment what they ate. Only `record` and `forget` can do this, and an empty `change` counts as not seen. If the meal has changed since, grams of a part count only with `of`; without it the step is refused.
 - **Undo is a change of its own,** so it is refused, too, if somebody changed the meal meanwhile. It puts back the old plan of the meal, and of the meals linked to it as leftovers that nobody has eaten yet. It uses `save`, because `replace` would lose the leftover link. Records that are still there step aside; those that went are written again, with `at`. If one of them no longer fits the dish, the whole Undo is refused.
 
 **`expected`, inside a step and in `resize_meals`,** is the meal as the screen showed it: `{recipe_id, title, date, slot, status}`, built with `seenJson()`. The recipe alone is not enough: when two dinners trade places, each keeps its id and its recipe. Whoever writes or removes a whole meal also sends `eating`, the ids of the people at the table. Without it, they are not compared.
@@ -249,7 +250,7 @@ The steps of `change_meal`. Most of them run a function that also works on its o
 | `P0010` | Somebody else has changed the recipe since | `save_recipe` |
 | `P0010` | The pot has another weight by now than the phone showed. The Cook screen shows it as `changed_by_someone_else` | `weigh_component`, `undo_weight` |
 | `P0002` | The line, list, shop, food, recipe, import, part or person is gone, or not this household's | `check_item`, `freeze_item`, `move_item`, `undo_answer`, `add_shopping_item` (no open list), `reopen_shopping_list`, `set_food`, `set_usual_meals`, `set_targets`, `save_recipe`, `save_import`, `weigh_component`, `undo_weight`, `record_intake` (a food in an entry) |
-| `22023` | Targets for a past day; "eaten as planned" without a planned meal; an unknown step | `set_targets`; `record_intake`; `change_meal` |
+| `22023` | Targets for a past day; "eaten as planned" without a planned meal; an unknown step, or `of` not above 0 | `set_targets`; `record_intake`; `change_meal` |
 | `22004` | No date given | `delete_eater_history` |
 | `23505`, message `name taken` | Another food has that name; the detail says which | `set_food` |
 | `23505` | One person would eat two planned meals at the same time: the other phone planned that day a moment earlier. The Meals screens show it as `changed_by_someone_else` | `save_plan`, `replace_meal` |
@@ -441,7 +442,7 @@ CI runs all three on every pull request. It also replays the migrations on an em
 - **Food without a known amount** never gets one on the list or in the stock.
 - **One recipe, two people:** the later save is refused, and the same save sent twice is fine. A refused recipe leaves no new foods behind.
 - **A weighed pot:** a slip leaves nothing behind, whether it is taken back or typed again. Undo never takes back a newer weight, neither in the pot nor in the recipe.
-- **Past meals:** ingredients leave once, without a tap. Corrections and undo put the stock right. Food counted after dinner stays as counted, also when the record of the dinner goes and comes back.
+- **Past meals:** ingredients leave once, without a tap. Corrections and undo put the stock right. Food counted after dinner stays as counted, also when a record of the dinner changes, goes or comes back.
 - **SQL and TypeScript agree** on normal meals, Small and Big, macros, carbs with fiber, whole packs and a weighed pot.
 - **Two phones at the same moment,** on the real local database, 25 rounds each:
   - meals: confirm with confirm, confirm with replace
@@ -461,9 +462,10 @@ CI runs all three on every pull request. It also replays the migrations on an em
 2. **Assumed meals are only as true as the plan.** If nobody records that dinner was pizza, both the Nutrition page and the stock are wrong. The page counts them as "as planned", together with the ones somebody recorded so; only `day_totals` keeps the two apart. Assumed meals still take their food from the stock (DECISIONS 45), because amounts would otherwise never go down.
 3. **Today's dinner counts as "needed" until midnight,** unless somebody recorded it. A list made late in the evening can ask for a few things too many.
 4. **A leftover meal takes nothing from stock.** If it is canceled after the first meal was cooked, the food in the fridge is not tracked.
-5. **Undo after shopping can miss food.** If a meal used up the last of something, more was bought, and only then the meal is undone, the old amount does not come back. The app then asks to buy a little too much.
-6. **Two foods can still have the same name.** Only a rename is refused. A new food is matched with the saved ones by the screens, not by the database.
-7. **My own judgment, adjust after some use:**
+5. **A cooked meal used what its recipe says now.** If the recipe is changed after the dinner was cooked, the next record of that dinner, or the end of its day, corrects the food at home to the changed recipe.
+6. **Undo after shopping can miss food.** If a meal used up the last of something, more was bought, and only then the meal is undone, the old amount does not come back. The app then asks to buy a little too much.
+7. **Two foods can still have the same name.** Only a rename is refused. A new food is matched with the saved ones by the screens, not by the database.
+8. **My own judgment, adjust after some use:**
    - half a pack, or 250 g, for food without an amount
    - 7 and 60 days for "not seen for a while", and +-30% for rough amounts
    - 10:00, 14:00 and 20:00 as the end of a past meal, used only to decide whether a kitchen scan came before or after it
