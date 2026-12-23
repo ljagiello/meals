@@ -10,8 +10,6 @@ export type Coming = MealList & {
   usual: UsualMeal[];
   /** Without any recipe there is nothing to plan with. */
   hasRecipes: boolean;
-  today: IsoDate;
-  loadedAt: number;
 };
 
 /** Today and everything after it. */
@@ -30,8 +28,6 @@ export async function loadComing(
     meals: meals.data.map(toMeal).sort(byTime),
     usual,
     hasRecipes: recipes.data.length > 0,
-    today,
-    loadedAt: Date.now(),
   };
 }
 

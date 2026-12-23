@@ -5,20 +5,13 @@ import { useMemo } from "react";
 import { addDays, type IsoDate } from "@/lib/dates";
 import { useHousehold } from "@/lib/household";
 import { createClient } from "@/lib/supabase/client";
-import { type Coming, loadComing, loadEarlier, loadOne } from "./load-meals";
+import { loadComing, loadEarlier, loadOne, type MealList } from "./load-meals";
 import { loadDaySlots, loadKnowledge } from "./load-planning";
 import type { Meal } from "./meal";
 import type { Planning } from "./planner";
 
 /** Every list of planned meals on this phone. A change shows in all of them at once. */
 export const LISTS = ["meals", "list"] as const;
-/** What a meal, its people and its records are made of. Only pages listen, never sheets: one channel per screen. */
-export const MEAL_TABLES = [
-  "planned_meals",
-  "planned_meal_eaters",
-  "intake_meals",
-] as const;
-
 export const comingQuery = (today: IsoDate) =>
   queryOptions({
     queryKey: [...LISTS, "coming", today],
@@ -30,24 +23,30 @@ export const earlierQuery = (today: IsoDate, days: number) =>
     queryFn: () => loadEarlier(createClient(), addDays(today, -days), today),
   });
 
-/** One meal and the meals tied to it as leftovers. */
-export function useMeal(id: string | null): Meal | null | undefined {
+/** One meal and the meals tied to it as leftovers. undefined = still loading, null = there is no such meal. */
+export function useMeal(id: string | null): {
+  meal: Meal | null | undefined;
+  linked: Meal[];
+} {
   const client = useQueryClient();
   const { data } = useQuery({
     queryKey: [...LISTS, "one", id],
     queryFn: () => (id ? loadOne(createClient(), id) : { meals: [] }),
     enabled: id !== null,
     // The page that opened the sheet has it already.
-    placeholderData: () => ({
-      meals: client
-        .getQueriesData<{ meals: Meal[] }>({ queryKey: LISTS })
+    placeholderData: () => {
+      const meal = client
+        .getQueriesData<MealList>({ queryKey: LISTS })
         .flatMap(([, list]) => list?.meals ?? [])
-        .filter((meal) => meal.plan.id === id)
-        .slice(0, 1),
-    }),
+        .find((one) => one.plan.id === id);
+      return meal && { meals: [meal] };
+    },
   });
-  if (id === null) return null;
-  return data && (data.meals.find((meal) => meal.plan.id === id) ?? null);
+  if (id === null) return { meal: null, linked: [] };
+  return {
+    meal: data && (data.meals.find((meal) => meal.plan.id === id) ?? null),
+    linked: data?.meals ?? [],
+  };
 }
 
 const knowledgeQuery = (today: IsoDate) =>
@@ -61,38 +60,52 @@ const daySlotsQuery = (from: IsoDate, to: IsoDate) =>
     queryFn: () => loadDaySlots(createClient(), from, to),
   });
 
-/** What the planner knows about these days; undefined while loading. Every sheet that plans uses this one. */
-export function usePlanning(days: { from: IsoDate; to: IsoDate } | null) {
+/** Further ahead nobody has recorded anything. */
+const AHEAD = 21;
+/** What the planner knows, for a coming date or for one past day. `planning` is undefined while loading; `load` waits for it. */
+export function usePlanning(date: IsoDate) {
   const { today } = useHousehold();
-  const enabled = days !== null;
-  const { from, to } = days ?? { from: today, to: today };
-  const knowledge = useQuery({ ...knowledgeQuery(today), enabled });
-  const slots = useQuery({ ...daySlotsQuery(from, to), enabled });
+  const client = useQueryClient();
+  const isPast = date < today;
+  const knows = knowledgeQuery(today);
+  const ate = isPast
+    ? daySlotsQuery(date, date)
+    : daySlotsQuery(today, addDays(today, AHEAD));
+  const knowledge = useQuery(knows);
+  const daySlots = useQuery(ate);
   const planning = useMemo(
     (): Planning | undefined =>
-      knowledge.data && slots.data
-        ? { ...knowledge.data, daySlots: slots.data }
+      knowledge.data && daySlots.data
+        ? { ...knowledge.data, daySlots: daySlots.data }
         : undefined,
-    [knowledge.data, slots.data],
+    [knowledge.data, daySlots.data],
   );
-  return {
-    planning: enabled ? planning : undefined,
-    isFailed: !planning && (knowledge.isError || slots.isError),
+  const load = async (): Promise<Planning> => {
+    if (planning) return planning;
+    const [known, slots] = await Promise.all([
+      client.ensureQueryData(knows),
+      client.ensureQueryData(ate),
+    ]);
+    return { ...known, daySlots: slots };
   };
+  return { planning, load };
 }
 
 /** The coming meals and who plans them. */
-export function useSituation(initial?: Coming) {
+export function useSituation() {
   const { today, eaters, cooldownDays } = useHousehold();
-  const { data, isError } = useQuery({
+  const { data, isError, refetch } = useQuery({
     ...comingQuery(today),
-    // From the server, for the first look. After midnight, or on the way back to this page, it is old.
-    initialData: initial?.today === today ? initial : undefined,
-    initialDataUpdatedAt: initial?.loadedAt,
+    placeholderData: (old) => old, // after midnight the meals stay on the screen while they are fetched again
   });
   const situation = useMemo(
     () => ({ eaters, cooldownDays, meals: data?.meals ?? [] }),
     [eaters, cooldownDays, data],
   );
-  return { situation, coming: data, isFailed: isError && !data };
+  return {
+    situation,
+    coming: data,
+    isFailed: isError && !data,
+    retry: () => void refetch(),
+  };
 }

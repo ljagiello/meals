@@ -1,0 +1,211 @@
+"use client";
+
+import { useState } from "react";
+import {
+  estimateTypedMeal,
+  readTypedMeal,
+} from "@/features/imports/typed-meal";
+import { useHousehold } from "@/lib/household";
+import { AddField } from "@/ui/field";
+import { CheckRow, Choices } from "@/ui/row";
+import { ateHere, recordEaten } from "./changes";
+import { type Ate, howOf, isOut, sizeOf } from "./eaten";
+import { EATING_OUT, type EstimatedMeal, type Meal } from "./meal";
+import {
+  type Dish,
+  findDishes,
+  joinMeal,
+  plateOfDish,
+  sizedMeal,
+} from "./planner";
+import { useChange, usePlannedChange } from "./use-change";
+import { usePlanning, useSituation } from "./use-meals";
+
+const SIZES = ["small", "normal", "big"] as const;
+
+/** "What did Teen eat?" A tap applies at once and goes back to the meal. */
+export function PersonAte({
+  meal,
+  linked,
+  eater,
+  onDone,
+}: {
+  meal: Meal;
+  linked: Meal[];
+  eater: { id: string; name: string };
+  onDone: () => void;
+}) {
+  const { eaters } = useHousehold();
+  const { situation } = useSituation();
+  const { date, slot } = meal.plan;
+  const { planning, load } = usePlanning(date);
+  const change = useChange();
+  const plannedChange = usePlannedChange(load);
+  const [text, setText] = useState("");
+
+  const isAway = isOut(meal, eater.id);
+  const ate = howOf(meal, eater.id) ?? { how: isAway ? "out" : "planned" };
+  const say = (next: Ate, words: string) => {
+    onDone();
+    if (next.how !== ate.how || next.how === "other")
+      change(recordEaten(meal, eater.id, next, `${eater.name}: ${words}`));
+  };
+  const known = { eaters, meals: [...linked, ...situation.meals] };
+  const here = () => {
+    onDone();
+    void plannedChange((planning) =>
+      ateHere(
+        meal,
+        eater.id,
+        joinMeal(planning, known, meal, eater.id),
+        linked,
+        `${eater.name}: ate here`,
+      ),
+    );
+  };
+
+  const typed = text.trim();
+  const dishes = typed && planning ? findDishes(planning, typed) : [];
+  const dish = ({ recipe, shortTitle }: Dish) => {
+    onDone();
+    const title = shortTitle ?? recipe.title;
+    void plannedChange((planning) =>
+      recordEaten(
+        meal,
+        eater.id,
+        {
+          how: "other",
+          title,
+          guess: plateOfDish(planning, known, {
+            date,
+            slot,
+            recipeId: recipe.id,
+            eaterId: eater.id,
+          }),
+        },
+        `${eater.name}: ${title}`,
+      ),
+    );
+  };
+  const words = (title: string) => {
+    onDone();
+    void plannedChange((planning) =>
+      recordEaten(
+        meal,
+        eater.id,
+        {
+          how: "other",
+          title,
+          guess: sizedMeal(planning, eater.id, date, slot, "normal", title),
+        },
+        `${eater.name}: ${title}`,
+        async () =>
+          estimateTypedMeal({
+            text: title,
+            foods: await readTypedMeal(title),
+            eaterId: eater.id,
+            date,
+            slot,
+          }),
+      ),
+    );
+  };
+
+  // How big a meal elsewhere was. Without a target nobody knows what a normal one is.
+  const title =
+    ate.how === "other" ? ate.title : ate.how === "out" ? EATING_OUT : null;
+  const sizes =
+    planning && title
+      ? {
+          small: sizedMeal(planning, eater.id, date, slot, "small", title),
+          normal: sizedMeal(planning, eater.id, date, slot, "normal", title),
+          big: sizedMeal(planning, eater.id, date, slot, "big", title),
+        }
+      : null;
+  const guess: EstimatedMeal | null =
+    ate.how === "other"
+      ? ate.guess
+      : (meal.plan.eaters.find((e) => e.eaterId === eater.id)?.estimate ??
+        null);
+
+  const options: { ate: Ate; label: string; words: string }[] = isAway
+    ? [
+        { ate: { how: "out" }, label: "Ate out", words: "ate out" },
+        { ate: { how: "nothing" }, label: "Nothing", words: "nothing" },
+      ]
+    : [
+        { ate: { how: "planned" }, label: "As planned", words: "as planned" },
+        { ate: { how: "less" }, label: "Less", words: "less" },
+        { ate: { how: "more" }, label: "More", words: "more" },
+        { ate: { how: "nothing" }, label: "Nothing", words: "nothing" },
+      ];
+  return (
+    <>
+      <Choices label={`What did ${eater.name} eat?`}>
+        {typed ? (
+          dishes.map((one) => (
+            <CheckRow
+              key={one.recipe.id}
+              role="radio"
+              checked={false}
+              onToggle={() => dish(one)}
+            >
+              {one.shortTitle ?? one.recipe.title}
+            </CheckRow>
+          ))
+        ) : (
+          <>
+            {options.map((option) => (
+              <CheckRow
+                key={option.label}
+                role="radio"
+                checked={option.ate.how === ate.how}
+                onToggle={() => say(option.ate, option.words)}
+              >
+                {option.label}
+              </CheckRow>
+            ))}
+            {isAway && meal.plan.title !== EATING_OUT ? (
+              <CheckRow role="radio" checked={false} onToggle={here}>
+                Ate here
+              </CheckRow>
+            ) : null}
+            {ate.how === "other" ? (
+              <CheckRow role="radio" checked onToggle={onDone}>
+                {ate.title}
+              </CheckRow>
+            ) : null}
+          </>
+        )}
+      </Choices>
+      <AddField
+        label="Something else"
+        placeholder="Something else"
+        onText={setText}
+        onSubmit={words}
+      />
+      {sizes?.normal && title && !typed ? (
+        <section className="section">
+          <h2 className="pl-axis">How big?</h2>
+          <Choices label="How big?">
+            {SIZES.map((size) => (
+              <CheckRow
+                key={size}
+                role="radio"
+                checked={sizeOf(guess, sizes) === size}
+                onToggle={() =>
+                  say(
+                    { how: "other", title, guess: sizes[size] },
+                    `${size} meal`,
+                  )
+                }
+              >
+                <span className="capitalize">{size}</span>
+              </CheckRow>
+            ))}
+          </Choices>
+        </section>
+      ) : null}
+    </>
+  );
+}

@@ -1,0 +1,99 @@
+// Dates, names and remarks as the meal screens write them. Pure.
+import type { Slot } from "@/domain/drafts";
+import type { IsoDate } from "@/lib/dates";
+import type { Eater } from "@/lib/household";
+import { type Ate, howOf, isOut } from "./eaten";
+import { isEveryoneOut, type Meal } from "./meal";
+import { type UsualMeal, usuallyAway } from "./planner";
+
+const format = (date: IsoDate, how: Intl.DateTimeFormatOptions) =>
+  new Intl.DateTimeFormat("en-US", { ...how, timeZone: "UTC" }).format(
+    new Date(`${date}T00:00:00Z`),
+  );
+const number = (date: IsoDate) => format(date, { day: "numeric" });
+/** "Thursday" */
+export const longDay = (date: IsoDate) => format(date, { weekday: "long" });
+/** "Thu 14" */
+export const shortDay = (date: IsoDate) =>
+  `${format(date, { weekday: "short" })} ${number(date)}`;
+/** "Thursday 14" */
+export const dayAndNumber = (date: IsoDate) =>
+  `${longDay(date)} ${number(date)}`;
+/** "January 14" */
+export const monthDay = (date: IsoDate) =>
+  format(date, { month: "long", day: "numeric" });
+
+/** The title of a sheet: "Thursday dinner", "Dinner tonight", "Lunch today". */
+export function mealTitle(today: IsoDate, date: IsoDate, slot: Slot): string {
+  if (date !== today) return `${longDay(date)} ${slot}`;
+  const name = `${slot.charAt(0).toUpperCase()}${slot.slice(1)}`;
+  return slot === "dinner" ? `${name} tonight` : `${name} today`;
+}
+/** The end of a message: "tonight", "today", "on Thursday". */
+export const when = (today: IsoDate, date: IsoDate, slot: Slot): string =>
+  date !== today
+    ? `on ${longDay(date)}`
+    : slot === "dinner"
+      ? "tonight"
+      : "today";
+
+/** "Adult 1", "Adult 1 and Teen", "Adult 1, Adult 2 and Teen". */
+export const listOf = (names: string[]): string =>
+  names.length < 2
+    ? (names[0] ?? "")
+    : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+
+export const whoIsOut = (meal: Meal, eaters: Eater[]): Eater[] =>
+  eaters.filter(({ id }) => isOut(meal, id));
+
+/** Next to a coming meal: only what is not as usual. A lunch at school every day is no news. */
+export function exceptions(
+  meal: Meal,
+  eaters: Eater[],
+  usual: UsualMeal[],
+): string {
+  if (isEveryoneOut(meal)) return "";
+  const { date, slot } = meal.plan;
+  const isUsual = ({ id }: Eater) =>
+    (usuallyAway(usual, id, date, slot) !== null) === isOut(meal, id);
+  const unusual = eaters.filter((eater) => !isUsual(eater));
+  const out = unusual.filter(({ id }) => isOut(meal, id));
+  if (out.length > 0) return `${listOf(out.map((e) => e.name))} out`;
+  return unusual.length > 0
+    ? `${listOf(unusual.map((e) => e.name))} at home`
+    : "";
+}
+
+const WORD: Record<Ate["how"], string> = {
+  planned: "",
+  less: "less",
+  more: "more",
+  nothing: "nothing",
+  out: "out",
+  other: "other",
+};
+/** Next to an earlier meal: "Teen more". Several people with different stories: only their names. */
+export function remarks(
+  meal: Meal,
+  eaters: Eater[],
+  usual: UsualMeal[],
+): string {
+  const said = eaters.flatMap(({ id, name }) => {
+    const ate = howOf(meal, id);
+    return ate && ate.how !== "out" ? [{ name, word: WORD[ate.how] }] : [];
+  });
+  if (said.length === 0) return exceptions(meal, eaters, usual);
+  const names = listOf(said.map((s) => s.name));
+  const [first] = said;
+  return said.every((s) => s.word === first?.word)
+    ? `${names} ${first?.word}`
+    : names;
+}
+
+/** What stands next to a name when a meal is opened. */
+export function ateWords(meal: Meal, eaterId: string): string {
+  const ate = howOf(meal, eaterId);
+  if (!ate) return isOut(meal, eaterId) ? "ate out" : "as planned";
+  if (ate.how === "other") return ate.title;
+  return ate.how === "out" ? "ate out" : WORD[ate.how];
+}

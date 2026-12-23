@@ -14,7 +14,13 @@ import {
   recordFrom,
   recordOf,
 } from "./eaten";
-import { type EatenRecord, linkedMeals, type Meal, seen } from "./meal";
+import {
+  type EatenRecord,
+  type EstimatedMeal,
+  linkedMeals,
+  type Meal,
+  seen,
+} from "./meal";
 import { leaveMeal, withNobody } from "./planner";
 
 type Client = ReturnType<typeof createClient>;
@@ -330,12 +336,16 @@ function forget(meal: Meal, eaterId: string): Step[] {
   ];
 }
 
-/** One person ate less, more, nothing or something else, or as planned after all. */
+/**
+ * One person ate less, more, nothing or something else, or as planned after all. `better` = a closer guess for typed words, which
+ * takes a moment; without an answer the one in `ate` counts.
+ */
 export function recordEaten(
   meal: Meal,
   eaterId: string,
   ate: Ate,
   text: string,
+  better?: () => Promise<EstimatedMeal | null>,
 ): Change {
   const before = recordOf(meal, eaterId);
   const isForgotten = ate.how === "planned" || ate.how === "out";
@@ -352,14 +362,25 @@ export function recordEaten(
           ? "cooked"
           : "planned",
   };
+  let guess: EstimatedMeal | null = null;
+  const steps = isForgotten
+    ? forget(meal, eaterId)
+    : write(
+        meal,
+        (m) =>
+          entryFor(
+            m,
+            eaterId,
+            ate.how === "other" && guess ? { ...ate, guess } : ate,
+          ),
+        ate.how === "less" || ate.how === "more" ? "changed" : "skipped",
+      );
+  if (better)
+    steps.unshift(async () => {
+      guess = await better().catch(() => null);
+    });
   return {
-    steps: isForgotten
-      ? forget(meal, eaterId)
-      : write(
-          meal,
-          (m) => entryFor(m, eaterId, ate),
-          ate.how === "less" || ate.how === "more" ? "changed" : "skipped",
-        ),
+    steps,
     show: swap(now),
     text,
     undo: () => ({

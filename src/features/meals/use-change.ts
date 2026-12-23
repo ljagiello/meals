@@ -1,0 +1,61 @@
+"use client";
+
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useSettle } from "@/lib/live-query";
+import { failureText } from "@/lib/outcome";
+import { createClient } from "@/lib/supabase/client";
+import { useToast } from "@/ui/toast";
+import { type Change, carryOut } from "./changes";
+import type { MealList } from "./load-meals";
+import type { Planning } from "./planner";
+import { LISTS } from "./use-meals";
+
+const MEALS = ["meals"] as const;
+
+/** Carries out one change: shows it at once, writes it, offers Undo, and goes back to the truth if it was refused. */
+export function useChange() {
+  const client = useQueryClient();
+  const settle = useSettle("meals");
+  const toast = useToast();
+  const { mutate } = useMutation({
+    mutationKey: MEALS,
+    scope: { id: "meals" },
+    mutationFn: (change: Change) => carryOut(change, createClient()),
+    onMutate: async (change) => {
+      await client.cancelQueries({ queryKey: LISTS });
+      const before = client.getQueriesData<MealList>({ queryKey: LISTS });
+      client.setQueriesData<MealList>(
+        { queryKey: LISTS },
+        (list) => list && { ...list, meals: change.show(list.meals) },
+      );
+      return before;
+    },
+    onSuccess: (_, { text, undo }) => {
+      if (text) toast({ text, undo: undo && (() => mutate(undo())) });
+    },
+    onError: (error, _, before) => {
+      // With other taps still waiting, going back would drop them from the screen. The last one fetches the truth.
+      if (client.isMutating({ mutationKey: MEALS }) === 1)
+        for (const [key, list] of before ?? []) client.setQueryData(key, list);
+      toast({ text: failureText(error) });
+    },
+    onSettled: settle,
+  });
+  return (change: Change) => mutate(change);
+}
+
+/** The same for changes that need the planner: waits for what it knows, if that is not there yet. */
+export function usePlannedChange(load: () => Promise<Planning>) {
+  const change = useChange();
+  const toast = useToast();
+  return async (make: (planning: Planning) => Change | string) => {
+    try {
+      const made = make(await load());
+      if (typeof made === "string") toast({ text: made });
+      else change(made);
+    } catch (error) {
+      console.error(error);
+      toast({ text: "Not saved. Try again." });
+    }
+  };
+}

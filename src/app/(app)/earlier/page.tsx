@@ -1,9 +1,8 @@
-import { Page } from "@/ui/page";
+import type { Metadata } from "next";
+import { EarlierScreen } from "@/features/meals/earlier-screen";
+
+export const metadata: Metadata = { title: "Earlier meals" };
 
 export default function EarlierPage() {
-  return (
-    <Page>
-      <h1>Earlier</h1>
-    </Page>
-  );
+  return <EarlierScreen />;
 }

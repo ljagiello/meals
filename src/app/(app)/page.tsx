@@ -1,9 +1,8 @@
-import { Page } from "@/ui/page";
+import type { Metadata } from "next";
+import { MealsScreen } from "@/features/meals/meals-screen";
+
+export const metadata: Metadata = { title: "Meals" };
 
 export default function MealsPage() {
-  return (
-    <Page tabs>
-      <h1>Meals</h1>
-    </Page>
-  );
+  return <MealsScreen />;
 }
