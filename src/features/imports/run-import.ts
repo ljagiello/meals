@@ -1,6 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Database, Json } from "../../lib/supabase/database.types.ts";
+import type { Database } from "../../lib/supabase/database.types.ts";
 import { homeFrom } from "./load-home.ts";
 import type { ImportErrorCode } from "./messages.ts";
 import { type ImportRow, readImport } from "./read-import.ts";
@@ -64,7 +64,7 @@ export async function runImport(
       result.ok
         ? {
             status: "ready",
-            draft: result.draft as Json,
+            draft: result.draft,
             model: result.used?.modelId ?? null,
             prompt_version: PROMPT_VERSION,
             input_tokens: result.used?.inputTokens ?? null,

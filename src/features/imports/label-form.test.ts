@@ -83,6 +83,10 @@ describe("the button says what is missing", () => {
     expect(missingInLabel(setNutrient(form, "protein", "g", 102))).toBe(
       "Check the numbers",
     );
+    // Each number alone is possible, but 100 g of food cannot hold 60 g and 50 g.
+    form = setNutrient(form, "protein", "g", 60);
+    form = setNutrient(form, "carbs", "g", 50);
+    expect(missingInLabel(form)).toBe("Check the numbers");
   });
   test("for a food that exists, the numbers are the point", () => {
     const existing = { id: crypto.randomUUID(), name: "Skyr" };
