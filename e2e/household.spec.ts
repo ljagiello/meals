@@ -129,11 +129,12 @@ base.describe("the first time", () => {
     ]);
     const { data: targets } = await client
       .from("eater_targets")
-      .select("kcal_target, protein_g")
+      .select("kcal_min, kcal_target, kcal_max, protein_g")
       .throwOnError();
     expect(targets).toEqual([
-      { kcal_target: 2000, protein_g: 100 },
-      { kcal_target: 2000, protein_g: 100 },
+      // The starting value; whoever is still growing gets none.
+      { kcal_min: 1850, kcal_target: 2000, kcal_max: 2150, protein_g: 100 },
+      { kcal_min: 1850, kcal_target: 2000, kcal_max: 2150, protein_g: 100 },
     ]);
     const { data: usual } = await client
       .from("usual_meals")
@@ -272,7 +273,19 @@ let teen: string;
 let adult: string;
 
 test.describe("the Household page", () => {
+  let errors: string[];
+  test.afterEach(() => expect(errors).toEqual([]));
   test.beforeEach(async ({ page }) => {
+    errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("console", (message) => {
+      // A request that a test cuts off is not a mistake of the page.
+      if (
+        message.type() === "error" &&
+        !message.text().startsWith("Failed to load resource")
+      )
+        errors.push(message.text());
+    });
     // What earlier runs changed.
     ({ client } = await signIn("household", 1));
     const { data: eaters } = await client

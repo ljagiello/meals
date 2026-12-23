@@ -13,7 +13,16 @@ listens() { curl --silent --output /dev/null --max-time 5 "$1"; }
 
 [ -d node_modules ] || stop_with "The packages are missing: run pnpm install, then pnpm demo again."
 command -v docker > /dev/null || stop_with "Docker is missing: install Docker Desktop and open it, then run pnpm demo again."
-docker info > /dev/null 2>&1 || stop_with "Docker is not running: open Docker Desktop, wait until it is ready, then run pnpm demo again."
+docker_ready() { docker info > /dev/null 2>&1; }
+if ! docker_ready; then
+  pgrep -f com.docker.backend > /dev/null || stop_with "Docker is not running: open Docker Desktop, then run pnpm demo again."
+  echo "Docker is starting. Waiting up to a minute."
+  for _ in {1..30}; do
+    docker_ready && break
+    sleep 2
+  done
+  docker_ready || stop_with "Docker is still not ready: look at Docker Desktop, then run pnpm demo again."
+fi
 
 : > "$LOG"
 if ! listens http://127.0.0.1:54321/auth/v1/health; then

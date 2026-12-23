@@ -40,6 +40,12 @@ Use `127.0.0.1`, not `localhost`: the session belongs to that address. `?as=samp
 
 GitHub runs all of them on every pull request, without any secret (`.github/workflows/ci.yml`).
 
+## Limits of this version
+
+- **Without a signal**, an open shopping list keeps working: ticks wait on the phone until they can be sent, and a tapped link opens when the signal is back. Opening the app anew or reloading a page needs a signal; without one the browser shows its own error page.
+- **One household.** Every signed-in member may open every photo. A second household needs new rules for photos first (`supabase/migrations/20261222000300_storage.sql`).
+- People and shops can be added and renamed. Removing one is only possible with Undo, right after adding.
+
 ## Change the database
 
 A change is a new file in `supabase/migrations`; files that are on `main` never change. Then:
