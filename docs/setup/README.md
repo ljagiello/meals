@@ -2,7 +2,7 @@
 
 For the owner. Do the steps in order; plan about two hours. Nothing in here goes into the repo: addresses and keys are typed into Supabase, Vercel and Google only.
 
-Two files help: [`owner-snippets.sql`](owner-snippets.sql) (snippets A to D) and [`outsider-tests.sql`](outsider-tests.sql). Run one piece at a time in the Supabase SQL editor. `<ref>` is the project id in the Supabase address. Why each step is there: [`infra.md`](../plan/reports/infra.md).
+Two files help: [`owner-snippets.sql`](owner-snippets.sql) (snippets A to D) and [`outsider-tests.sql`](outsider-tests.sql). Run one piece at a time in the Supabase SQL editor. Step 6 also needs this repo on your computer, after `pnpm install`. `<ref>` is the project id in the Supabase address. Why each step is there: [`infra.md`](../plan/reports/infra.md).
 
 ## Accounts
 
@@ -17,15 +17,22 @@ Two files help: [`owner-snippets.sql`](owner-snippets.sql) (snippets A to D) and
 3. Create a Pro organization and a project in **West US (North California)**: that exact region, not "Americas". **It cannot be changed later.** Turn the **Email** provider off and leave the other login switches as they are.
 4. Connect the GitHub repo and turn on "Deploy to production". Leave "Automatic branching" off. The next merge to `main` creates the tables; look under Database > Migrations that all of them are there.
 5. Run **snippet A** with your two addresses. Then, under Authentication > Hooks, turn on the access token hook: `private.hook_custom_access_token`.
+6. **Close live updates to strangers.** Under Realtime > Settings, turn **"Allow public access" off**. The two phones tell each other about changes through private channels, so the app doesn't need it. Check it in the folder of this repo, with the **publishable** key from Settings > API keys:
+
+   ```sh
+   node docs/setup/live-updates.mjs https://<ref>.supabase.co <publishable key>
+   ```
+
+   It must say `PASS`. No data depends on this switch, because the database sends nothing to public channels. It keeps strangers from opening channels at your cost.
 
 ## Google Cloud, as Workspace admin
 
-6. Create a project inside your organization. Set the audience to **Internal**. Create a "Web application" client with the redirect address `https://<ref>.supabase.co/auth/v1/callback`.
-7. In Supabase, turn Google on with that client id and secret. Site URL: `https://meals.jagiello.dev`. Redirect URL: `https://meals.jagiello.dev/auth/callback`.
+7. Create a project inside your organization. Set the audience to **Internal**. Create a "Web application" client with the redirect address `https://<ref>.supabase.co/auth/v1/callback`.
+8. In Supabase, turn Google on with that client id and secret. Site URL: `https://meals.jagiello.dev`. Redirect URL: `https://meals.jagiello.dev/auth/callback`.
 
 ## Vercel and Cloudflare
 
-8. In Vercel's team settings, opt out of AI training under Data Preferences. Import the repo, set Node to 26.x, and add these for **Production only**:
+9. In Vercel's team settings, opt out of AI training under Data Preferences. Import the repo, set Node to 26.x, and add these for **Production only**:
 
    | Name | Value |
    |---|---|
@@ -33,19 +40,23 @@ Two files help: [`owner-snippets.sql`](owner-snippets.sql) (snippets A to D) and
    | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Supabase > Settings > API keys, the **publishable** one. Never the secret one |
    | `OPEN_FOOD_FACTS_CONTACT` | Optional, for barcodes: an email alias of your choice |
 
-9. Buy AI Gateway credits and set a monthly budget. The app needs no key for it on Vercel.
-10. Add the domain `meals.jagiello.dev`, then create the CNAME that Vercel shows in Cloudflare, with the proxy **off**.
+10. **Required: a monthly budget for AI.** Buy AI Gateway credits. Then open AI Gateway > Budgets, choose **Projects**, and add a budget for this project, refreshed **monthly** ($20 is the suggestion). Leave Auto-reload off.
+    - **Why it is required:** the app has no limit per day. This budget is the only limit on what photos and recipe links can cost.
+    - **It must be a budget for the project (or the team).** The app calls the gateway without a key, and a budget for a key or a person doesn't count those calls.
+    - When it is used up, the gateway refuses, and everything can still be typed in. The last request may go slightly over ([Vercel](https://vercel.com/docs/ai-gateway/observability-and-spend/budgets)).
+    - **Check:** after the first photo, the amount spent beside the budget is no longer zero.
+11. Add the domain `meals.jagiello.dev`, then create the CNAME that Vercel shows in Cloudflare, with the proxy **off**.
 
 ## First login
 
-11. Both adults sign in once. Both see "This account isn't set up yet".
-12. Run **snippet C**: two rows, each with `jagiello.org` and `true`. Then **snippet B**: it must list **exactly your two addresses**.
-13. **Lock it:** turn on the second hook, `private.hook_before_user_created`, and turn new signups off.
-14. Check that nobody else gets in:
+12. Both adults sign in once. Both see "This account isn't set up yet".
+13. Run **snippet C**: two rows, each with `jagiello.org` and `true`. Then **snippet B**: it must list **exactly your two addresses**.
+14. **Lock it:** turn on the second hook, `private.hook_before_user_created`, and turn new signups off.
+15. Check that nobody else gets in:
     - Sign in on the live site with a personal Gmail. Google refuses with `org_internal`.
     - Run block 1 of `outsider-tests.sql`: six rows, all `DENIED`. Then block 2: a red message that starts with `PASS`. It is red on purpose.
     - Under Authentication, only Google is on, new signups are off and both hooks are on.
-15. Open the app and answer the short setup. The other adult opens it afterwards and is asked "Which one are you?".
+16. Open the app and answer the short setup. The other adult opens it afterwards and is asked "Which one are you?".
 
 On the iPhone: open the site in Safari, then Share > Add to Home Screen.
 
@@ -54,7 +65,7 @@ On the iPhone: open the site in Safari, then Share > Add to Home Screen.
 | What you see | What to do |
 |---|---|
 | Snippet B stops with a red error | Nobody was added. The message says what is missing |
-| The app says "This Google account can't open this app" in step 11, or snippet C shows another `hd` | Check the addresses of snippet A first. If they are right, stop: the rule in `private.google_account_allowed` needs a migration. The second hook comes last for this reason: with it on, a refused login leaves no row to look at |
+| The app says "This Google account can't open this app" in step 12, or snippet C shows another `hd` | Check the addresses of snippet A first. If they are right, stop: the rule in `private.google_account_allowed` needs a migration. The second hook comes last for this reason: with it on, a refused login leaves no row to look at |
 | The Vercel build fails and its log shows pnpm 9 | Set `ENABLE_EXPERIMENTAL_COREPACK=1` and deploy again ([Vercel](https://vercel.com/docs/package-managers)) |
 | No certificate after the CNAME exists | Run `dig CAA jagiello.dev`. If records exist, allow `letsencrypt.org` and `pki.goog` |
 | Vercel deploys a pull request | The `git` line in `vercel.json` is missing or not working. Only `main` may go live |
