@@ -127,8 +127,14 @@
     display: flex;
     align-items: baseline;
     justify-content: space-between;
-    gap: 12px;
+    flex-wrap: wrap-reverse;
+    gap: 0 12px;
     padding: 0 0 4px var(--axis);
+  }
+  /* A note without room beside a long name stands above it, in the empty space there. The rows below never move. */
+  .heading .small {
+    margin-top: -20px;
+    white-space: nowrap;
   }
   .small {
     font-size: 14px;
@@ -367,6 +373,10 @@
     border-radius: 14px;
     background: var(--color-ink);
     color: var(--color-white);
+  }
+  /* Over an open sheet it would cover rows, so it moves to the top. */
+  body:has(.sheet) .toast {
+    inset: calc(env(safe-area-inset-top) + 8px) 0 auto;
   }
   .toast .link {
     color: var(--color-white);
