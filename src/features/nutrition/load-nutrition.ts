@@ -1,0 +1,251 @@
+import "server-only";
+import { loadHousehold } from "@/features/household/load-household";
+import { addDays, type IsoDate } from "@/lib/dates";
+import type { Eater } from "@/lib/household";
+import { createClient } from "@/lib/supabase/server";
+import { isDate, type Period, periodOf } from "./period";
+import type { Day, Slot, Source } from "./summary";
+import { USUAL_DAYS } from "./summary";
+import type { TargetVersion } from "./targets";
+
+type Query = { [key: string]: string | string[] | undefined };
+const text = (value: string | string[] | undefined) =>
+  typeof value === "string" ? value : undefined;
+
+/** Who and which days the address asks for. Anything that does not exist falls back to the signed-in person and the latest week. */
+export async function readAddress(query: Query) {
+  const { household, serverToday: today } = await loadHousehold();
+  const { eaters, userId } = household;
+  const person =
+    eaters.find((eater) => eater.id === text(query.person)) ??
+    eaters.find((eater) => eater.userId === userId) ??
+    eaters[0];
+  if (!person) throw new Error("The household has no people");
+  const period = periodOf(
+    { range: text(query.range), from: text(query.from) },
+    today,
+  );
+  return { eaters, person, period, today };
+}
+
+const toTarget = (row: {
+  effective_from: string;
+  kcal_min: number;
+  kcal_target: number;
+  kcal_max: number | null;
+  protein_g: number;
+  carbs_g: number | null;
+  fat_g: number | null;
+  fiber_g: number | null;
+  review_on: string | null;
+}): TargetVersion => ({
+  from: row.effective_from,
+  kcalMin: row.kcal_min,
+  kcalTarget: row.kcal_target,
+  kcalMax: row.kcal_max,
+  proteinG: row.protein_g,
+  carbsG: row.carbs_g,
+  fatG: row.fat_g,
+  fiberG: row.fiber_g,
+  reviewOn: row.review_on,
+});
+
+/** Everything the page shows about one person. `days` reaches further back than the period, for the usual range. */
+export async function loadNutrition(person: Eater, { from, to }: Period) {
+  const supabase = await createClient();
+  const whose = { p_eater_id: person.id };
+  const [totals, slots, sources, targets, missing, planned, eaten] =
+    await Promise.all([
+      supabase
+        .rpc("day_totals", {
+          p_from: addDays(to, 1 - USUAL_DAYS),
+          p_to: to,
+          ...whose,
+        })
+        .order("date"),
+      supabase.rpc("day_slots", { p_from: from, p_to: to, ...whose }),
+      supabase.rpc("protein_sources", { p_from: from, p_to: to, ...whose }),
+      supabase.from("eater_targets").select().eq("eater_id", person.id),
+      supabase
+        .from("products")
+        .select("id, name, recipe_ingredients(count)")
+        .eq("nutrition_source", "missing")
+        .is("archived_at", null)
+        .order("name"),
+      supabase
+        .from("planned_meal_eaters")
+        .select("date")
+        .eq("eater_id", person.id)
+        .order("date")
+        .limit(1),
+      supabase
+        .from("intake_meals")
+        .select("date")
+        .eq("eater_id", person.id)
+        .order("date")
+        .limit(1),
+    ]);
+  for (const { error } of [
+    totals,
+    slots,
+    sources,
+    targets,
+    missing,
+    planned,
+    eaten,
+  ])
+    if (error) throw error;
+
+  const days = (totals.data ?? []).map(
+    (row): Day => ({
+      date: row.date,
+      kcal: row.kcal,
+      proteinG: row.protein_g,
+      carbsG: row.total_carbs_g,
+      fatG: row.fat_g,
+      proteinLow: row.protein_low,
+      proteinHigh: row.protein_high,
+      estimated: row.estimated > 0,
+      atLeast: row.label === "at_least",
+      fiberPartial: row.fiber_partial,
+    }),
+  );
+  const first = [...(planned.data ?? []), ...(eaten.data ?? [])]
+    .map(({ date }) => date)
+    .sort()[0];
+  return {
+    days,
+    shown: days.filter((day) => day.date >= from),
+    slots: (slots.data ?? []).map(
+      (row): Slot => ({
+        state: row.state,
+        estimated: row.is_estimate,
+        kcal: row.kcal,
+      }),
+    ),
+    sources: (sources.data ?? []).map(
+      (row): Source => ({
+        kind:
+          row.kind === "food" || row.kind === "dish" ? row.kind : "elsewhere",
+        name: row.name,
+        proteinG: row.protein_g,
+      }),
+    ),
+    targets: (targets.data ?? []).map(toTarget),
+    /** Foods the recipes use come first: they are the ones that make a day "at least". */
+    foodsWithoutNutrition: (missing.data ?? [])
+      .map(({ id, name, recipe_ingredients: used }) => ({
+        id,
+        name,
+        uses: used[0]?.count ?? 0,
+      }))
+      .sort((a, b) => b.uses - a.uses),
+    firstDate: first ?? null,
+  };
+}
+
+/** One meal on the page of a day. null = unknown. */
+export type DayMeal = {
+  slot: string;
+  mealId: string | null;
+  state: string;
+  title: string | null;
+  estimated: boolean;
+  atLeast: boolean;
+  kcal: number | null;
+  proteinG: number | null;
+  carbsG: number | null;
+  fatG: number | null;
+  kcalLow: number | null;
+  kcalHigh: number | null;
+  proteinLow: number | null;
+  proteinHigh: number | null;
+};
+
+export type DayTotal = Pick<
+  DayMeal,
+  | "atLeast"
+  | "estimated"
+  | "kcal"
+  | "proteinG"
+  | "carbsG"
+  | "fatG"
+  | "proteinLow"
+  | "proteinHigh"
+> & { fiberPartial: boolean };
+
+/** One past day of one person, or null if the address names no past day. */
+export async function loadDay(
+  person: Eater,
+  date: string,
+  today: IsoDate,
+): Promise<{ meals: DayMeal[]; total: DayTotal } | null> {
+  if (!isDate(date) || date >= today) return null;
+  const supabase = await createClient();
+  const range = { p_from: date, p_to: date, p_eater_id: person.id };
+  const [slots, totals, dishes] = await Promise.all([
+    supabase.rpc("day_slots", range),
+    supabase.rpc("day_totals", range).single(),
+    supabase.from("planned_meals").select("id, title").eq("date", date),
+  ]);
+  for (const { error } of [slots, totals, dishes]) if (error) throw error;
+  if (!totals.data) return null;
+  const dishOf = new Map(dishes.data?.map(({ id, title }) => [id, title]));
+  const order = ["breakfast", "lunch", "dinner"];
+  const meals = (slots.data ?? [])
+    .filter(({ state }) => state !== "none")
+    .sort((a, b) => order.indexOf(a.slot) - order.indexOf(b.slot))
+    .map((row): DayMeal => {
+      // For somebody who ate elsewhere, the dish of the others would be the wrong name.
+      const isOthersDish =
+        row.state === "away" && row.title === dishOf.get(row.planned_meal_id);
+      return {
+        slot: row.slot,
+        mealId: row.planned_meal_id,
+        state: row.state,
+        title: isOthersDish ? null : row.title,
+        estimated: row.is_estimate,
+        atLeast: row.missing_count > 0,
+        kcal: row.kcal,
+        proteinG: row.protein_g,
+        carbsG: row.total_carbs_g,
+        fatG: row.fat_g,
+        kcalLow: row.kcal_low,
+        kcalHigh: row.kcal_high,
+        proteinLow: row.protein_low,
+        proteinHigh: row.protein_high,
+      };
+    });
+  const { data: total } = totals;
+  return {
+    meals,
+    total: {
+      kcal: total.kcal,
+      proteinG: total.protein_g,
+      carbsG: total.total_carbs_g,
+      fatG: total.fat_g,
+      proteinLow: total.protein_low,
+      proteinHigh: total.protein_high,
+      estimated: total.estimated > 0,
+      atLeast: total.label === "at_least",
+      fiberPartial: total.fiber_partial,
+    },
+  };
+}
+
+/** Every version of everybody's targets, for "What the planner uses". */
+export async function loadTargets() {
+  const { household, serverToday: today } = await loadHousehold();
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("eater_targets").select();
+  if (error) throw error;
+  return {
+    today,
+    people: household.eaters.map((eater) => ({
+      ...eater,
+      versions: data
+        .filter((row) => row.eater_id === eater.id)
+        .map((row) => toTarget(row)),
+    })),
+  };
+}
