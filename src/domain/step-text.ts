@@ -71,6 +71,8 @@ const FRACTIONS: [number, string][] = [
   [3 / 4, "¾"],
 ];
 const DECIMAL = new Set<Unit>(["g", "kg", "oz", "lb", "ml", "l", "fl_oz"]);
+/** "1,910", as everywhere in the app. parseNumber() reads it back. */
+const written = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
 
 function numberText(value: number, unit: Unit): string {
   const whole = Math.floor(value + 0.005);
@@ -79,7 +81,7 @@ function numberText(value: number, unit: Unit): string {
     const near = FRACTIONS.find(([part]) => Math.abs(part - rest) < 0.02);
     if (near) return `${whole || ""}${near[1]}`;
   }
-  return String(Math.round(value * 100) / 100);
+  return written.format(value);
 }
 
 export const amountText = (quantity: number, unit: Unit): string =>
@@ -186,7 +188,7 @@ const ANY_AMOUNT = amounts(
   `${NUMBER}|(?:half an?|an?|${Object.keys(IN_WORDS).slice(4).join("|")})(?!\\p{L})`,
 );
 
-/** "1 1/2", "1½", "0,5", "two". */
+/** "1 1/2", "1½", "0,5", "1,910", "two". */
 export function parseNumber(text: string): number {
   const word = IN_WORDS[text.trim().toLowerCase().replace(/\s+/g, " ")];
   if (word !== undefined) return word;
@@ -198,7 +200,10 @@ export function parseNumber(text: string): number {
       rest = rest.replace(sign, " ");
     }
   for (const part of rest.trim().split(/\s+/).filter(Boolean)) {
-    const [top = "0", bottom] = part.replace(",", ".").split("/");
+    const isInThousands = /^[1-9]\d{0,2},\d{3}$/.test(part);
+    const [top = "0", bottom] = part
+      .replace(",", isInThousands ? "" : ".")
+      .split("/");
     sum += Number(top) / Number(bottom ?? 1);
   }
   return sum;

@@ -34,7 +34,7 @@ export type PlateSide = {
 export type PlateRow = { id: string; name: string; cells: string[] };
 
 const toFive = (grams: number) =>
-  grams > 0 ? `${Math.max(5, Math.round(grams / 5) * 5)} g` : "";
+  grams > 0 ? amountText(Math.max(5, Math.round(grams / 5) * 5), "g") : "";
 
 /**
  * One cooked piece: the pot divided by the pieces in it. The saved weight of a piece does not help, it includes the peel. The planner has

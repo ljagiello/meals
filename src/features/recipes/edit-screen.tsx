@@ -17,6 +17,7 @@ import { NotLoaded } from "./not-loaded";
 import { RecipeEditor } from "./recipe-editor";
 import { emptyRecipe, missingIn, toRecipe } from "./recipe-form";
 import { recipeQuery } from "./recipe-query";
+import { SetAside } from "./set-aside";
 
 /** Change a saved recipe, or type in a new one: an id that is not saved yet opens an empty recipe. */
 export function EditScreen({
@@ -41,7 +42,6 @@ export function EditScreen({
   const router = useRouter();
   const toast = useToast();
   const save = useSave(id);
-  const missing = form ? missingIn(form) : null;
   /** Changes belong to the version that was on the screen at the first of them, however long they wait. */
   const edited = (next: Draft): Edited => ({
     ...next,
@@ -83,6 +83,7 @@ export function EditScreen({
             asked={asked}
             onChange={(next) => setDraft(id, edited(next))}
           />
+          {saved ? <SetAside recipe={saved} /> : null}
           {isOld ? (
             <End>
               <p className="pb-3 text-center" role="alert">
@@ -104,14 +105,14 @@ export function EditScreen({
               <button
                 type="button"
                 className="main"
-                disabled={missing !== null || save.isPending}
+                disabled={missingIn(form) !== null || save.isPending}
                 onClick={() => {
                   const next = edited(form);
                   setDraft(id, next); // a second try is the same save
                   save.mutate(next);
                 }}
               >
-                {missing ?? (save.isPending ? "Saving" : "Save")}
+                {save.isPending ? "Saving" : "Save"}
               </button>
               {aside ? (
                 <button

@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
+import { amountText, parseNumber } from "@/domain/step-text";
 import { EatSheet } from "@/features/meals/eat-sheet";
 import { weighing } from "@/features/meals/use-meals";
 import { useWhileShown } from "@/features/recipes/use-while-shown";
@@ -9,7 +10,6 @@ import { useHousehold } from "@/lib/household";
 import { useRefetchOnChange, useSettle } from "@/lib/live-query";
 import { failureText, NotWritten } from "@/lib/outcome";
 import { createClient } from "@/lib/supabase/client";
-import { ClosedSection } from "@/ui/closed-section";
 import { End, Page } from "@/ui/page";
 import { useToast } from "@/ui/toast";
 import { cookingKey } from "./cooking";
@@ -117,11 +117,15 @@ export function Plates({
   );
 }
 
-/** Rarely used: the weight of one cooked part, on the left where every amount stands. Everybody's grams follow. */
+const potText = ({ cookedG }: PlatePart) =>
+  amountText(Math.round(cookedG), "g");
+
+/** Rarely used: the weight of one cooked part. Everybody's grams follow. It stands like the table above it, foods at the left edge. */
 function WeighedIt({ meal }: { meal: PlannedMeal }) {
   const weigh = useWeigh(meal.id);
   return (
-    <ClosedSection title="Weighed it?">
+    <details className="section">
+      <summary className="link cursor-pointer list-none">Weighed it?</summary>
       {meal.parts.map((part) => (
         <form
           key={part.id}
@@ -132,36 +136,38 @@ function WeighedIt({ meal }: { meal: PlannedMeal }) {
           }}
         >
           <label className="row">
+            <span className="what">{part.name}</span>
             <input
               key={part.cookedG}
               name="grams"
-              className="h-11 w-15 flex-none text-right text-accent tabular-nums"
+              className="h-11 w-20 flex-none text-right text-accent tabular-nums"
               inputMode="numeric"
               enterKeyHint="done"
               autoComplete="off"
               aria-label={`${part.name}, cooked, in grams`}
-              defaultValue={`${Math.round(part.cookedG)} g`}
+              defaultValue={potText(part)}
               // Empty, so that a new weight never lands behind the old one.
-              placeholder={`${Math.round(part.cookedG)} g`}
+              placeholder={potText(part)}
               onFocus={(event) => {
                 event.currentTarget.value = "";
               }}
               onBlur={(event) => {
                 const input = event.currentTarget;
-                const grams = Number.parseInt(input.value, 10);
+                const grams = Math.round(
+                  parseNumber(input.value.replace(/\s*g$/i, "")),
+                );
                 const isNew =
                   grams > 0 &&
                   grams <= 50_000 &&
                   grams !== Math.round(part.cookedG);
                 if (isNew) weigh(part, grams);
-                else input.value = `${Math.round(part.cookedG)} g`;
+                else input.value = potText(part);
               }}
             />
-            <span className="what">{part.name}</span>
           </label>
         </form>
       ))}
-    </ClosedSection>
+    </details>
   );
 }
 
@@ -223,7 +229,7 @@ function useWeigh(mealId: string) {
     onSuccess: (_, { part, grams, isUndo }) => {
       if (isUndo) return;
       toast({
-        text: `${part.name}: ${grams} g`,
+        text: `${part.name}: ${amountText(grams, "g")}`,
         undo: () => mutate({ part, grams, isUndo: true }),
       });
     },

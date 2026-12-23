@@ -1,6 +1,11 @@
 import { expect, test } from "vitest";
 import type { Unit } from "./drafts";
-import { scaledText, scaleStepText, stepWithNewAmount } from "./step-text";
+import {
+  parseNumber,
+  scaledText,
+  scaleStepText,
+  stepWithNewAmount,
+} from "./step-text";
 
 type Line = {
   name: string;
@@ -22,6 +27,8 @@ const scale = (text: string, lines: Line[]) =>
 test.each([
   [454, "g", 1, "454 g"], // as written
   [600, "g", 1.37, "820 g"],
+  [1200, "g", 1, "1,200 g"],
+  [900, "ml", 1.4, "1,260 ml"],
   [210, "g", 1.5, "315 g"],
   [30, "g", 1.37, "40 g"],
   [2.5, "g", 0.1, "1 g"], // never nothing
@@ -39,6 +46,31 @@ test.each([
   [6, "slice", 1.4, "8 slices"],
 ] as const)("%s %s times %s is %s", (quantity, unit, factor, text) => {
   expect(scaledText(quantity, unit, factor)).toBe(text);
+});
+
+test.each([
+  ["1,910", 1910],
+  ["12,500", 12500],
+  ["1,5", 1.5],
+  ["0,125", 0.125],
+  ["1910", 1910],
+  ["1½", 1.5],
+])("%s is read as %d", (text, number) =>
+  expect(parseNumber(text)).toBe(number),
+);
+
+test("a thousand in a step is found again when the amount changes", () => {
+  const stock = line("Vegetable stock", 1200, "ml", 1);
+  const text = stepWithNewAmount(
+    "Pour in 1,200 ml vegetable stock.",
+    [stock],
+    stock,
+    { quantity: 1500, unit: "ml" },
+  );
+  expect(text).toBe("Pour in 1,500 ml vegetable stock.");
+  expect(scale(text, [{ ...stock, quantity: 1500, factor: 0.5 }]).text).toBe(
+    "Pour in 750 ml vegetable stock.",
+  );
 });
 
 test("nobody cooks one and a half eggs or tortillas", () => {

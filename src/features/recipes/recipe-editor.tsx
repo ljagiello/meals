@@ -156,8 +156,9 @@ export function RecipeEditor({
           onClick={() => setOpen({ what: "about" })}
         >
           {[
-            form.totalMinutes ? `${form.totalMinutes} minutes` : "Minutes",
-            `for ${form.servings}`,
+            form.totalMinutes
+              ? `${form.totalMinutes} minutes, for ${form.servings}`
+              : `For ${form.servings}`,
             form.slots.join(" or "),
           ].join(", ")}
         </button>
@@ -198,7 +199,7 @@ export function RecipeEditor({
       {form.components.length < 5 ? (
         <div className="pl-axis">
           <button type="button" className="link" onClick={addPart}>
-            {hasParts ? "Another part" : "Something served beside it"}
+            Add a side
           </button>
         </div>
       ) : null}
@@ -246,6 +247,7 @@ export function RecipeEditor({
             key={line.key}
             item={line}
             foods={foods}
+            onAnswer={() => setIsOpen(false)}
             onChange={(next) => {
               if (!next) setIsOpen(false);
               setPart(part.id, (old) => ({
@@ -327,7 +329,7 @@ function AddIngredient({
       <AddField
         key={turn}
         label="Add an ingredient"
-        placeholder={turn > 0 ? "Add another" : "Add 200 g rice"}
+        placeholder="Add an ingredient"
         onText={setText}
         onSubmit={onAdd}
       />

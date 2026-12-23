@@ -358,7 +358,14 @@ test("another day's dish: its own amounts, where it is from, and Plan it", async
 test("a recipe can rest or leave the list, and both can be undone", async ({
   page,
 }) => {
+  // The recipe itself ends with the closed Nutrition section.
   await page.goto(`/recipes/${dish.recipe}`);
+  await expect(page.getByRole("link", { name: "Edit" })).toBeVisible();
+  await expect(page.locator("main summary")).toHaveText("Nutrition");
+  await expect(
+    page.getByRole("button", { name: /Not for a while|Remove from Recipes/ }),
+  ).toHaveCount(0);
+  await page.getByRole("link", { name: "Edit" }).click();
   const rests = async () =>
     (
       await db
@@ -372,6 +379,7 @@ test("a recipe can rest or leave the list, and both can be undone", async ({
   expect(await rests()).toBe(1);
   await page.getByRole("button", { name: "Undo" }).click();
   await expect.poll(rests).toBe(0);
+  await checkLook(page);
   await page.getByRole("button", { name: "Remove from Recipes" }).click();
   await expect(page).toHaveURL(/\/recipes$/);
   await expect(page.getByText("Creamy snaps removed")).toBeVisible();
@@ -450,7 +458,7 @@ test("a timer rings once on any page, and an old one stays quiet", async ({
     await page.goto(`/cook/${dish.meal}`);
     await page.getByRole("button", { name: "Start timer, 12:00" }).click();
     await expect(
-      page.getByText("Rings only while Meals is on the screen"),
+      page.getByText("Rings only while this page is open"),
     ).toBeVisible();
     await page.goto("/shopping");
     await expect(page.getByRole("navigation")).toBeVisible();
@@ -839,6 +847,37 @@ test("Undo does not take back what the other phone weighed since", async ({
   expect((await potOfRice()).cooked).toBe(750);
 });
 
+test("a heavy pot: thousands are written and read with a comma", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.goto(`/plates/${dish.meal}`);
+  await page.getByText("Weighed it?").click();
+  const field = page.getByLabel("Rice, cooked, in grams");
+  const rice = table(page).nth(1);
+  await field.click();
+  await field.pressSequentially("4,500");
+  await field.press("Enter");
+  await expect(page.locator(".toast")).toContainText("Rice: 4,500 g");
+  await expect(rice).toHaveText("Rice1,500 g3,000 g");
+  await expect(field).toHaveValue("4,500 g");
+  expect((await potOfRice()).cooked).toBe(4500);
+  await checkLook(page);
+  // Everything on this page starts at the left edge: the words, not only their boxes.
+  const left = (what: ReturnType<Page["locator"]>) =>
+    what.evaluate((element) => {
+      const words = document.createRange();
+      words.selectNodeContents(element);
+      return Math.round(words.getBoundingClientRect().x);
+    });
+  const edge = await left(page.locator("h1"));
+  expect([
+    await left(rice.locator("th")),
+    await left(page.getByText("Weighed it?")),
+    await left(page.locator("main label .what").first()),
+  ]).toEqual([edge, edge, edge]);
+});
+
 test("a slip of the finger on a weight leaves the plates as they were", async ({
   page,
 }) => {
@@ -945,9 +984,12 @@ recipesTest(
     const id = randomUUID();
     await page.goto(`/recipes/${id}/edit?title=Typed%20lentil%20soup`);
     await expect(page.getByLabel("Title")).toHaveValue(title);
+    await expect(saveButton(page)).toBeDisabled();
     await expect(
-      page.getByRole("button", { name: "Add an ingredient" }),
-    ).toBeDisabled();
+      page.getByRole("button", { name: "For 3, dinner", exact: true }),
+    ).toBeVisible();
+    // Nothing to put to rest or to remove yet.
+    await expect(page.getByText("Remove from Recipes")).toHaveCount(0);
     await add(page, "Add an ingredient", "250 g beluga lentils");
     await add(page, "Add an ingredient", "2 salsify, sliced");
     await add(page, "Add an ingredient", "salt");
@@ -993,12 +1035,12 @@ recipesTest(
     await checkLook(page);
     await page.getByLabel("Title of this step").fill("Simmer");
     await done(page);
-    await page.getByRole("button", { name: /^Minutes, for 3/ }).click();
+    await page.getByRole("button", { name: /^For 3/ }).click();
     await checkLook(page);
     await type("Minutes", "40");
     await page.getByRole("checkbox", { name: "Lunch" }).click();
     await done(page);
-    await page.getByRole("button", { name: "Something served beside" }).click();
+    await page.getByRole("button", { name: "Add a side" }).click();
     await page.getByLabel("Name of this part").fill("Toast");
     await checkLook(page);
     await done(page);
@@ -1176,8 +1218,11 @@ recipesTest(
     await done(page);
     // Which food is clear now, how many is not.
     await page.getByRole("button", { name: /How many/ }).click();
-    await sheet.getByLabel("How much").fill("2");
-    await done(page);
+    // One tap answers it. For more than four there is the number, in pieces unless somebody says otherwise.
+    await expect(sheet.getByRole("radio")).toHaveText(["1", "2", "3", "4"]);
+    await expect(sheet.getByLabel("Unit")).toHaveValue("piece");
+    await sheet.getByRole("radio", { name: "2" }).click();
+    await expect(sheet).toBeHidden();
     await expect(page.getByText("How many?")).toBeHidden();
 
     await page.getByRole("button", { name: "Save" }).click();
@@ -1366,7 +1411,14 @@ test("the recipe asks how much until somebody says it", async ({ page }) => {
 
   // "To taste" is an answer.
   await asked.click();
-  await expect(page.getByLabel("Unit")).toHaveValue("");
+  await expect(field).toBeFocused();
+  await expect(page.getByLabel("Unit")).toHaveValue("g");
+  // Typed and wiped out again is no answer.
+  await field.pressSequentially("20", { delay: 60 });
+  await field.press("Backspace");
+  await field.press("Backspace");
+  await done(page);
+  await open();
   await checkLook(page);
   await page.getByLabel("Unit").selectOption("to_taste");
   await done(page);
@@ -1378,8 +1430,8 @@ test("the recipe asks how much until somebody says it", async ({ page }) => {
   await forgetHowMuch("Sugar snaps");
   await page.goto(`/recipes/${dish.recipe}/edit`);
   await open();
-  await page.getByLabel("How much").click();
-  await page.getByLabel("How much").pressSequentially("200", { delay: 60 });
+  await expect(field).toBeFocused();
+  await page.keyboard.type("200", { delay: 60 });
   await done(page);
   await saved();
   await expect(rows(page, "Ingredients").last()).toHaveText(
@@ -1389,6 +1441,51 @@ test("the recipe asks how much until somebody says it", async ({ page }) => {
     quantity: 200,
     unit: "g",
     grams: 200,
+    amount_open: false,
+  });
+});
+
+test("How many? is answered with one tap, or with any other number", async ({
+  page,
+}) => {
+  await db
+    .from("products")
+    .update({ aisle: "produce" })
+    .eq("name", "Sugar snaps")
+    .throwOnError();
+  await forgetHowMuch("Sugar snaps");
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.goto(`/recipes/${dish.recipe}`);
+  await page.getByRole("link", { name: /Sugar snaps.*How many/ }).click();
+  const sheet = page.getByRole("dialog");
+  const choices = sheet.getByRole("radiogroup", { name: "How many?" });
+  await expect(choices.getByRole("radio")).toHaveText(["1", "2", "3", "4"]);
+  await expect(sheet.getByLabel("Unit")).toHaveValue("piece");
+  await checkLook(page);
+  await choices.getByRole("radio", { name: "3" }).click();
+  await expect(sheet).toBeHidden();
+  const line = rows(page, "Ingredients").filter({ hasText: "Sugar snaps" });
+  await expect(line).toHaveText("3Sugar snaps");
+
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("link", { name: /Sugar snaps.*How many/ }).click();
+  // The choices stay where they are while a number is typed.
+  await sheet.getByLabel("How much").click();
+  await page.keyboard.type("12", { delay: 60 });
+  await expect(choices.getByRole("radio")).toHaveCount(4);
+  await done(page);
+  await expect(line).toHaveText("12Sugar snaps");
+  await saveButton(page).click();
+  await expect(page).toHaveURL(`/recipes/${dish.recipe}`);
+  const { data } = await db
+    .from("recipe_ingredients")
+    .select("quantity, unit, amount_open, products!inner(name)")
+    .eq("products.name", "Sugar snaps")
+    .single()
+    .throwOnError();
+  expect(data).toMatchObject({
+    quantity: 12,
+    unit: "piece",
     amount_open: false,
   });
 });
@@ -1615,7 +1712,9 @@ test("changes left lying around do not overwrite a newer recipe", async ({
   await expect(step(page, TITLE)).toBeVisible();
   await addsLemon(secondPhone);
   // The recipe page fetches the other's version. The changes are still those of the older one.
-  await page.getByRole("button", { name: "Not for a while" }).click();
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange", { bubbles: true })),
+  );
   await expect(page.getByText(LEMON)).toBeVisible();
   await page.getByRole("link", { name: "Edit" }).click();
   await expect(page.getByLabel("Title")).toHaveValue("My snaps");

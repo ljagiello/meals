@@ -1,9 +1,7 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { Route } from "next";
+import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { cookingKey, hasStarted } from "@/features/cook/cooking";
 import {
   MEAL_TABLES,
@@ -13,14 +11,10 @@ import {
 import { useCooking } from "@/features/cook/use-cooking";
 import { WhichDinnerSheet } from "@/features/meals/which-dinner-sheet";
 import { RecipeNutrition } from "@/features/nutrition/nutrition-section";
-import { addDays } from "@/lib/dates";
 import { useHousehold } from "@/lib/household";
-import { useRefetchOnChange, useSettle } from "@/lib/live-query";
-import { failureText } from "@/lib/outcome";
-import { createClient } from "@/lib/supabase/client";
+import { useRefetchOnChange } from "@/lib/live-query";
 import { BackBar, End, Page } from "@/ui/page";
 import { Row } from "@/ui/row";
-import { useToast } from "@/ui/toast";
 import { amountLines, stepToday, writtenFor } from "./amounts";
 import { IngredientList } from "./ingredient-list";
 import { NotLoaded } from "./not-loaded";
@@ -105,7 +99,6 @@ function Recipe({
       ) : null}
       <Source recipe={recipe} />
       <RecipeNutrition recipeId={recipe.id} />
-      <Quiet recipe={recipe} />
       <End>
         {tonight ? (
           <Tonight mealId={tonight.id} recipe={recipe} />
@@ -169,101 +162,4 @@ function Source({ recipe }: { recipe: SavedRecipe }) {
       </p>
     );
   return null;
-}
-
-/** What is rarely needed stands last. */
-function Quiet({ recipe }: { recipe: SavedRecipe }) {
-  const { today, eaters, userId } = useHousehold();
-  const client = useQueryClient();
-  const router = useRouter();
-  const toast = useToast();
-  const me = eaters.find((eater) => eater.userId === userId) ?? eaters[0];
-  const shared = {
-    mutationKey: ["recipes"],
-    scope: { id: "recipes" },
-    onError: (error: Error) => toast({ text: failureText(error) }),
-    onSettled: useSettle("recipes"),
-  };
-  const setArchived = useMutation({
-    ...shared,
-    mutationFn: async (archived: boolean) => {
-      const { error } = await createClient()
-        .from("recipes")
-        .update({ archived_at: archived ? new Date().toISOString() : null })
-        .eq("id", recipe.id);
-      if (error) throw error;
-    },
-    onSuccess: (_, archived) => {
-      client.setQueryData(recipeQuery(recipe.id).queryKey, (old) =>
-        old ? { ...old, archivedAt: archived ? "now" : null } : old,
-      );
-    },
-  });
-  const rest = useMutation({
-    ...shared,
-    mutationFn: async (change: { id: string; undo?: boolean }) => {
-      const reactions = createClient().from("reactions");
-      const { error } = change.undo
-        ? await reactions.delete().eq("id", change.id)
-        : await reactions.upsert({
-            id: change.id,
-            eater_id: me?.id ?? "",
-            recipe_id: recipe.id,
-            reaction: "dislike",
-            from_date: today,
-            until_date: addDays(today, 30),
-          });
-      if (error) throw error;
-    },
-  });
-  return (
-    <div className="section flex flex-col items-start pl-axis">
-      <button
-        type="button"
-        className="link"
-        onClick={() => {
-          const id = crypto.randomUUID();
-          rest.mutate(
-            { id },
-            {
-              onSuccess: () =>
-                toast({
-                  text: "Not suggested for 30 days",
-                  undo: () => rest.mutate({ id, undo: true }),
-                }),
-            },
-          );
-        }}
-      >
-        Not for a while
-      </button>
-      {recipe.archivedAt ? (
-        <button
-          type="button"
-          className="link"
-          onClick={() => setArchived.mutate(false)}
-        >
-          Put back into Recipes
-        </button>
-      ) : (
-        <button
-          type="button"
-          className="link"
-          onClick={() =>
-            setArchived.mutate(true, {
-              onSuccess: () => {
-                router.push("/recipes" as Route);
-                toast({
-                  text: `${recipe.shortTitle ?? recipe.title} removed`,
-                  undo: () => setArchived.mutate(false),
-                });
-              },
-            })
-          }
-        >
-          Remove from Recipes
-        </button>
-      )}
-    </div>
-  );
 }

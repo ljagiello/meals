@@ -4,7 +4,7 @@ import { type ReactNode, useState } from "react";
 import type { Slot, Unit } from "@/domain/drafts";
 import { unitLabel } from "@/domain/step-text";
 import { AddField } from "@/ui/field";
-import { CheckRow, Row } from "@/ui/row";
+import { CheckRow, Choices, Row } from "@/ui/row";
 import { NumberInput } from "./number-input";
 import {
   asksAmount,
@@ -201,11 +201,16 @@ export function Ingredient({
   item,
   foods,
   onChange,
+  onAnswer,
 }: {
   item: FormIngredient;
   foods: FormFood[];
   onChange: (next: FormIngredient | null) => void;
+  /** "How many?" was answered with one tap, right after onChange(): the sheet can close. */
+  onAnswer?: () => void;
 }) {
+  // While the sheet is open its first rows stay, also when a number is typed: nothing moves under the finger.
+  const [asked] = useState(asksAmount(item) ? item.question : null);
   const [text, setText] = useState("");
   const [turn, setTurn] = useState(0);
   const change = (next: Parameters<typeof changeLine>[1]) =>
@@ -215,14 +220,71 @@ export function Ingredient({
     setText("");
     setTurn(turn + 1);
   };
-  const quantity = item.quantity ?? 1;
+  const isUnanswered = asksAmount(item) && item.unit === "to_taste";
+  /** Peppers are counted, flour is weighed. */
+  const usualUnit = asked === "How much?" ? "g" : "piece";
+  const quantity = item.quantity ?? (isUnanswered ? 2 : 1);
   const isGuess =
     item.gramsSource === "estimate" && item.grams !== null && item.quantity;
   const { source, similar = [] } = item;
-  const isUnanswered = asksAmount(item) && item.unit === "to_taste";
+  const amount = (
+    <>
+      {asked === "How many?" ? (
+        <Choices label={asked}>
+          {[1, 2, 3, 4].map((number) => (
+            <CheckRow
+              key={number}
+              role="radio"
+              checked={item.quantity === number && item.unit === "piece"}
+              onToggle={() => {
+                change({ quantity: number, unit: "piece" });
+                onAnswer?.();
+              }}
+            >
+              {number}
+            </CheckRow>
+          ))}
+        </Choices>
+      ) : null}
+      <div className="row">
+        <NumberInput
+          label="How much"
+          value={item.quantity}
+          isAsked={asked !== null}
+          hasCursor={asked === "How much?"}
+          onChange={(value) => {
+            const none = { quantity: null, unit: "to_taste" } as const;
+            // Typed and wiped out again: it is still asked.
+            if (value === null && asked)
+              onChange({ ...changeLine(item, none), question: asked });
+            else if (value && item.unit === "to_taste")
+              change({ quantity: value, unit: usualUnit });
+            else change({ quantity: value });
+          }}
+        />
+        <select
+          className="h-11 flex-1 appearance-none text-accent"
+          aria-label="Unit"
+          value={isUnanswered ? usualUnit : item.unit}
+          onChange={(event) => {
+            const unit = UNITS.find((one) => one === event.currentTarget.value);
+            if (unit)
+              change(unit === "to_taste" ? { unit, quantity: null } : { unit });
+          }}
+        >
+          {UNITS.map((unit) => (
+            <option key={unit} value={unit}>
+              {unitName(unit, quantity)}
+            </option>
+          ))}
+        </select>
+      </div>
+    </>
+  );
   return (
     <>
       {source ? <p className="small pb-1.5 pl-axis">{source}</p> : null}
+      {asked ? amount : null}
       {item.question && similar.length > 0 ? (
         <div className="pb-4">
           {similar
@@ -239,40 +301,7 @@ export function Ingredient({
           )}
         </div>
       ) : null}
-      <div className="row">
-        <NumberInput
-          label="How much"
-          value={item.quantity}
-          onChange={(value) =>
-            change(
-              value && item.unit === "to_taste"
-                ? {
-                    quantity: value,
-                    unit: item.question === "How much?" ? "g" : "piece",
-                  }
-                : { quantity: value },
-            )
-          }
-        />
-        <select
-          className="h-11 flex-1 appearance-none text-accent"
-          aria-label="Unit"
-          value={isUnanswered ? "" : item.unit}
-          onChange={(event) => {
-            const unit = UNITS.find((one) => one === event.currentTarget.value);
-            if (unit)
-              change(unit === "to_taste" ? { unit, quantity: null } : { unit });
-          }}
-        >
-          {/* So that "to taste" can be chosen as the answer. */}
-          {isUnanswered ? <option value="">{item.question}</option> : null}
-          {UNITS.map((unit) => (
-            <option key={unit} value={unit}>
-              {unitName(unit, quantity)}
-            </option>
-          ))}
-        </select>
-      </div>
+      {asked ? null : amount}
       {isGuess && item.grams ? (
         <NumberRow
           label={`Weight of one ${unitName(item.unit, 1)} in grams`}

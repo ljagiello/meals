@@ -10,10 +10,16 @@ import { amountText, parseNumber } from "@/domain/step-text";
 export function NumberInput({
   label,
   value,
+  isAsked = false,
+  hasCursor = false,
   onChange,
 }: {
   label: string;
   value: number | null;
+  /** The sheet asks for this number: the field stands on a line, so that an empty one can be seen. */
+  isAsked?: boolean;
+  /** Typing can start at once. */
+  hasCursor?: boolean;
   onChange: (value: number | null) => void;
 }) {
   /** null = nobody is typing. */
@@ -23,14 +29,16 @@ export function NumberInput({
   } | null>(null);
   const textOf = (number: number | null) =>
     number === null ? "" : amountText(number, "piece");
-  return (
+  const field = (
     <input
-      className="h-11 w-15 flex-none text-right text-accent tabular-nums"
+      className="peer h-11 w-15 flex-none text-right text-accent tabular-nums"
+      // biome-ignore lint/a11y/noAutofocus: a tap on "How much?" opened the sheet to type this number
+      autoFocus={hasCursor}
       inputMode="decimal"
       enterKeyHint="done"
       autoComplete="off"
       aria-label={label}
-      placeholder={textOf(typing?.before ?? null) || "–"}
+      placeholder={textOf(typing?.before ?? null) || (isAsked ? "" : "–")}
       value={typing?.text ?? textOf(value)}
       onFocus={() => setTyping({ text: "", before: value })}
       onBlur={() => setTyping(null)}
@@ -46,5 +54,12 @@ export function NumberInput({
         if (event.key === "Enter") event.currentTarget.blur();
       }}
     />
+  );
+  if (!isAsked) return field;
+  return (
+    <span className="relative flex-none">
+      {field}
+      <span className="pointer-events-none absolute inset-x-0 bottom-2 border-accent border-b peer-focus:hidden" />
+    </span>
   );
 }

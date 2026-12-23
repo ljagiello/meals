@@ -249,7 +249,7 @@ function TimerButton({
       </button>
       {/* A locked phone stops every web page. Said once per meal; its place is kept, so nothing moves. */}
       <p className={`small ${isRunning && isFirst ? "" : "invisible"}`}>
-        Rings only while Meals is on the screen
+        Rings only while this page is open
       </p>
     </>
   );
