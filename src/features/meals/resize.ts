@@ -33,6 +33,7 @@ const amounts = (plan: PlannedMealInput): string =>
         c.name,
         c.role,
         c.cookedG.toFixed(1),
+        c.batchFactor.toFixed(3), // the same food can be a smaller part of a bigger recipe
         c.kcal.toFixed(0),
         c.proteinG.toFixed(0),
         c.missingCount,

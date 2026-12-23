@@ -455,4 +455,49 @@ describe("after a recipe was changed", () => {
     // With new targets it is all of them, but asked for one recipe only that one.
     expect(run(real(TODAY), meals, how).length).toBe(mine.length);
   });
+
+  it("written down for twice as many, the plates stay and half of the recipe is cooked", () => {
+    const meals = week(first, [1, 2]);
+    const { onePot } = DISHES;
+    const mine = meals.filter((m) => m.plan.recipeId === onePot.recipe.id);
+    expect(mine.length).toBeGreaterThan(0);
+    const { recipe } = onePot;
+    const twice = {
+      ...recipe,
+      servings: recipe.servings * 2,
+      parts: recipe.parts.map((part) => ({
+        ...part,
+        cookedG: part.cookedG * 2,
+        totals: {
+          kcal: part.totals.kcal * 2,
+          proteinG: part.totals.proteinG * 2,
+          carbsG: part.totals.carbsG * 2,
+          fatG: part.totals.fatG * 2,
+          fiberG: part.totals.fiberG * 2,
+        },
+      })),
+    };
+    const data = planning({
+      targets: START,
+      dishes: Object.values(DISHES).map((d) =>
+        d === onePot ? { ...d, recipe: twice } : d,
+      ),
+    });
+    const how = { ...EARLY, recipeId: recipe.id };
+    const plans = run(data, meals, how);
+    // The cooking page multiplies the recipe by batchFactor: without a new one it would show twice the food.
+    expect(plans.length).toBe(mine.length);
+    for (const plan of plans) {
+      const before = mine.find((m) => m.plan.id === plan.id)?.plan;
+      if (!before) throw new Error("Not one of its meals");
+      expect(cooked(plan)).toEqual(closeTo(cooked(before)));
+      expect(served(plan)).toEqual(closeTo(served(before)));
+      for (const [i, part] of plan.components.entries())
+        expect(part.batchFactor).toBeCloseTo(
+          (before.components[i]?.batchFactor ?? 0) / 2,
+          2,
+        );
+    }
+    expect(run(data, saved(meals, plans), how)).toEqual([]);
+  });
 });
