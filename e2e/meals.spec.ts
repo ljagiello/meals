@@ -718,7 +718,9 @@ test.describe("Meals", () => {
         );
     await undo(page);
     await expect(rowOf(page, day(COMING + 1), "dinner")).toHaveCount(0);
-    expect(await allMeals()).toHaveLength((PAST + 1 + COMING) * SLOTS.length);
+    await expect
+      .poll(async () => (await allMeals()).length)
+      .toBe((PAST + 1 + COMING) * SLOTS.length);
   });
 
   test("nothing planned: a dish for tonight, or whole days from today", async ({
@@ -732,6 +734,7 @@ test.describe("Meals", () => {
     const name = await otherName(page);
     await dish(page, name).click();
     await expect(dish(page, name)).toBeChecked();
+    await expect(toast(page)).toContainText(name);
     expect(nameOf(await mealOn(today))).toBe(name);
     await undo(page);
     await expect(page.locator("main h1")).toHaveText("Nothing planned tonight");
@@ -744,8 +747,12 @@ test.describe("Meals", () => {
     await sheet(page).locator(".row").nth(1).click();
     await expect(page.getByRole("link", { name: "Cook" })).toBeVisible();
     await expect(rowOf(page, day(1), "dinner")).toBeVisible();
-    const slots = (await allMeals()).filter((m) => m.plan.date === day(1));
-    expect(slots).toHaveLength(3);
+    await expect
+      .poll(async () => {
+        const meals = await allMeals();
+        return meals.filter((m) => m.plan.date === day(1)).length;
+      })
+      .toBe(3);
   });
 
   test("a dish without any nutrition can be planned: ordinary portions for everybody", async ({
@@ -922,13 +929,42 @@ test.describe("Earlier meals", () => {
     await expect(toast(page)).toContainText(`${who.name}: more`);
     expect(await said()).toEqual({ how: "more" });
 
+    // Made-up foods: 2 x 200 g of 100 kcal, and 100 g of 50 kcal. The sample AI and the real table play no part.
+    await page.route("**/api/meals/typed", (route) =>
+      route.fulfill({
+        json: {
+          ok: true,
+          foods: [
+            { name: "test taco", count: 2, size: "not_said" },
+            { name: "test salad", count: 1, size: "medium" },
+          ],
+        },
+      }),
+    );
+    await page.route("**/rest/v1/reference_foods*", (route) =>
+      route.fulfill({
+        json: [
+          { name: "Test taco", kcal: 100, grams: 200 },
+          { name: "Test salad", kcal: 50, grams: 100 },
+        ].map(({ name, kcal, grams }) => ({
+          name,
+          kcal,
+          protein_g: 5,
+          measures: [{ unit: "medium", grams }],
+        })),
+      }),
+    );
     await person(page, who.name).click();
     const words = "two tacos and a small salad";
     await sheet(page).getByRole("textbox").fill(words);
     await sheet(page).getByRole("textbox").press("Enter");
     await expect(person(page, who.name)).toContainText(words);
     await expect(toast(page)).toContainText(words, { timeout: 25_000 });
-    expect(await said()).toMatchObject({ how: "other", title: words });
+    expect(await said()).toMatchObject({
+      how: "other",
+      title: words,
+      guess: { source: "description", kcal: 450, missingCount: 0 },
+    });
 
     await person(page, who.name).click();
     await looksRight(page);
@@ -1010,6 +1046,10 @@ test.describe("Earlier meals", () => {
     await expect(dish(page, "small")).toBeChecked();
     await dish(page, "Ate here").click();
     await expect(person(page, who.name)).toContainText("as planned");
+    await expect(toast(page)).toContainText("ate here");
+    const back = await mealOn(day(-1));
+    expect(howOf(back, who.id)).toBeNull();
+    expect(back.plan.portions.some((p) => p.eaterId === who.id)).toBe(true);
   });
 });
 
