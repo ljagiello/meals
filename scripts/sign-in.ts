@@ -6,8 +6,10 @@ import { signIn } from "../tests/support/local.ts";
 
 const APP = "http://127.0.0.1:3000";
 createServer(async (request, response) => {
-  const as =
-    new URL(request.url ?? "/", APP).searchParams.get("as") ?? "sample.1";
+  const { pathname, searchParams } = new URL(request.url ?? "/", APP);
+  // Browsers also ask for an icon. That must not sign anybody in: a second link would cancel the first.
+  if (pathname !== "/") return response.writeHead(404).end();
+  const as = searchParams.get("as") ?? "sample.1";
   const [household, adult] = as.split(".");
   try {
     const { cookies } = await signIn(household, adult === "2" ? 2 : 1);
