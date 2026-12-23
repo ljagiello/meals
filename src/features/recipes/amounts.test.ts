@@ -124,6 +124,22 @@ test("fewer people: one onion instead of two", () => {
   );
 });
 
+test.each([
+  ["Dice 1 red bell pepper.", "Dice 2 red bell peppers.", "Red bell peppers"],
+  [
+    "Warm 6 flour tortillas in a pan.",
+    "Warm 12 flour tortillas in a pan.",
+    "Flour tortillas",
+  ],
+  ["Add 1 bay leaf and stir.", "Add 2 bay leaves and stir.", "Bay leaves"],
+  ["Mash 1 avocado, 1 day old.", "Mash 2 avocados, 1 day old.", "Avocado"],
+  ["Slice 1 large tomato.", "Slice 2 large tomatoes.", "Tomatoes"],
+  ["Juice of 1 lemon", "Juice of 2 lemons", "Lemon"],
+])("the right word gets its plural: %s", (text, expected, name) => {
+  const quantity = text.includes("6") ? 6 : 1;
+  expect(scaleStep(text, [line(name, quantity, "piece", 2)])).toBe(expected);
+});
+
 test("a step without amounts lists what it takes, once", () => {
   expect(
     amountsPerStep(
@@ -177,4 +193,18 @@ test("a word that fits two foods is left out", () => {
       lines,
     ),
   ).toEqual(["1 cup chicken broth", "600 g chicken breast"]);
+});
+
+test("the same amount of oil in two parts grows with its own part", () => {
+  const lines = [
+    line("Shrimp", 600, "g", 1, "Shrimp"),
+    line("Canola oil", 1, "tbsp", 1, "Shrimp"),
+    line("Canola oil", 1, "tbsp", 2, "Vegetables"),
+  ];
+  expect(
+    scaleStep("Heat 1 tbsp canola oil. Stir-fry the vegetables.", lines),
+  ).toBe("Heat 2 tbsp canola oil. Stir-fry the vegetables.");
+  expect(scaleStep("Fry the shrimp in 1 tbsp canola oil.", lines)).toBe(
+    "Fry the shrimp in 1 tbsp canola oil.",
+  );
 });

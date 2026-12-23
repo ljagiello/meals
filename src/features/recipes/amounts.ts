@@ -64,7 +64,7 @@ function stepOf(quantity: number, unit: Unit): number {
     case "pinch":
       return 1;
     default:
-      return 0.5;
+      return quantity >= 4 ? 1 : 0.5;
   }
 }
 
@@ -161,18 +161,31 @@ export function amountLines(
 
 /** Words that say how a food is, not which food. "Fresh parsley" is not the fresh basil. */
 const NOT_A_FOOD = new Set(
-  "and the with for from into of or a an fresh dry dried canned whole large small medium ground raw frozen chopped red green white black yellow brown sweet hot cold warm extra virgin low free organic plain crushed sliced diced minced grated cooked boneless skinless lean light dark baby greek half all until cut cup bowl pan".split(
+  "and the with for from into of or a an fresh dry dried canned whole large small medium ground raw frozen chopped red green white black yellow brown sweet hot cold warm extra virgin low free organic plain crushed sliced diced minced grated cooked boneless skinless lean light dark baby greek half all until cut cup bowl pan vegetable vegetables".split(
     " ",
   ),
 );
-const stem = (word: string) =>
-  word.replace(/oes$/, "o").replace(/ies$/, "y").replace(/s$/, "");
+/** Two onions, one onion. */
+const singular = (word: string) =>
+  word
+    .replace(/(ea|oa)ves$/i, "$1f")
+    .replace(/(sh|ch|o)es$/i, "$1")
+    .replace(/ies$/i, "y")
+    .replace(/s$/i, "");
+const plural = (word: string) =>
+  /s$/i.test(word)
+    ? word
+    : word
+        .replace(/(ea|oa)f$/i, "$1ve")
+        .replace(/((?:tomat|potat)o|sh|ch)$/i, "$1e")
+        .replace(/([^aeiou])y$/i, "$1ie")
+        .concat("s");
 const wordsOf = (text: string): string[] =>
   text.toLowerCase().match(/\p{L}{3,}/gu) ?? [];
 const foodWords = (text: string): string[] =>
   wordsOf(text)
     .filter((word) => !NOT_A_FOOD.has(word))
-    .map(stem);
+    .map(singular);
 
 /** How well a text names a food: 0 = not at all, 1 = with all its words. */
 function namedIn(text: string, name: string): number {
@@ -246,13 +259,19 @@ const unitOf = (word: string | undefined): Unit | null =>
         new RegExp(`^(?:${words})$`, "i").test(word),
       )?.[0] ?? null);
 
-/** Two onions, one onion. */
-const inNumber = (word: string, quantity: number): string => {
-  const isMany = /s$/i.test(word);
-  if (quantity > 1)
-    return isMany ? word : `${word}${/o$/.test(word) ? "es" : "s"}`;
-  return isMany ? word.replace(/oes$/i, "o").replace(/s$/i, "") : word;
-};
+/** "1 red bell pepper" becomes "1½ red bell peppers": the last word of the food changes when one becomes many, or many one. */
+function inNumber(phrase: string, name: string, from: number, to: number) {
+  if (from > 1 === to > 1) return phrase;
+  const words = [...phrase.matchAll(/\p{L}+/gu)].slice(0, 5);
+  const noun = words.findLast(([word]) => namedIn(word, name) > 0);
+  if (!noun) return phrase;
+  const word = to > 1 ? plural(noun[0]) : singular(noun[0]);
+  return (
+    phrase.slice(0, noun.index) +
+    word +
+    phrase.slice(noun.index + noun[0].length)
+  );
+}
 
 /** All parts together, by weight: for an amount that belongs to no part, such as the water of a soup. */
 function commonFactor(lines: AmountLine[]): number {
@@ -263,6 +282,30 @@ function commonFactor(lines: AmountLine[]): number {
     total
   );
 }
+
+/** Olive oil for the chicken and for the salad: the step names the part itself, or something else that only this part has. */
+function isPartOf(
+  text: string,
+  line: AmountLine,
+  lines: AmountLine[],
+): boolean {
+  const said = new Set(wordsOf(text).map(singular));
+  return (
+    wordsOf(line.part).some((word) => said.has(singular(word))) ||
+    lines.some(
+      (other) =>
+        other.part === line.part &&
+        other.name !== line.name &&
+        namedIn(text, other.name) > 0,
+    )
+  );
+}
+
+/** The food stands behind its amount, in the next few words and before the sentence goes on. */
+const foodAfter = (rest: string): string =>
+  rest.match(
+    /^(?:\s*(?!(?:and|with|in|into|to|for|over|until|then|on)\s)[^\s.,;:()]+){0,6}/u,
+  )?.[0] ?? "";
 
 /**
  * The text of a step with the amounts that are cooked today.
@@ -283,14 +326,12 @@ export function scaleStep(text: string, lines: AmountLine[]): string {
     if (SIZE_AFTER.test(after) || SIZE_BEFORE.test(text.slice(0, match.index)))
       continue;
     const unit = unitOf(word);
-    // The food stands behind the amount, before the sentence goes on.
-    const phrase = (after.match(/^[^.,;:()]*/)?.[0] ?? "")
-      .split(/\s+/)
-      .slice(0, 6)
-      .join(" ")
-      .split(/\s(?:and|with|in|into|to|for|over|until|then|on)\s/)[0];
+    const phrase = foodAfter(after);
     const quantity = parseNumber(low);
-    const near = bestLines(phrase ?? "", lines);
+    const near = bestLines(phrase, lines).toSorted(
+      (a, b) =>
+        Number(isPartOf(text, b, lines)) - Number(isPartOf(text, a, lines)),
+    );
     const line =
       near.find(
         (l) => l.quantity === quantity && l.unit === (unit ?? "piece"),
@@ -307,12 +348,8 @@ export function scaleStep(text: string, lines: AmountLine[]): string {
       out += text.slice(from, match.index) + amount;
       from = end;
       if (unit !== null) continue;
-      const noun = after.match(/^\s+(\p{L}+)(?=[\s.,;:)]|$)/u);
-      if (noun?.[1] && namedIn(noun[1], line.name) > 0) {
-        const count = parseNumber(amount);
-        out += ` ${inNumber(noun[1], count)}`;
-        from = end + noun[0].length;
-      }
+      out += inNumber(phrase, line.name, quantity, parseNumber(amount));
+      from = end + phrase.length;
       continue;
     }
     const factor = line?.factor ?? stepFactor;
@@ -362,13 +399,9 @@ export function amountsPerStep(
     const named = lines.filter(
       (line) => heard(line).length > 0 && !isUnclear(line),
     );
-    /** Olive oil for the chicken and for the salad: the step is about one of them. */
     const isThisPart = (line: AmountLine) =>
       !lines.some((other) => other !== line && other.name === line.name) ||
-      namedIn(said, line.part) > 0 ||
-      named.some(
-        (other) => other.name !== line.name && other.part === line.part,
-      );
+      isPartOf(said, line, lines);
     const now = named.filter((line) => !used.has(line) && isThisPart(line));
     for (const line of now) used.add(line);
     return now
@@ -387,12 +420,8 @@ const inSentence = (name: string) => lowerFirst(name.split(",")[0] ?? name);
 function hasAmount(text: string, line: AmountLine): boolean {
   for (const match of text.matchAll(AMOUNT)) {
     const after = text.slice(match.index + match[0].length);
-    const phrase = (after.match(/^[^.,;:()]*/)?.[0] ?? "")
-      .split(/\s+/)
-      .slice(0, 5)
-      .join(" ");
     if (/^\s*(?:min|sec|hour|°|degrees)/i.test(after)) continue;
-    if (namedIn(phrase, line.name) > 0) return true;
+    if (namedIn(foodAfter(after), line.name) > 0) return true;
   }
   return false;
 }
