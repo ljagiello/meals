@@ -1,5 +1,7 @@
 // What is at home, as the screens show it. Pure: no React, no database.
+
 import type { Location, StockAmount } from "@/domain/drafts";
+import { nameOfOne } from "@/domain/step-text";
 import { type IsoDate, todayIn } from "@/lib/dates";
 
 export const PLACES: { location: Location; name: string }[] = [
@@ -71,16 +73,33 @@ export function amountText({ food, state, isLow }: StockRow): string {
     return state.level === "half" || state.level === "low" ? state.level : "";
   const packG = state.pack_g ?? food.packG;
   if (state.unit === "pack") return packs(state.amount);
-  const pieces =
-    state.unit === "piece"
-      ? state.amount
-      : food.pieceG
-        ? state.amount / food.pieceG
-        : null;
+  const pieces = piecesOf(food, state);
   if (pieces !== null) return pieces < 0.5 ? "low" : String(Math.round(pieces));
   if (isLow) return "low";
   if (food.aisle === "canned" && packG) return packs(state.amount / packG);
   return weight(state.amount, food.densityGPerMl);
+}
+
+/** How many there are, if this food is counted by the piece and not in packs or by weight. */
+const piecesOf = (food: FoodInfo, { amount, unit }: StockState) =>
+  amount === null || unit === "pack"
+    ? null
+    : unit === "piece"
+      ? amount
+      : food.pieceG
+        ? amount / food.pieceG
+        : null;
+
+/** The name beside the amount: "1" and "Lemon", "2" and "Lemons". One pack of mushrooms, or a bunch of chives, is not one of them. */
+export function nameText(row: StockRow): string {
+  const { food, state } = row;
+  const isBunch = food.pieceG !== null && food.pieceG === food.packG;
+  return state &&
+    piecesOf(food, state) !== null &&
+    !isBunch &&
+    amountText(row) === "1"
+    ? nameOfOne(food.name)
+    : food.name;
 }
 
 // ---- the four answers ------------------------------------------------------------------------------------------------

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { nameWith } from "./review";
 import {
   afterSet,
   agoText,
@@ -8,6 +9,7 @@ import {
   levelAmount,
   levelOf,
   type Need,
+  nameText,
   type StockRow,
   type StockState,
   THERE,
@@ -87,6 +89,49 @@ describe("the left column", () => {
     ],
     ["", row("Nothing", { amount: 0, unit: "g" })],
   ])("%s", (text, food) => expect(amountText(food)).toBe(text));
+});
+
+test("one lemon is a Lemon, but one pack of mushrooms is not a Mushroom", () => {
+  const lemons = { food: { pieceG: 60 } };
+  const names = [
+    row("Lemons", { amount: 1, unit: "piece" }, lemons),
+    row("Lemons", { amount: 60, unit: "g" }, lemons),
+    row("Lemons", { amount: 2, unit: "piece" }, lemons),
+    row("Lemons", {}, lemons),
+    row("Mushrooms", { amount: 1, unit: "pack" }),
+    row(
+      "Eggs",
+      { amount: 1, unit: "pack" },
+      { food: { pieceG: 50, packG: 600 } },
+    ),
+    row(
+      "Canned black beans",
+      { amount: 425, unit: "g" },
+      { food: { aisle: "canned", packG: 425 } },
+    ),
+    row(
+      "Chives",
+      { amount: 1, unit: "piece" },
+      { food: { pieceG: 20, packG: 20 } },
+    ),
+  ].map((food) => `${amountText(food)} ${nameText(food)}`.trim());
+  expect(names).toEqual([
+    "1 Lemon",
+    "1 Lemon",
+    "2 Lemons",
+    "Lemons",
+    "1 Mushrooms",
+    "1 Eggs", // a carton
+    "1 Canned black beans",
+    "1 Chives",
+  ]);
+  // The review of the photos says the same.
+  expect(nameWith("Lemons", { ...THERE, amount: 1, unit: "piece" })).toBe(
+    "Lemon",
+  );
+  expect(nameWith("Lemons", { ...THERE, amount: 1, unit: "pack" })).toBe(
+    "Lemons",
+  );
 });
 
 describe("the four answers", () => {

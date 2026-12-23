@@ -1,4 +1,5 @@
 // The review of food photos: what is asked, and what the answers save. Pure.
+
 import {
   type Location,
   type ProductInput,
@@ -6,6 +7,7 @@ import {
   SOURCE_STRENGTH,
   type StockAmount,
 } from "@/domain/drafts";
+import { nameOfOne } from "@/domain/step-text";
 import { aliasKey, nameKey, scannedName } from "@/features/imports/alias";
 import { newFood } from "@/features/imports/food-facts";
 import type { FoundItem } from "@/features/imports/stored-draft";
@@ -145,6 +147,12 @@ export const amountWord = ({ amount, level }: StockAmount): string =>
     : level === "half" || level === "low"
       ? level
       : "";
+
+/** The name beside that amount: "1" and "Lemon". */
+export const nameWith = (name: string, amount: StockAmount): string =>
+  amount.unit === "piece" && amountWord(amount) === "1"
+    ? nameOfOne(name)
+    : name;
 
 export function questionText(item: Found, question: Question): string {
   if (question === "which") return "Which one?";

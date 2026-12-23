@@ -27,6 +27,7 @@ import {
   foundName,
   morePacks,
   named,
+  nameWith,
   questionOf,
   questionText,
   reviewInput,
@@ -190,7 +191,7 @@ function Review({
               left={amountWord(now.amount)}
               note={now.what?.kind === "new" ? "new" : undefined}
             >
-              {name}
+              {nameWith(name, now.amount)}
             </CheckRow>
           );
         })}

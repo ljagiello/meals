@@ -9,7 +9,7 @@ import { Heading, Page } from "@/ui/page";
 import { Row } from "@/ui/row";
 import { AddFood } from "./add-food";
 import { LevelSheet } from "./level-sheet";
-import { amountText, homeSections, type StockRow } from "./stock";
+import { amountText, homeSections, nameText, type StockRow } from "./stock";
 import { useSheet } from "./use-sheet";
 import { useKitchen } from "./use-stock";
 
@@ -52,7 +52,7 @@ export function HomeScreen() {
               action={ask ? "Still there?" : undefined}
               onClick={() => level.show(row)}
             >
-              {row.food.name}
+              {nameText(row)}
             </Row>
           ))}
         </section>
