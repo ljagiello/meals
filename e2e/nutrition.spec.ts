@@ -634,6 +634,9 @@ test("a little food without nutrition changes nothing; from 15 g a day, all toge
   await eat("dinner", 4.9);
   await open(page, "adult1");
   await expect(sentence).toHaveText(/^\d+ g of protein a day$/);
+  await expect(
+    shown(page).locator("div.row", { hasText: PRODUCTS.basil.name }),
+  ).toContainText("Photo of the label");
   await expect(shown(page)).not.toContainText(/at least|\d\+/i);
   // It is still on the list.
   await expect(shown(page).getByText(PRODUCTS.basil.name)).toBeVisible();
@@ -1252,7 +1255,7 @@ test("a label photo is sent for this food, and a failure says so", async ({
   await expect(
     page.getByText("Nothing was sent. Check the connection and try again."),
   ).toBeVisible();
-  await expect(page.getByText("Add a photo of the label")).toBeVisible();
+  await expect(page.getByText("Photo of the label")).toBeVisible();
   status = 201;
   await choose();
   await page.waitForURL(/\/imports\//);

@@ -198,9 +198,7 @@ export function FoodNutrition({ productId }: { productId: string }) {
         <>
           <FoodNumbers food={food} />
           <div className="flex flex-col items-start pl-axis">
-            <LabelPhoto productId={productId}>
-              Add a photo of the label
-            </LabelPhoto>
+            <LabelPhoto productId={productId}>Photo of the label</LabelPhoto>
             <button
               type="button"
               className="link"

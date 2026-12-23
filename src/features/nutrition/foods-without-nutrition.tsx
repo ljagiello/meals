@@ -10,7 +10,7 @@ const Rows = ({ foods }: { foods: Food[] }) =>
       <Link className="what py-[11px]" href={`/home/${id}`}>
         {name}
       </Link>
-      <LabelPhoto productId={id}>Add label photo</LabelPhoto>
+      <LabelPhoto productId={id}>Photo of the label</LabelPhoto>
     </div>
   ));
 

@@ -139,7 +139,7 @@ One plain link opens it. No badge, count or notification.
 4. **Filip:** plain numbers. No goal, range, comparison or verdict.
 5. **A day opens into its meals,** and a meal opens "Something was different". The left of a meal stays empty; its small line begins with "44 g protein", so that nobody reads grams of food.
 6. **One line of coverage:** "63 meals: 52 as planned, 6 changed, 5 estimated", or "21 meals, all as planned".
-7. **At the end:** foods without nutrition, each with "Add a photo of the label", and "What the planner uses". The second holds all targets. Filip's are lowest amounts, with a date to look at them again and no reminder.
+7. **At the end:** foods without nutrition, each with "Photo of the label", and "What the planner uses". The second holds all targets. Filip's are lowest amounts, with a date to look at them again and no reminder.
 
 **Rules**
 - Today is left out of averages until it is over.
