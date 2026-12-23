@@ -29,7 +29,7 @@ Three tabs: Meals, Shopping, At home. Tonight and the next days share the Meals 
 | **Cook** | Working in the kitchen | One step per screen: a short title, the text with its amounts, a timer | Everything else |
 | **Plates** | Serving three different amounts | One small table: foods down, people across, grams in each cell, plus the side | Totals, people who are away |
 | **Recipes** | Browsing what the household cooks | Planned soon first, then liked and not had lately. Dish, minutes, what is at home | Placeholders for missing photos |
-| **Recipe** | Deciding and cooking | Ingredients, steps, source. Tonight's dish has Start cooking and Serve, any other has Plan it. Last, a closed Nutrition section | |
+| **Recipe** | Deciding and cooking | Ingredients, steps, source. Tonight's dish has Start cooking and Serve, any other has Plan it. Last, a closed Nutrition section | "Not for a while" and "Remove from Recipes", which stand at the end of Edit |
 | **Add a recipe** | Getting a recipe in | One field for a link, a dish or a wish, with the camera beside it | Five separate choices |
 | **Shopping** | Buying what is missing | Section 4 | Prices, claims about a shop's stock |
 | **At home** | Knowing what there is | "Use soon", then fridge, freezer, cupboard. "Check" and "nearly empty" only where true | Expiry countdowns |
@@ -68,9 +68,9 @@ Three tabs: Meals, Shopping, At home. Tonight and the next days share the Meals 
 **Cook and Plates**
 - It works like Claude's own recipe view (owner). "Cook" opens the recipe: ingredients, then all steps in one text size. "Start cooking" then shows one step per screen with a thin progress line, Back and Next.
 - Every step looks the same; none is bigger than another (owner). Several timers can run. Timers of other steps stay visible above the buttons, each with its name; a tap opens that step.
-- The screen stays on while cooking (mine).
+- The screen stays on while cooking (mine). The first timer says once: "Rings only while this page is open".
 - Plates is the last step, and "Serve" on the recipe page goes there directly. Amounts are rounded to 5 g or whole pieces.
-- "Weighed it?" is optional. The cooked weight of one part changes everyone's grams in proportion.
+- "Weighed it?" is optional. The cooked weight of one part changes everyone's grams in proportion. It starts at the left edge, like the table above it. Large weights have a comma: "1,910 g".
 - "40 g left over" shows only after someone changed a portion by hand or canceled after cooking.
 
 ## 4. Shopping
@@ -127,6 +127,8 @@ Three tabs: Meals, Shopping, At home. Tonight and the next days share the Meals 
 - **Search** shows saved recipes first, then up to five web pages with site name. All can be imported; the time may be missing.
 - **Ask AI** gives a recipe labeled "Written by AI". Changed amounts look like any other.
 - **Review** shows the finished recipe, not a form: title, where it is from, minutes and servings, ingredients, steps, Save. Unclear ingredients come first, each with one question; only these can be tapped. "Edit" at the top right opens the editor with everything filled in, "Done" goes back.
+- **An open amount:** "How many?" offers 1, 2, 3 and 4, and one tap answers it; for any other number there is a field, in pieces. "How much?" has the cursor in that field, in grams.
+- **Typing one in, or Edit:** "Add an ingredient", "Add a side" and "Add a step". Without minutes the line under the title says "For 3, dinner". "Save" stays gray until there are a title and an ingredient.
 - **Already saved:** "You have this recipe", "Open it".
 
 **Labels.** The review shows the numbers exactly as printed. Save counts the marked fields ("Check 2 first"). A European label without fiber says "Fiber not stated".
