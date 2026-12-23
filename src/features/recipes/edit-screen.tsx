@@ -5,6 +5,8 @@ import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { productJson, recipeJson } from "@/domain/rpc";
+import { resizePlannedMeals } from "@/features/meals/resize-meals";
+import { useHousehold } from "@/lib/household";
 import { useSettle } from "@/lib/live-query";
 import { failureText } from "@/lib/outcome";
 import { createClient } from "@/lib/supabase/client";
@@ -95,15 +97,40 @@ async function saveRecipe(form: RecipeForm) {
   await supabase.rpc("refresh_planned_nutrition", { p_recipe_ids: [form.id] });
 }
 
+/**
+ * The plates and the amount to cook of planned meals follow the recipe. A write of its own: the recipe is saved, whatever happens here.
+ */
+function useResize(id: string) {
+  const household = useHousehold();
+  const toast = useToast();
+  const { mutate, mutateAsync } = useMutation({
+    mutationKey: ["meals"],
+    scope: { id: "meals" },
+    mutationFn: () =>
+      resizePlannedMeals(createClient(), household, household.today, {
+        recipeId: id,
+      }),
+    onError: () =>
+      toast({
+        text: "Planned meals keep the old plates.",
+        action: { label: "Try again", run: () => mutate() },
+      }),
+    onSettled: useSettle("meals"),
+  });
+  return mutateAsync;
+}
+
 function useSave(id: string) {
   const client = useQueryClient();
   const router = useRouter();
   const toast = useToast();
+  const resize = useResize(id);
   return useMutation({
     mutationKey: ["recipes"],
     scope: { id: "recipes" },
     mutationFn: saveRecipe,
     onSuccess: async () => {
+      await resize().catch(() => {}); // it has said so itself
       // The recipe page must not show the old text for a moment.
       await client.refetchQueries(recipeQuery(id));
       setDraft(id, null);

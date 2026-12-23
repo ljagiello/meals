@@ -5,7 +5,7 @@ import { PlannedMealInput } from "../src/domain/plan";
 import { mealJson, productJson, recipeJson } from "../src/domain/rpc";
 import { newFood } from "../src/features/imports/food-facts";
 import type { StoredDraft } from "../src/features/imports/stored-draft";
-import { todayIn } from "../src/lib/dates";
+import { addDays, todayIn } from "../src/lib/dates";
 import { type Client, signIn } from "../tests/support/local";
 import { checkLook } from "./look";
 import { expect, signedInTest } from "./test";
@@ -26,8 +26,7 @@ const save = async (client: Client, food: ProductInput) => {
   return food.id;
 };
 
-async function tonight(client: Client) {
-  const date = todayIn("America/Los_Angeles");
+async function tonight(client: Client, date = todayIn("America/Los_Angeles")) {
   // What a stopped run left behind.
   await client
     .from("planned_meals")
@@ -35,7 +34,18 @@ async function tonight(client: Client) {
     .eq("date", date)
     .eq("slot", "dinner")
     .throwOnError();
-  await client.from("recipes").delete().eq("title", TITLE).throwOnError();
+  const { data: old } = await client
+    .from("recipes")
+    .select("id")
+    .eq("title", TITLE)
+    .throwOnError();
+  const oldIds = old.map(({ id }) => id);
+  await client
+    .from("planned_meals")
+    .delete()
+    .in("recipe_id", oldIds)
+    .throwOnError();
+  await client.from("recipes").delete().in("id", oldIds).throwOnError();
   await client
     .from("products")
     .delete()
@@ -1030,6 +1040,59 @@ test("a new amount in a recipe reaches the step that says it", async ({
   await expect(rows(page, "Steps").first()).toContainText(
     `Rinse ${amount.split("\n")[0]} purple rice.`,
   );
+});
+
+test("a changed recipe changes the pot and the plates of a planned meal", async ({
+  page,
+}) => {
+  // Far ahead: today's dinner is left alone once its time is over.
+  const later = addDays(todayIn("America/Los_Angeles"), 20);
+  dish = await tonight(db, later);
+  const change = async (grams: string) => {
+    await page.goto(`/recipes/${dish.recipe}/edit`);
+    await page
+      .getByRole("button", { name: /Purple rice/ })
+      .first()
+      .click();
+    await page.getByLabel("How much").click();
+    await page.getByLabel("How much").pressSequentially(grams, { delay: 60 });
+    await done(page);
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page).toHaveURL(`/recipes/${dish.recipe}`);
+  };
+  await page.goto(`/plates/${dish.meal}`);
+  await expect(table(page).nth(1)).toHaveText("Rice150 g300 g");
+
+  // Written for 3 and eaten by 2, so two thirds of it are cooked.
+  await change("450");
+  await page.goto(`/cook/${dish.meal}`);
+  await expect(page.getByText("Rinse 300 g purple rice.")).toBeVisible();
+  await page.goto(`/plates/${dish.meal}`);
+  await expect(table(page).nth(1)).toHaveText("Rice150 g150 g");
+
+  await page.route("**/rpc/resize_meals", (route) =>
+    route.fulfill({ status: 403, json: { code: "42501", message: "no" } }),
+  );
+  await change("600");
+  await expect(page.locator(".toast")).toContainText(
+    "Planned meals keep the old plates.",
+  );
+  await checkLook(page);
+  await page.unroute("**/rpc/resize_meals");
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.locator(".toast")).toBeHidden();
+  await expect
+    .poll(async () => {
+      const { data } = await db
+        .from("portions")
+        .select("grams, planned_components!inner(name, planned_meal_id)")
+        .eq("planned_components.planned_meal_id", dish.meal)
+        .eq("planned_components.name", "Rice")
+        .throwOnError();
+      return data.map(({ grams }) => grams);
+    })
+    .toEqual([200, 200]);
+  await db.from("planned_meals").delete().eq("id", dish.meal).throwOnError();
 });
 
 recipesTest("saving a recipe keeps its parts", async ({ page }) => {
