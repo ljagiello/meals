@@ -24,6 +24,9 @@ export function toImportErrorCode(error: unknown): ImportErrorCode {
     (error.name === "TimeoutError" || error.name === "AbortError")
   )
     return "timeout";
+  // The SDK replaces a missing or wrong key with a plain Error of this name.
+  if (error instanceof Error && error.name === "GatewayAuthenticationError")
+    return "config";
   if (GatewayError.isInstance(error)) return fromStatus(error.statusCode);
   if (APICallError.isInstance(error)) return fromStatus(error.statusCode);
   if (NoObjectGeneratedError.isInstance(error)) {

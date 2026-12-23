@@ -85,6 +85,11 @@ async function tryOnce<T>(
         } satisfies GatewayProviderOptions,
       },
     });
+    // An empty answer has no output to read, and reading it would hide the reason.
+    if (result.finishReason === "content-filter")
+      return { ok: false, code: "refused" };
+    if (result.finishReason === "length")
+      return { ok: false, code: "too_long" };
     return {
       ok: true,
       value: result.output,
