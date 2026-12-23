@@ -6,6 +6,7 @@ const withCode = (code: string | number) =>
   Object.assign(new Error("x"), { code });
 
 test("only an answer from Postgres is final; a lost or slow connection is tried again", () => {
+  expect(isFinal(new NotWritten("already_eaten"))).toBe(true);
   for (const code of ["P0001", "P0002", "22P02", "23505", "42501"])
     expect(isFinal(withCode(code)), code).toBe(true);
   const timedOut = new DOMException("The operation timed out", "TimeoutError");
