@@ -237,14 +237,18 @@ describe("any dish, also an imported one", () => {
     pieceG,
   });
 
-  it.each(["protein", "mixed"] as const)(
+  it.each([
+    // 550 g of chili is an ordinary serving, above the 350 g that are plenty of chicken; 700 g of soup is one, close to its 850 g.
+    ["protein", 550],
+    ["mixed", 700],
+  ] as const)(
     "a big pot written as %s grows as far as its rice",
-    (role) => {
-      // 550 g of chili is an ordinary serving, above the 350 g that are plenty of chicken.
-      const pot = [part(role, 550, 95, 8), part("carb", 190, 130, 3)];
-      const { grams } = portionFor(pot, person(1100), "dinner", []);
-      expect((grams[role] ?? 0) / 550).toBeCloseTo(1.43, 1);
-      expect((grams.carb ?? 0) / 190).toBeCloseTo(1.43, 1);
+    (role, servingG) => {
+      const pot = [part(role, servingG, 95, 8), part("carb", 190, 130, 3)];
+      const kcal = 1.4 * (servingG * 0.95 + 190 * 1.3);
+      const { grams } = portionFor(pot, person(kcal), "dinner", []);
+      expect((grams[role] ?? 0) / servingG).toBeCloseTo(1.4, 1);
+      expect((grams.carb ?? 0) / 190).toBeCloseTo(1.4, 1);
     },
   );
 
