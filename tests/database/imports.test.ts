@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { before, beforeEach, test } from "node:test";
 import { PGlite } from "pglite17";
+import { ProductInput } from "../../src/domain/drafts.ts";
 
 const ME = randomUUID();
 let db: PGlite;
@@ -106,4 +107,27 @@ test("the clean-up copes with thrown away imports that have no source", async ()
     ],
   );
   assert.deepEqual(await mine("select name from photos_to_delete()"), []);
+});
+
+test("the limits of a food in the app are those of its table", async () => {
+  const { packG, portionG, pieceG, boosterG } = ProductInput.shape;
+  const add = (column: string, value: number) =>
+    mine(
+      `insert into products (name, ${column}) values ('Test', $1) returning ${column}::float8 as saved`,
+      [value],
+    );
+  for (const [column, schema] of [
+    ["pack_g", packG],
+    ["portion_g", portionG],
+    ["piece_g", pieceG],
+    ["booster_g", boosterG],
+  ] as const) {
+    const { minValue, maxValue } = schema.unwrap();
+    for (const limit of [minValue, maxValue]) {
+      assert(limit !== null);
+      assert.deepEqual(await add(column, limit), [{ saved: limit }], column);
+    }
+    await assert.rejects(add(column, (maxValue ?? 0) + 0.1), /overflow/);
+    await assert.rejects(add(column, 0.04), /check/);
+  }
 });

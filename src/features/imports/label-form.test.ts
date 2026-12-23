@@ -9,6 +9,7 @@ import {
   type LabelForm,
   labelForm,
   missingInLabel,
+  openFields,
   setNutrient,
   setProduct,
   tableOf,
@@ -81,7 +82,7 @@ describe("the button says what is missing", () => {
     form = setProduct(form, { servingSize: 100 });
     expect(missingInLabel(form)).toBeNull();
     expect(missingInLabel(setNutrient(form, "protein", "g", 102))).toBe(
-      "Check the numbers",
+      "Check protein",
     );
     // Each number alone is possible, but 100 g of food cannot hold 60 g and 50 g.
     form = setNutrient(form, "protein", "g", 60);
@@ -93,6 +94,126 @@ describe("the button says what is missing", () => {
     expect(missingInLabel({ ...emptyLabel(), existing })).toBe(
       "Add the numbers",
     );
+  });
+});
+
+describe("a drained weight", () => {
+  const drained = (netAmount: number, drainedAmount: number | null) =>
+    labelForm({
+      ...read,
+      product: {
+        ...read.product,
+        nutritionFor: "drained",
+        netAmount,
+        drainedAmount,
+        needsCheck: [],
+      },
+      existing: null,
+      similar: [],
+      newId: crypto.randomUUID(),
+    });
+  test("is looked at when it cannot be true or is missing", () => {
+    expect(drained(400, 240).toCheck).not.toContain("drainedAmount");
+    for (const amount of [4, 4000, null])
+      expect(drained(400, amount).toCheck, `${amount}`).toContain(
+        "drainedAmount",
+      );
+    expect(openFields(drained(400, 4))).toContain("drainedAmount");
+    // It says how much of a pack counts, and the pack of a saved food stays as it is.
+    const existing = { id: crypto.randomUUID(), name: "Beans" };
+    expect(openFields({ ...drained(400, 4), existing })).not.toContain(
+      "drainedAmount",
+    );
+  });
+  test("a doubt of the model is shown, but only for such a label", () => {
+    const doubted = (nutritionFor: "drained" | "as_sold") =>
+      labelForm({
+        ...read,
+        product: {
+          ...read.product,
+          nutritionFor,
+          netAmount: 400,
+          drainedAmount: 240,
+          needsCheck: ["drainedAmount"],
+        },
+        existing: null,
+        similar: [],
+        newId: crypto.randomUUID(),
+      }).toCheck.includes("drainedAmount");
+    expect([doubted("drained"), doubted("as_sold")]).toEqual([true, false]);
+  });
+});
+
+describe("what the database does not take", () => {
+  const good = () =>
+    setNutrient(
+      setProduct(skyr(), { nutritionFor: "drained", drainedAmount: 100 }),
+      "protein",
+      "g",
+      15,
+    );
+  test("the button names the row", () => {
+    expect(missingInLabel(good())).toBeNull();
+    for (const [change, text] of [
+      [{ piecesPerPack: 1_000_000 }, "Check the pieces in the pack"],
+      [{ netAmount: 1e-9 }, "Check the pack size"],
+      [{ netAmount: 10_000, netUnit: "kg" }, "Check the pack size"],
+      [{ drainedAmount: 0.001 }, "Check the drained weight"],
+      [{ drainedAmount: 151 }, "Check the drained weight"],
+      [{ servingSize: 1_000_000 }, "Check the serving size"],
+      [{ servingSize: 0.01 }, "Check the serving size"],
+    ] as const)
+      expect(
+        missingInLabel(setProduct(good(), change)),
+        JSON.stringify(change),
+      ).toBe(text);
+    expect(missingInLabel(setNutrient(good(), "sodium", "mg", 90_000))).toBe(
+      "Check sodium",
+    );
+    expect(missingInLabel(setNutrient(good(), "energy", "kcal", 9000))).toBe(
+      "Check calories",
+    );
+    // Without a table the pack still has to be possible.
+    const typed = setProduct(emptyLabel(), { name: "Beans" });
+    expect(missingInLabel(typed)).toBeNull();
+    expect(missingInLabel(setProduct(typed, { netAmount: 1e9 }))).toBe(
+      "Check the pack size",
+    );
+    // A saved food keeps its pack: only the numbers are taken.
+    const existing = { id: crypto.randomUUID(), name: "Beans" };
+    expect(
+      missingInLabel({
+        ...setProduct(good(), { piecesPerPack: 1_000_000 }),
+        existing,
+      }),
+    ).toBeNull();
+  });
+  test("whatever stands in a field: when the button says Save, it can be saved", () => {
+    const values = [-5, 0, 1e-9, 0.04, 1, 99, 5000, 999_999, 1e7, 1e300, null];
+    let saves = 0;
+    for (const existing of [null, { id: crypto.randomUUID(), name: "Beans" }])
+      for (const field of [
+        "servingSize",
+        "netAmount",
+        "drainedAmount",
+        "piecesPerPack",
+      ] as const)
+        for (const nutritionFor of ["drained", "as_sold"] as const)
+          for (const servingText of ["1/100 cup", "1000 cups", "2 pieces"])
+            for (const value of values) {
+              const form = {
+                ...setProduct(good(), {
+                  nutritionFor,
+                  servingText,
+                  [field]: value,
+                }),
+                existing,
+              };
+              if (missingInLabel(form) !== null) continue;
+              saves++;
+              expect(() => saved(form), `${field} ${value}`).not.toThrow();
+            }
+    expect(saves).toBeGreaterThan(100);
   });
 });
 

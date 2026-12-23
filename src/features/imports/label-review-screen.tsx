@@ -31,6 +31,7 @@ import {
   NUTRIENT_NAMES,
   openFields,
   rowsOf,
+  saysDrained,
   setNutrient,
   setProduct,
   tableOf,
@@ -159,6 +160,7 @@ function OneLabel({
   const theFood = existing ? null : (
     <section className="section" aria-label="The food">
       {rest(["name", "brand", "netAmount"])}
+      {saysDrained(form) ? rest(["drainedAmount"]) : null}
       {product.piecesPerPack === null ? null : rest(["piecesPerPack"])}
       {product.barcode === null ? null : rest(["barcode"])}
     </section>
@@ -309,6 +311,10 @@ function Field({
   onChange: (form: LabelForm) => void;
 }) {
   const { product } = form;
+  const packUnit =
+    product.netUnit === "none"
+      ? "g"
+      : product.netUnit.replace("fl_oz", "fl oz");
   const change = (next: Partial<ProductDraft>) =>
     onChange(setProduct(form, next));
   const confirm = isOpen ? (
@@ -391,11 +397,7 @@ function Field({
           <LabelNumber
             label="In the pack"
             value={product.netAmount}
-            unit={
-              product.netUnit === "none"
-                ? "g"
-                : product.netUnit.replace("fl_oz", "fl oz")
-            }
+            unit={packUnit}
             onChange={(netAmount) =>
               change({
                 netAmount,
@@ -404,6 +406,18 @@ function Field({
             }
           />
           <span className="what">In the pack</span>
+        </>,
+      );
+    case "drainedAmount":
+      return line(
+        <>
+          <LabelNumber
+            label="Drained weight"
+            value={product.drainedAmount}
+            unit={packUnit}
+            onChange={(drainedAmount) => change({ drainedAmount })}
+          />
+          <span className="what">Drained weight</span>
         </>,
       );
     case "piecesPerPack":

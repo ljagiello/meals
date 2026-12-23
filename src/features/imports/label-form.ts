@@ -7,6 +7,7 @@ import {
   type PrintedNutrient,
   type ProductDraft,
   type ProductDraftField,
+  ProductInput,
   type SaveImportInput,
 } from "@/domain/drafts";
 import { labelToPer100g, toGrams } from "@/domain/normalize";
@@ -22,11 +23,17 @@ export type LabelForm = LabelReview & {
   toCheck: ProductDraftField[];
 };
 
+/** The numbers are for the food without its liquid. Then the drained weight counts, and it is shown. */
+export const saysDrained = ({ product }: Pick<LabelReview, "product">) =>
+  product.nutritionFor === "drained";
+
 export const labelForm = (review: LabelReview): LabelForm => ({
   ...review,
   toCheck: markedFields(review.product).filter(
-    // The review does not show these two, so nobody could answer.
-    (field) => field !== "servingText" && field !== "drainedAmount",
+    // The review does not show these, so nobody could answer.
+    (field) =>
+      field !== "servingText" &&
+      (field !== "drainedAmount" || saysDrained(review)),
   ),
 });
 
@@ -134,6 +141,7 @@ const OF_A_NEW_FOOD = new Set<ProductDraftField>([
   "name",
   "brand",
   "netAmount",
+  "drainedAmount",
   "piecesPerPack",
   "barcode",
 ]);
@@ -200,21 +208,61 @@ const hasTable = ({ product }: LabelForm) =>
   product.labelFormat !== "none" &&
   product.nutrients.some((row) => row.amount !== null);
 
-/** null = the table is not complete, or its numbers cannot be true. */
-function numbersOf({ product }: LabelForm): Per100g | null {
+const PRINTED_AS = new Map<PropertyKey, Nutrient>([
+  ["kcal", "energy"],
+  ["proteinG", "protein"],
+  ["carbsG", "carbs"],
+  ["fatG", "fat"],
+  ["fiberG", "fiber"],
+  ["satFatG", "saturated_fat"],
+  ["sugarsG", "sugars"],
+  ["sodiumMg", "sodium"],
+]);
+/** The table for 100 g, or which row is wrong: the database takes nothing that 100 g of food cannot hold. */
+function numbersOf({
+  product,
+}: LabelForm): { per100g: Per100g } | { wrong: string } {
   const { per100g } = labelToPer100g(product, null);
   const checked = Per100g.safeParse(per100g);
-  if (!checked.success) return null;
+  if (!checked.success) {
+    const nutrient = PRINTED_AS.get(checked.error.issues[0]?.path[0] ?? "");
+    if (!nutrient) return { wrong: "Check the numbers" };
+    const isSalt =
+      nutrient === "sodium" &&
+      !product.nutrients.some((row) => row.nutrient === "sodium");
+    const name = NUTRIENT_NAMES[isSalt ? "salt" : nutrient];
+    return { wrong: `Check ${name.toLowerCase()}` };
+  }
   const { proteinG, carbsG, fatG, fiberG } = checked.data;
-  // The database refuses more: 100 g of food cannot hold it.
-  return proteinG + carbsG + fatG + (fiberG ?? 0) <= 105 ? checked.data : null;
+  return proteinG + carbsG + fatG + (fiberG ?? 0) <= 105
+    ? { per100g: checked.data }
+    : { wrong: "Check the numbers" };
+}
+
+/** A wrong pack size makes the values below it wrong too, so it comes first. */
+const CHECK = [
+  ["packG", "Check the pack size"],
+  ["usableFraction", "Check the drained weight"],
+  ["pieceG", "Check the pieces in the pack"],
+  ["portionG", "Check the serving size"],
+] as const;
+/** Names the row that makes a food the database would refuse. */
+function wrongIn(food: ProductInput): string | null {
+  const checked = ProductInput.safeParse(food);
+  if (checked.success) return null;
+  const { issues } = checked.error;
+  const first = CHECK.find(([field]) =>
+    issues.some((issue) => issue.path[0] === field),
+  );
+  return first?.[1] ?? "Check the numbers";
 }
 
 /** What keeps this label from being saved, in the words of the button; null = ready. */
 export function missingInLabel(form: LabelForm): string | null {
   const { product, existing } = form;
   if (!existing && !product.name.trim()) return "Add a name";
-  if (!hasTable(form)) return existing ? "Add the numbers" : null;
+  const wrong = existing ? null : wrongIn(foodOf(form, null));
+  if (!hasTable(form)) return existing ? "Add the numbers" : wrong;
   for (const nutrient of NEEDED)
     if (
       !product.nutrients.some(
@@ -224,7 +272,9 @@ export function missingInLabel(form: LabelForm): string | null {
       return `Add ${NUTRIENT_NAMES[nutrient].toLowerCase()}`;
   if (product.basis === "per_serving" && !product.servingSize)
     return "Add the serving size";
-  return numbersOf(form) ? null : "Check the numbers";
+  if (wrong) return wrong;
+  const numbers = numbersOf(form);
+  return "wrong" in numbers ? numbers.wrong : null;
 }
 
 const round = (n: number) => Math.round(n * 10) / 10;
@@ -247,7 +297,8 @@ function householdMeasure(product: ProductDraft): Measure[] {
 /** Everything one label adds to what Save writes. Call it only when missingInLabel() says null. */
 export function addLabel(input: SaveImportInput, form: LabelForm): void {
   const { product, existing } = form;
-  const per100g = hasTable(form) ? numbersOf(form) : null;
+  const numbers = hasTable(form) ? numbersOf(form) : null;
+  const per100g = numbers && "per100g" in numbers ? numbers.per100g : null;
   if (existing) {
     if (per100g)
       input.nutrition.push({
@@ -267,13 +318,19 @@ export function addLabel(input: SaveImportInput, form: LabelForm): void {
       input.aliases.push({ alias, productId: existing.id });
     return;
   }
+  input.products.push(foodOf(form, per100g));
+}
+
+/** The food that Save creates. missingInLabel() looks at the same one, so what it lets through can be saved. */
+function foodOf(form: LabelForm, per100g: Per100g | null): ProductInput {
+  const { product } = form;
   const { netAmount, netUnit, drainedAmount, piecesPerPack } = product;
   const net =
     netAmount && netAmount > 0 && netUnit !== "none"
       ? toGrams(netAmount, netUnit, { measures: [], densityGPerMl: 1 })
       : null;
   const share =
-    netAmount && drainedAmount && product.nutritionFor === "drained"
+    net && netAmount && drainedAmount && saysDrained(form)
       ? drainedAmount / netAmount
       : 1;
   const isWeighed =
@@ -289,14 +346,14 @@ export function addLabel(input: SaveImportInput, form: LabelForm): void {
     nutrition: per100g ? { source: "label", ref: null, per100g } : null,
     labelAsPrinted: per100g ? product : null,
   });
-  input.products.push({
+  return {
     ...made,
     densityGPerMl: usesMl(product) ? 1 : null,
-    usableFraction: share > 0 && share <= 1 ? Math.round(share * 100) / 100 : 1,
+    usableFraction: Math.round(share * 100) / 100,
     pieceG:
       net && piecesPerPack && piecesPerPack > 0
         ? round(net.grams / piecesPerPack)
         : null,
     measures: householdMeasure(product),
-  });
+  };
 }

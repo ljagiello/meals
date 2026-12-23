@@ -294,6 +294,11 @@ export const Measure = z.object({
 });
 export type Measure = z.infer<typeof Measure>;
 
+/** Weights as the columns take them: numeric(8,1), (7,1) and (6,1). Anything below 0.1 g would be rounded to nothing. */
+const PackG = z.number().min(0.1).max(9_999_999.9);
+const PieceG = z.number().min(0.1).max(999_999.9);
+const BoosterG = z.number().min(0.1).max(99_999.9);
+
 export const ProductInput = z
   .object({
     /** Made by the client, so that saving twice is harmless. */
@@ -313,13 +318,13 @@ export const ProductInput = z
     cookYield: z.number().min(0.2).max(5).nullable(),
     /** Edible or drained share of what you buy: 0.6 for a can of beans, 0.65 for bananas with peel. */
     usableFraction: z.number().gt(0).max(1),
-    packG: z.number().positive().nullable(),
+    packG: PackG.nullable(),
     /** One usual portion (the label's serving, or typed). Only for "protein per portion" beside "per 100 g"; never used in a calculation. */
-    portionG: z.number().positive().nullable(),
+    portionG: PieceG.nullable(),
     /** Set for things served whole (egg 50, tortilla 60): portions are then whole pieces. */
-    pieceG: z.number().positive().nullable(),
+    pieceG: PieceG.nullable(),
     /** One booster serving in grams. Set = offered when someone is short of protein. */
-    boosterG: z.number().positive().nullable(),
+    boosterG: BoosterG.nullable(),
     /** Protein powder and the like: never suggested to an eater in floor mode. */
     isSupplement: z.boolean(),
     importId: z.uuid().nullable(),
@@ -611,7 +616,7 @@ export const StockAmount = z
     amount: z.number().min(0).max(100000).nullable(), // 2 (packs), 6 (pieces), 850 (g), 0 = used up. No amount and no level = it is there
     unit: z.enum(["g", "piece", "pack"]).nullable(),
     level: z.enum(["full", "half", "low"]).nullable(), // one opened pack
-    packG: z.number().positive().nullable(), // size of this pack, if it differs from the product's usual one
+    packG: PackG.nullable(), // size of this pack, if it differs from the product's usual one
     isRough: z.boolean(),
   })
   .refine(

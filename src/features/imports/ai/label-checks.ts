@@ -137,6 +137,11 @@ const NEEDED = ["energy", "protein", "carbs", "fat"] as const;
 export function markedFields(d: ProductDraft): ProductDraftField[] {
   const marked = new Set<ProductDraftField>(d.needsCheck);
   if (!d.name.trim()) marked.add("name");
+  if (d.nutritionFor === "drained" && d.netAmount) {
+    // Tuna is two thirds of its can, olives are half. Without the drained weight the whole can would count.
+    const share = (d.drainedAmount ?? 0) / d.netAmount;
+    if (share < 0.2 || share > 1) marked.add("drainedAmount");
+  }
   if (d.labelFormat !== "none") {
     if (perOf(d) === null) marked.add("servingSize");
     for (const nutrient of NEEDED)
