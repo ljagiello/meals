@@ -1,12 +1,13 @@
 import "server-only";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
+import { cache } from "react";
 import { requireMember } from "@/lib/auth";
 import { todayIn } from "@/lib/dates";
 import type { Household } from "@/lib/household";
 
-/** What the signed-in layout needs. A household without people goes to the first-run setup. */
-export async function loadHousehold() {
+/** What the signed-in layout and server-rendered pages need, read once per request. A household without people goes to the first-run setup. */
+export const loadHousehold = cache(async () => {
   await connection();
   const { supabase, userId } = await requireMember();
   const [household, eaters, stores] = await Promise.all([
@@ -35,4 +36,4 @@ export async function loadHousehold() {
     userId,
   };
   return { household: value, serverToday: todayIn(value.timezone) };
-}
+});
