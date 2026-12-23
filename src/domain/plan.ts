@@ -117,7 +117,8 @@ export const IntakeEntry = z.object({
   note: z.string().max(200).nullable(),
   items: z.array(
     z.union([
-      z.object({ plannedComponentId: z.uuid(), grams: z.number().min(0) }),
+      /** A part by its place in the dish: change_meal() finds the id. */
+      z.object({ position: z.number().int(), grams: z.number().min(0) }),
       z.object({ productId: z.uuid(), grams: z.number().min(0) }),
       TypedMeal,
       MealGuess,

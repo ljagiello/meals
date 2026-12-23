@@ -7,6 +7,7 @@ import {
   addMeals,
   type Change,
   cancelForAll,
+  carryOut,
   join,
   leave,
   notForAWhile,
@@ -143,12 +144,10 @@ async function mealOn(date: IsoDate, slot: Slot = "dinner"): Promise<Meal> {
   const all = await allMeals();
   return one(all.find((m) => m.plan.date === date && m.plan.slot === slot));
 }
-/** Every step twice, as after a lost answer. */
+/** Every change twice, as after a lost answer. */
 const run = async (change: Change) => {
-  for (const step of change.steps) {
-    await step(db);
-    await step(db);
-  }
+  await carryOut(change, db);
+  await carryOut(change, db);
 };
 
 test.describe("every change can be taken back, to the gram", () => {
@@ -159,7 +158,7 @@ test.describe("every change can be taken back, to the gram", () => {
       .map((row) => JSON.stringify(row))
       .sort()
       .map((row): unknown => JSON.parse(row));
-  /** One meal in a form that does not depend on row order or on new row ids. */
+  /** One meal in a form that does not depend on row order, on new row ids or on which change wrote it. */
   const plain = ({ plan, status, records }: Meal) => ({
     plan: {
       ...plan,
@@ -168,7 +167,7 @@ test.describe("every change can be taken back, to the gram", () => {
       boosters: sorted(plan.boosters),
     },
     status,
-    records: sorted(records),
+    records: sorted(records.map((r) => ({ ...r, change: null }))),
   });
   /** Everything a change can touch. */
   async function everything() {
@@ -1026,7 +1025,7 @@ test.describe("Meals", () => {
     // Quickly, one after the other, without waiting for an answer.
     let answers = 0;
     page.on("response", (response) => {
-      if (/rpc\/(save_plan|cancel_for_eater)/.test(response.url())) answers++;
+      if (response.url().endsWith("/rpc/change_meal")) answers++;
     });
     await seat(first).click();
     await seat(first).click();
@@ -1210,7 +1209,7 @@ test.describe("Meals", () => {
   }) => {
     await page.goto(HOME);
     const before = await mealOn(today);
-    await page.route("**/rpc/replace_meal", (route) =>
+    await page.route("**/rpc/change_meal", (route) =>
       route.fulfill({
         status: 403,
         json: { code: "42501", message: "no", details: null, hint: null },
@@ -1226,20 +1225,15 @@ test.describe("Meals", () => {
   test("a lost answer is asked for again, and nobody is told about another phone", async ({
     page,
   }) => {
-    // Both steps of a correction: every first answer gets lost after the database has done its work.
+    // A correction is one request. Its first answer gets lost after the database has done its work.
     await page.goto("/earlier");
     const meal = await mealOn(day(-1));
     const who = one(eaters[0]);
     await run(recordEaten(meal, who.id, { how: "less" }, ""));
     await page.reload();
-    const lost = new Set<string>();
-    await page.route("**/rpc/*", async (route) => {
-      const { pathname } = new URL(route.request().url());
-      const isWrite = /record_intake|unconfirm_meal|replace_meal/.test(
-        pathname,
-      );
-      if (!isWrite || lost.has(pathname)) return route.continue();
-      lost.add(pathname);
+    let requests = 0;
+    await page.route("**/rpc/change_meal", async (route) => {
+      if (++requests > 1) return route.continue();
       await route.fetch();
       await route.abort("connectionreset");
     });
@@ -1250,7 +1244,7 @@ test.describe("Meals", () => {
     const name = await otherName(page);
     await dish(page, name).click();
     await expect(toast(page)).toContainText(name, { timeout: 15_000 });
-    expect(lost.size).toBe(3);
+    expect(requests).toBe(2);
     expect(nameOf(await mealOn(day(-1)))).toBe(name);
   });
 
@@ -1556,7 +1550,7 @@ test.describe("a past meal nobody planned", () => {
     await expect(row(page, today, "dinner")).toHaveCount(0);
     await page.clock.resume();
 
-    await page.route("**/rpc/save_plan", (route) =>
+    await page.route("**/rpc/change_meal", (route) =>
       route.fulfill({ status: 400, json: { code: "22000", message: "no" } }),
     );
     await row(page, today, "lunch").click();

@@ -337,11 +337,9 @@ export const stored = (
 ): Meal => ({
   plan: { ...plan, expected: null },
   status: "planned",
+  change: nextId(),
   shortTitle: null,
   minutes: 30,
-  partIds: Object.fromEntries(
-    plan.components.map((part) => [part.position, nextId()]),
-  ),
   records: [],
   ...over,
 });

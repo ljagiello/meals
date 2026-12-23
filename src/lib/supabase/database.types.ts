@@ -145,14 +145,14 @@ isOneToOne: false
                   ]
                 },"intake_meals": {
                   Row: {
-                    "created_at": string,"date": string,"eater_id": string,"from_plan": boolean,"household_id": string,"id": string,"note": string | null,"planned_meal_id": string | null,"recorded_by": string | null,"slot": string,"status": string,"title": string,"updated_at": string
+                    "created_at": string,"date": string,"eater_id": string,"from_plan": boolean,"household_id": string,"id": string,"last_change": string,"note": string | null,"planned_meal_id": string | null,"recorded_by": string | null,"slot": string,"status": string,"title": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"date": string,"eater_id": string,"from_plan"?: boolean,"household_id"?: string,"id"?: string,"note"?: string | null,"planned_meal_id"?: string | null,"recorded_by"?: string | null,"slot": string,"status": string,"title"?: string,"updated_at"?: string
+                    "created_at"?: string,"date": string,"eater_id": string,"from_plan"?: boolean,"household_id"?: string,"id"?: string,"last_change"?: string,"note"?: string | null,"planned_meal_id"?: string | null,"recorded_by"?: string | null,"slot": string,"status": string,"title"?: string,"updated_at"?: string
                   }
                   Update: {
-                    "created_at"?: string,"date"?: string,"eater_id"?: string,"from_plan"?: boolean,"household_id"?: string,"id"?: string,"note"?: string | null,"planned_meal_id"?: string | null,"recorded_by"?: string | null,"slot"?: string,"status"?: string,"title"?: string,"updated_at"?: string
+                    "created_at"?: string,"date"?: string,"eater_id"?: string,"from_plan"?: boolean,"household_id"?: string,"id"?: string,"last_change"?: string,"note"?: string | null,"planned_meal_id"?: string | null,"recorded_by"?: string | null,"slot"?: string,"status"?: string,"title"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -279,14 +279,14 @@ isOneToOne: false
                   ]
                 },"planned_meals": {
                   Row: {
-                    "created_at": string,"date": string,"extra_servings": number,"household_id": string,"id": string,"is_pinned": boolean,"is_settled": boolean,"leftover_of": string | null,"recipe_id": string | null,"slot": string,"status": string,"title": string,"updated_at": string
+                    "created_at": string,"date": string,"extra_servings": number,"household_id": string,"id": string,"is_pinned": boolean,"is_settled": boolean,"last_change": string,"leftover_of": string | null,"recipe_id": string | null,"slot": string,"status": string,"title": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"date": string,"extra_servings"?: number,"household_id"?: string,"id"?: string,"is_pinned"?: boolean,"is_settled"?: boolean,"leftover_of"?: string | null,"recipe_id"?: string | null,"slot": string,"status"?: string,"title": string,"updated_at"?: string
+                    "created_at"?: string,"date": string,"extra_servings"?: number,"household_id"?: string,"id"?: string,"is_pinned"?: boolean,"is_settled"?: boolean,"last_change"?: string,"leftover_of"?: string | null,"recipe_id"?: string | null,"slot": string,"status"?: string,"title": string,"updated_at"?: string
                   }
                   Update: {
-                    "created_at"?: string,"date"?: string,"extra_servings"?: number,"household_id"?: string,"id"?: string,"is_pinned"?: boolean,"is_settled"?: boolean,"leftover_of"?: string | null,"recipe_id"?: string | null,"slot"?: string,"status"?: string,"title"?: string,"updated_at"?: string
+                    "created_at"?: string,"date"?: string,"extra_servings"?: number,"household_id"?: string,"id"?: string,"is_pinned"?: boolean,"is_settled"?: boolean,"last_change"?: string,"leftover_of"?: string | null,"recipe_id"?: string | null,"slot"?: string,"status"?: string,"title"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -918,7 +918,7 @@ isOneToOne: false
                   ]
                 },"shopping_lines": {
                   Row: {
-                    "aisle": string,"amount_open": boolean | null,"before_g": number,"bought_g": number,"checked_at": string | null,"checked_by": string | null,"closed_at": string | null,"density_g_per_ml": number | null,"frozen_g": number,"household_id": string,"id": string,"is_needed": boolean | null,"is_suggested_store": boolean | null,"label": string,"list_id": string,"location": string | null,"need_g": number,"note": string | null,"pack_g": number | null,"piece_g": number | null,"product_id": string | null,"source": string,"state": string,"store_id": string | null,"store_name": string | null,"store_position": number | null,"updated_at": string
+                    "aisle": string,"before_g": number,"bought_g": number,"checked_at": string | null,"checked_by": string | null,"closed_at": string | null,"density_g_per_ml": number | null,"frozen_g": number,"household_id": string,"id": string,"is_needed": boolean | null,"is_suggested_store": boolean | null,"label": string,"list_id": string,"location": string | null,"need_g": number,"note": string | null,"pack_g": number | null,"piece_g": number | null,"product_id": string | null,"source": string,"state": string,"store_id": string | null,"store_name": string | null,"store_position": number | null,"updated_at": string
                   }
                   ComputedFields: never
                   Relationships: [
@@ -976,6 +976,9 @@ isOneToOne: false
                            },
 "cancel_meal":
 { Args: { "p_expected": Json,"p_meal_id": string }; Returns: string
+                           },
+"change_meal":
+{ Args: { "p_id": string,"p_mine": (string)[],"p_seen": Json,"p_steps": Json }; Returns: string
                            },
 "check_item":
 { Args: { "p_at"?: string,"p_bought_g"?: number,"p_checked": boolean,"p_freeze_g"?: number,"p_item_id": string,"p_pack_g"?: number,"p_store_id"?: string }; Returns: undefined

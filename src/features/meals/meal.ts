@@ -15,6 +15,8 @@ import type { IsoDate } from "@/lib/dates";
 export type EstimatedMeal = MealGuess | z.infer<typeof TypedMeal>;
 /** What one person really ate, as recorded. Nobody has to record anything: no record means "as planned". */
 export type EatenRecord = Pick<IntakeEntry, "eaterId" | "status" | "title"> & {
+  /** The change that wrote it, see change_meal(). null = shown before it is saved. */
+  change: string | null;
   note: string | null;
   items: {
     kind: "part" | "extra" | "estimate";
@@ -31,21 +33,21 @@ export type Meal = {
   /** Everything save_plan() stores. `expected` is always null here; whoever writes fills it in. */
   plan: PlannedMealInput;
   status: MealSeen["status"];
+  /** The last change of this meal that this phone has seen. null = shown before it is saved. */
+  change: string | null;
   shortTitle: string | null;
   minutes: number | null;
-  /** The stored parts, by position. Empty until the server has answered. */
-  partIds: Record<number, string>;
   records: EatenRecord[];
 };
 
 /** The nested read that toMeal() understands. */
 export const MEAL_COLUMNS =
-  `id, date, slot, recipe_id, leftover_of, title, status, is_pinned, extra_servings, created_at,
+  `id, date, slot, recipe_id, leftover_of, title, status, is_pinned, extra_servings, created_at, last_change,
   recipes (short_title, total_minutes),
   planned_meal_eaters (eater_id, status, estimate, planned_boosters (product_id, grams)),
-  planned_components (id, recipe_component_id, position, name, role, batch_factor, cooked_g, cooked_g_measured,
+  planned_components (recipe_component_id, position, name, role, batch_factor, cooked_g, cooked_g_measured,
     kcal, protein_g, carbs_g, fat_g, fiber_g, fiber_partial, missing_count, portions (eater_id, grams, is_locked)),
-  intake_meals (eater_id, status, title, note,
+  intake_meals (eater_id, status, title, note, last_change,
     intake_items (position, kind, name, product_id, grams, kcal, protein_g, carbs_g, fat_g,
       kcal_low, kcal_high, protein_low, protein_high, source, missing_count))` as const;
 
@@ -105,6 +107,7 @@ export type MealRow = {
   status: string;
   is_pinned: boolean;
   extra_servings: number;
+  last_change: string;
   recipes: { short_title: string | null; total_minutes: number | null } | null;
   planned_meal_eaters: {
     eater_id: string;
@@ -113,7 +116,6 @@ export type MealRow = {
     planned_boosters: { product_id: string; grams: number }[];
   }[];
   planned_components: {
-    id: string;
     recipe_component_id: string | null;
     position: number;
     name: string;
@@ -135,6 +137,7 @@ export type MealRow = {
     status: string;
     title: string;
     note: string | null;
+    last_change: string;
     intake_items: Item[];
   }[];
 };
@@ -223,13 +226,12 @@ export function toMeal(row: MealRow): Meal {
       ),
     }),
     status: z.enum(["planned", "cooked", "cancelled"]).parse(row.status),
+    change: row.last_change,
     shortTitle: row.recipes?.short_title ?? null,
     minutes: row.recipes?.total_minutes ?? null,
-    partIds: Object.fromEntries(
-      row.planned_components.map((part) => [part.position, part.id]),
-    ),
     records: row.intake_meals.map((record) => ({
       eaterId: record.eater_id,
+      change: record.last_change,
       status: IntakeEntry.shape.status.parse(record.status),
       title: record.title || null,
       note: record.note,

@@ -76,9 +76,8 @@ describe("what somebody ate", () => {
     }
   });
 
-  it("cannot be written before the parts of the meal are known", () => {
-    expect(entryFor({ ...meal, partIds: {} }, A1, { how: "less" })).toBeNull();
-    expect(entryFor({ ...meal, partIds: {} }, A1, { how: "nothing" })).toEqual({
+  it("needs no amounts when nothing was eaten", () => {
+    expect(entryFor(meal, A1, { how: "nothing" })).toEqual({
       eaterId: A1,
       status: "skipped",
       title: null,
@@ -123,7 +122,7 @@ describe("what somebody ate", () => {
 
   it("does not write a record again whose part is gone from the meal", () => {
     const [record] = told(meal, { [A1]: { how: "less" } }).records;
-    const gone = { ...meal, partIds: {} };
+    const gone = { ...meal, plan: { ...meal.plan, components: [] } };
     expect(record && entryAgain(gone, record)).toBeNull();
   });
 

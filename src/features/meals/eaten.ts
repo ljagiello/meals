@@ -32,12 +32,8 @@ const tenth = (grams: number) => Math.round(grams * 10) / 10;
 /** The same words as for a meal elsewhere: less = x 0.7, more = x 1.5, sides included. */
 const FACTOR = { less: GUESS_SIZE.small, more: GUESS_SIZE.big };
 
-/** The entry for record_intake(). null = the parts of this meal are not loaded yet. */
-export function entryFor(
-  meal: Meal,
-  eaterId: string,
-  ate: Ate,
-): IntakeEntry | null {
+/** The entry for change_meal(). */
+export function entryFor(meal: Meal, eaterId: string, ate: Ate): IntakeEntry {
   const entry = (
     status: IntakeEntry["status"],
     title: string | null = null,
@@ -62,15 +58,9 @@ export function entryFor(
       );
     default: {
       const factor = FACTOR[ate.how];
-      const parts = plateOf(meal.plan, eaterId).map((portion) => ({
-        plannedComponentId: meal.partIds[portion.position],
-        grams: tenth(portion.grams * factor),
-      }));
-      const items: IntakeEntry["items"] = [];
-      for (const { plannedComponentId, grams } of parts) {
-        if (!plannedComponentId) return null;
-        items.push({ plannedComponentId, grams });
-      }
+      const items: IntakeEntry["items"] = plateOf(meal.plan, eaterId).map(
+        ({ position, grams }) => ({ position, grams: tenth(grams * factor) }),
+      );
       for (const side of meal.plan.boosters)
         if (side.eaterId === eaterId)
           items.push({
@@ -100,9 +90,8 @@ export function entryAgain(
       continue;
     }
     const part = meal.plan.components.find((c) => c.name === item.name);
-    const plannedComponentId = part && meal.partIds[part.position];
-    if (!plannedComponentId) return null;
-    items.push({ plannedComponentId, grams: item.grams });
+    if (!part) return null;
+    items.push({ position: part.position, grams: item.grams });
   }
   const { eaterId, status, title, note } = record;
   return {
@@ -151,25 +140,28 @@ export const ateOut = (ate: Ate): boolean =>
   ate.how === "out" || (ate.how === "other" && ate.title === EATING_OUT);
 
 /** The record as it will be, so that the screen can show it at once. */
-export const recordFrom = (meal: Meal, entry: IntakeEntry): EatenRecord => ({
+export const recordFrom = (
+  meal: Meal,
+  entry: IntakeEntry,
+  change: string | null = null,
+): EatenRecord => ({
   eaterId: entry.eaterId,
+  change,
   status: entry.status,
   title: entry.title,
   note: entry.note,
   items: entry.items.map((item): EatenRecord["items"][number] => {
-    if ("plannedComponentId" in item) {
-      const part = meal.plan.components.find(
-        (c) => meal.partIds[c.position] === item.plannedComponentId,
-      );
+    if ("position" in item)
       return {
         kind: "part",
-        name: part?.name ?? "",
+        name:
+          meal.plan.components.find((c) => c.position === item.position)
+            ?.name ?? "",
         productId: null,
         grams: item.grams,
         kcal: null,
         estimate: null,
       };
-    }
     if ("productId" in item)
       return {
         kind: "extra",
