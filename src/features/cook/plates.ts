@@ -36,6 +36,23 @@ export type PlateRow = { id: string; name: string; cells: string[] };
 const toFive = (grams: number) =>
   grams > 0 ? `${Math.max(5, Math.round(grams / 5) * 5)} g` : "";
 
+/**
+ * One cooked piece: the pot divided by the pieces in it. The saved weight of a piece does not help, it includes the peel. The planner has
+ * the same rule: one food counted in pieces makes up the part, give or take some butter.
+ */
+export function onePieceG(
+  lines: { quantity: number | null; unit: string; grams: number | null }[],
+  factor: number,
+  cookedG: number,
+): number | null {
+  const total = lines.reduce((sum, { grams }) => sum + (grams ?? 0), 0);
+  const counted = lines.find(
+    ({ unit, grams }) => unit === "piece" && (grams ?? 0) >= 0.8 * total,
+  );
+  const pieces = (counted?.quantity ?? 0) * factor;
+  return pieces > 0 && cookedG > 0 ? cookedG / pieces : null;
+}
+
 /** Whole pieces only if every plate comes out at whole pieces; two eggs and "85 g of egg" in one row help nobody. */
 function inPieces(part: PlatePart): boolean {
   const { pieceG } = part;

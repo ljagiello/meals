@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import {
+  onePieceG,
   type PlatePart,
   type PlateSide,
   plateRows,
@@ -55,6 +56,17 @@ test("whole pieces, but only if all plates have whole pieces", () => {
   expect(cells({ a: 100, b: 150 })).toEqual(["2", "3"]);
   expect(cells({ a: 96, b: 153 })).toEqual(["2", "3"]);
   expect(cells({ a: 100, b: 85 })).toEqual(["100 g", "85 g"]);
+});
+
+test("one piece: the cooked pot divided by the pieces in it", () => {
+  const eggs = { quantity: 6, unit: "piece", grams: 300 };
+  const butter = { quantity: 1, unit: "tbsp", grams: 14 };
+  const spinach = { quantity: 200, unit: "g", grams: 200 };
+  expect(onePieceG([eggs], 1.5, 450)).toBe(50);
+  expect(onePieceG([eggs, butter], 1, 314)).toBeCloseTo(52.3, 1);
+  expect(onePieceG([eggs, spinach], 1, 500)).toBeNull();
+  expect(onePieceG([spinach], 1, 200)).toBeNull();
+  expect(onePieceG([{ ...eggs, quantity: null }], 1, 300)).toBeNull();
 });
 
 test.each([
