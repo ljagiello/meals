@@ -39,6 +39,7 @@ test.beforeEach(async () => {
     .neq("id", randomUUID())
     .throwOnError();
   await db.from("products").delete().in("name", MADE).throwOnError();
+  await db.from("imports").delete().neq("id", randomUUID()).throwOnError();
 });
 
 type Stock = {
@@ -620,6 +621,8 @@ test("photos in a row: a failed one is sent again alone, the others survive a re
   await expect(
     page.getByRole("button", { name: "Read 1 photo" }),
   ).toBeVisible();
+  // "Read 1 photo" is there while the photo is still on its way.
+  await expect.poll(() => keptIds(page)).toHaveLength(1);
   await expect(button).toHaveText("Next photo");
   expect(await button.boundingBox()).toEqual(place);
 
@@ -728,8 +731,7 @@ test("ten photos at once are opened one by one, and an eleventh is left out", as
 // ---- the review of the photos ---------------------------------------------------------------------------------------------
 
 /** Where the review is shown. */
-const reviewOf = (importId: string) =>
-  `${process.env.REVIEW_AT ?? "/imports"}/${importId}`;
+const reviewOf = (importId: string) => `/imports/${importId}`;
 
 const SEEN: StockItemDraft = {
   photoNumbers: [1],
