@@ -869,7 +869,7 @@ test("a slip of the finger on a weight leaves the plates as they were", async ({
   await expect(rice).toHaveText("Rice150 g300 g");
 });
 
-test("a pot that does not divide evenly: every other screen still reads and records the meal", async ({
+test("a pot that does not divide evenly: every screen reads the meal, and none shows a decimal", async ({
   page,
 }) => {
   await page.goto(`/plates/${dish.meal}`);
@@ -888,14 +888,23 @@ test("a pot that does not divide evenly: every other screen still reads and reco
   // 300 of 450 g, now of 377 g, and of that 0.7.
   expect(data.map(({ grams }) => grams)).toContain(175.9);
   for (const [path, shown] of [
-    ["/", "Creamy snaps"],
-    ["/nutrition", "of protein a day"],
+    [`/plates/${dish.meal}`, "125 g"],
     [`/cook/${dish.meal}`, "Cook the rice"],
+    [`/recipes/${dish.recipe}`, "Purple rice"],
+    ["/", "Creamy snaps"],
+    ["/earlier", "Earlier"],
+    ["/nutrition", "of protein a day"],
   ] as const) {
     await page.goto(path);
-    await expect(page.getByText(shown).first()).toBeVisible();
-    await expect(page.getByText(/\d\.\d{3,}/)).toHaveCount(0);
+    const main = page.locator("main");
+    await expect(main.getByText(shown).first()).toBeVisible();
+    for (const closed of await main.locator("summary").all())
+      await closed.click();
+    await expect(main.getByText(/\d\.\d+ ?g\b/)).toHaveCount(0);
   }
+  await page.goto(`/plates/${dish.meal}`);
+  await page.getByText("Weighed it?").click();
+  await expect(page.getByLabel("Rice, cooked, in grams")).toHaveValue("377 g");
 });
 
 test("a weight that cannot be saved goes back and says so", async ({
