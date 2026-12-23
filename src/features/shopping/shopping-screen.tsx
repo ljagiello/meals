@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   aisleOf,
   amountText,
@@ -51,6 +51,14 @@ function bringIntoView(row: Element) {
   const fromMiddle = (top + bottom) / 2 - offsetTop - height / 2;
   if (Math.abs(fromMiddle) > height / 2 - 100) window.scrollBy(0, fromMiddle);
 }
+
+/**
+ * The remark beside a name. It has its room from the start, also while there is nothing to say: if it took it from the name only after
+ * a tick, a long name would go on in a second line and move the rows below under the finger.
+ */
+const Remark = ({ children }: { children: ReactNode }) => (
+  <span className="block w-14 truncate text-right">{children}</span>
+);
 
 /** One list for the whole household, shop by shop. */
 export function ShoppingScreen() {
@@ -235,14 +243,16 @@ export function ShoppingScreen() {
                     checked={lineView(line) === "done"}
                     onToggle={() => tap(line, shop?.id ?? null)}
                     note={
-                      isUnsent(line)
-                        ? "not sent"
-                        : lineView(line) === "open_more"
-                          ? "more"
-                          : isAtLeast(line)
-                            ? "or more"
-                            : line.checkedBy !== userId &&
-                              nameOf(line.checkedBy, eaters)
+                      <Remark>
+                        {isUnsent(line)
+                          ? "not sent"
+                          : lineView(line) === "open_more"
+                            ? "more"
+                            : isAtLeast(line)
+                              ? "or more"
+                              : line.checkedBy !== userId &&
+                                nameOf(line.checkedBy, eaters)}
+                      </Remark>
                     }
                   >
                     {name(line)}

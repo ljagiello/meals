@@ -38,6 +38,8 @@ let foods: {
   grows: Food & { day: string };
   /** Only this day needs it. */
   once: Food & { day: string };
+  /** Needed by the pinch: a new household is asked about them until somebody says that they are there. */
+  pinches: Food[];
 };
 const shopId = (name: string) =>
   shops.find((s) => s.name.startsWith(name))?.id ?? "";
@@ -67,10 +69,10 @@ async function clear() {
   await a.from("products").delete().like("name", "Probe%").throwOnError();
   await a.from("stock_items").delete().neq("id", NOBODY).throwOnError();
 }
-/** The same, but one planned food is at home. */
+/** The same, but one planned food is at home, and what is needed by the pinch. */
 async function startOver() {
   await clear();
-  await some(foods.home[0]);
+  await some(foods.home[0], ...foods.pinches);
 }
 
 async function chooseFoods(): Promise<typeof foods> {
@@ -114,9 +116,10 @@ async function chooseFoods(): Promise<typeof foods> {
   const other = all.filter(
     (l) => !["produce", "meat_fish", "dairy_eggs"].includes(l.aisle),
   );
+  const pinches = all.filter((l) => l.state === "check");
   await some(...other);
   const [home1, home2, dry] = (await linesFor(days)).filter(
-    (l) => l.state === "check",
+    (l) => l.state === "check" && !pinches.some(({ id }) => id === l.id),
   );
   const onDays = all.flatMap((food) =>
     days.flatMap((day) => {
@@ -155,6 +158,7 @@ async function chooseFoods(): Promise<typeof foods> {
       onDays.find((l) => onDays.filter((o) => o.id === l.id).length === 1),
       "food that is needed on one day only",
     ),
+    pinches,
   };
 }
 
@@ -363,7 +367,7 @@ test("a tick stays in place, reaches the other phone, and says who is where", as
   await expect(box(page, veg)).toBeChecked();
   expect(await box(page, veg).boundingBox()).toEqual(place);
   await expect(box(page, veg).locator(".left")).toHaveText(amount);
-  await expect(box(page, veg).locator(".note")).toHaveCount(0);
+  await expect(box(page, veg).locator(".note")).toHaveText("");
 
   await expect(box(secondPhone, veg)).toBeChecked();
   await expect(box(secondPhone, veg).locator(".note")).toHaveText("Adult 1");
@@ -390,11 +394,13 @@ test("a tick stays in place, reaches the other phone, and says who is where", as
   expect(await stockOf(veg.id)).toBe(0);
 });
 
-test("no amount and no row changes when everything is ticked", async ({
+test("no amount and no row changes when everything is ticked, sent or not", async ({
   page,
+  context,
 }) => {
   await knownShops();
   await makeList();
+  await page.setViewportSize({ width: 360, height: 640 }); // the least room for a name
   await open(page);
   const rows = page.getByRole("checkbox");
   const look = () =>
@@ -407,20 +413,32 @@ test("no amount and no row changes when everything is ticked", async ({
     );
   const before = await look();
   expect(before.length).toBeGreaterThan(10);
+  await context.setOffline(true);
   for (const row of await rows.all()) await row.press("Space");
   await expect(page.getByRole("checkbox", { checked: false })).toHaveCount(0);
+  await expect(
+    page.locator(".list .note", { hasText: "not sent" }),
+  ).toHaveCount(before.length);
   expect(await look()).toEqual(before);
+  await context.setOffline(false);
   await expect
-    .poll(async () => {
-      const { data } = await a
-        .from("shopping_lines")
-        .select("id")
-        .is("closed_at", null)
-        .not("checked_at", "is", null)
-        .throwOnError();
-      return data.length;
-    })
+    .poll(
+      async () => {
+        const { data } = await a
+          .from("shopping_lines")
+          .select("id")
+          .is("closed_at", null)
+          .not("checked_at", "is", null)
+          .throwOnError();
+        return data.length;
+      },
+      { timeout: 20_000 },
+    )
     .toBe(before.length);
+  await expect(
+    page.locator(".list .note", { hasText: "not sent" }),
+  ).toHaveCount(0);
+  expect(await look()).toEqual(before);
   await page.reload();
   await expect(page.getByRole("checkbox", { checked: true })).toHaveCount(
     before.length,
@@ -471,6 +489,27 @@ test("the other adult's name stands beside the shop and moves no row, also on a 
     await page.setViewportSize({ width: 360, height: 640 });
     await checkLook(page);
   }
+  // Their name beside a long name of food gives it no second line.
+  const { data: rest } = await b
+    .from("shopping_lines")
+    .select("id, need_g")
+    .is("closed_at", null)
+    .is("checked_at", null)
+    .eq("state", "buy")
+    .throwOnError();
+  for (const line of rest)
+    await b
+      .rpc("check_item", {
+        p_item_id: line.id ?? "",
+        p_checked: true,
+        p_bought_g: Number(line.need_g),
+      })
+      .throwOnError();
+  await expect(page.getByRole("checkbox", { checked: false })).toHaveCount(0);
+  await expect(page.locator(".list .note", { hasText: "Adult 2" })).toHaveCount(
+    await page.getByRole("checkbox").count(),
+  );
+  expect(await tops()).toEqual(before);
 });
 
 test("a visit is over after two hours", async ({ page }) => {
@@ -636,11 +675,27 @@ test('nobody said how much a recipe takes: no amount, or the other dish\'s with 
     .eq("state", "buy")
     .eq("aisle", "produce")
     .throwOnError();
+  const { data: planned } = await a
+    .from("planned_meals")
+    .select("planned_components(recipe_component_id)")
+    .in("date", await plannedDates())
+    .neq("status", "cancelled")
+    .throwOnError();
+  const inPlan = new Set(
+    planned.flatMap((meal) =>
+      meal.planned_components.map((part) => part.recipe_component_id),
+    ),
+  );
   const usesOf = (id: string | null) =>
     uses.filter(({ product_id }) => product_id === id);
-  const shared = lines.find((line) => usesOf(line.product_id).length > 1);
-  const [oneOfTwo] = usesOf(shared?.product_id ?? null);
-  if (!shared || !oneOfTwo) throw new Error("No vegetable in two recipes");
+  const plannedUsesOf = (id: string | null) =>
+    usesOf(id).filter(({ component_id }) => inPlan.has(component_id));
+  const shared = lines.find(
+    (line) => plannedUsesOf(line.product_id).length > 1,
+  );
+  const [oneOfTwo] = plannedUsesOf(shared?.product_id ?? null);
+  if (!shared || !oneOfTwo)
+    throw new Error("No vegetable in two planned dishes");
   const asked = [...usesOf(meat.id), oneOfTwo];
   const write = async (
     { component_id, position }: (typeof uses)[number],
@@ -995,7 +1050,7 @@ test("ticks without signal show at once, wait, and are sent in order", async ({
   await context.setOffline(false);
   await expect(page.getByText(/No signal/)).toHaveCount(0);
   await expect(box(secondPhone, other)).toBeChecked();
-  await expect(box(page, other).locator(".note")).toHaveCount(0);
+  await expect(box(page, other).locator(".note")).toHaveText("");
   await expect(box(secondPhone, veg)).not.toBeChecked();
   expect(await stockOf(veg.id)).toBe(0);
 });
@@ -1548,7 +1603,7 @@ test("a visit can be written only for oneself", async () => {
 
 /* ---------- a household with people and no food ---------- */
 
-const emptyTest = signedInTest("empty");
+const emptyTest = signedInTest("empty", { food: false });
 emptyTest(
   "no meals and no food: a list for what people type",
   async ({ page }) => {
