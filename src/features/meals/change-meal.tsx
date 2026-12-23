@@ -316,7 +316,7 @@ export function ChangeMeal({
           <h2 className="pl-axis">
             {wasEaten ? "Who ate it?" : "Who eats at home?"}
           </h2>
-          <div className="flex justify-between pl-axis">
+          <div className="flex flex-wrap justify-between gap-x-3 whitespace-nowrap pl-axis">
             {eaters.map(({ id, name }) => (
               <CheckName
                 key={id}

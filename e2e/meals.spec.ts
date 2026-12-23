@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { Locator, Page } from "@playwright/test";
 import { SLOTS, type Slot } from "@/domain/drafts";
 import { mealJson, seenJson } from "@/domain/rpc";
 import { readHousehold } from "@/features/household/read-household";
@@ -15,7 +16,13 @@ import {
 import { type Ate, howOf } from "@/features/meals/eaten";
 import { loadOne } from "@/features/meals/load-meals";
 import { loadDaySlots, loadKnowledge } from "@/features/meals/load-planning";
-import { MEAL_COLUMNS, type Meal, seen, toMeal } from "@/features/meals/meal";
+import {
+  MEAL_COLUMNS,
+  type Meal,
+  nameOf,
+  seen,
+  toMeal,
+} from "@/features/meals/meal";
 import {
   joinMeal,
   type Planning,
@@ -23,12 +30,15 @@ import {
   planOpen,
   sizedMeal,
 } from "@/features/meals/planner";
+import { dayAndNumber, longDay, shortDay } from "@/features/meals/words";
 import { addDays, type IsoDate, planDates, todayIn } from "@/lib/dates";
 import type { Eater } from "@/lib/household";
 import { type Client, signIn } from "../tests/support/local";
+import { checkLook } from "./look";
 import { expect, signedInTest } from "./test";
 
 const test = signedInTest("meals");
+const emptyTest = signedInTest("empty", { food: false });
 const PAST = 4;
 const COMING = 3;
 
@@ -495,3 +505,656 @@ test.describe("every change can be taken back, to the gram", () => {
     expect(seenJson(seen(old))).toBeTruthy();
   });
 });
+
+// ---- in the browser -------------------------------------------------------------------------------------------------
+
+const HOME = "/";
+const sheet = (page: Page) => page.getByRole("dialog");
+const toast = (page: Page) => page.locator(".toast");
+const undo = (page: Page) =>
+  toast(page).getByRole("button", { name: "Undo" }).click();
+const dish = (page: Page, name: string): Locator =>
+  sheet(page).getByRole("radio", { name });
+const rowOf = (page: Page, date: IsoDate, slot: Slot) =>
+  page.getByRole("button", { name: `${longDay(date)}, ${slot}:` });
+const nameOfRecipe = (id: string | null) => {
+  const found = one(planning.dishes.find((d) => d.recipe.id === id));
+  return found.shortTitle ?? found.recipe.title;
+};
+/** Another dish of the open sheet: the first one that is not chosen. */
+async function otherName(page: Page) {
+  const free = sheet(page).locator('[role="radio"][aria-checked="false"]');
+  await expect(free.nth(1)).toBeVisible();
+  return one(await free.first().locator(".what").textContent());
+}
+const SMALL = { width: 360, height: 640 };
+/** On this phone and on a small one. */
+async function looksRight(page: Page) {
+  const size = one(page.viewportSize());
+  await checkLook(page);
+  await page.setViewportSize(SMALL);
+  await checkLook(page);
+  await page.setViewportSize(size);
+}
+
+test.describe("Meals", () => {
+  test("shows tonight, the coming days and the way to the rest", async ({
+    page,
+  }) => {
+    await page.goto(HOME);
+    const dinner = await mealOn(today);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+      dinner.plan.title,
+    );
+    await expect(page.getByRole("link", { name: "Cook" })).toHaveAttribute(
+      "href",
+      `/cook/${dinner.plan.id}`,
+    );
+    for (let n = 1; n <= COMING; n++)
+      for (const slot of SLOTS)
+        await expect(rowOf(page, day(n), slot)).toHaveText(
+          (slot === "breakfast" ? shortDay(day(n)) : "") +
+            nameOf(await mealOn(day(n), slot)),
+        );
+    await expect(
+      page.getByRole("button", { name: "Plan more days" }),
+    ).toHaveText(`${shortDay(day(COMING + 1))}Plan more days`);
+    for (const [name, href] of [
+      ["Earlier meals", "/earlier"],
+      ["Recipes", "/recipes"],
+      ["Nutrition", "/nutrition"],
+      ["Household", "/household"],
+    ] as const)
+      await expect(page.getByRole("link", { name })).toHaveAttribute(
+        "href",
+        href,
+      );
+    await looksRight(page);
+  });
+
+  test("another dish: at once, with Undo and Not for a while", async ({
+    page,
+  }) => {
+    await page.goto(HOME);
+    const before = await mealOn(day(1));
+    await rowOf(page, day(1), "dinner").click();
+    await expect(dish(page, nameOf(before))).toBeChecked();
+    await looksRight(page);
+
+    const name = await otherName(page);
+    await dish(page, name).click();
+    await expect(dish(page, name)).toBeChecked();
+    await expect(toast(page)).toContainText(`${name} on ${longDay(day(1))}`);
+    const after = await mealOn(day(1));
+    expect(nameOfRecipe(after.plan.recipeId)).toBe(name);
+    expect(after.plan.portions.length).toBeGreaterThan(0);
+    await looksRight(page);
+
+    await sheet(page).getByText("Not for a while").click();
+    await expect(toast(page)).toContainText(`${nameOf(before)}: not until`);
+    await expect(dish(page, nameOf(before))).toHaveCount(0);
+    const { data } = await db
+      .from("reactions")
+      .select("recipe_id, from_date, until_date")
+      .throwOnError();
+    expect(data).toEqual([
+      {
+        recipe_id: before.plan.recipeId,
+        from_date: today,
+        until_date: day(30),
+      },
+    ]);
+    await undo(page);
+    await expect(dish(page, nameOf(before))).toBeVisible();
+
+    await dish(page, nameOf(before)).click();
+    await expect(toast(page)).toContainText(nameOf(before));
+    await undo(page);
+    await expect(dish(page, name)).toBeChecked();
+    await sheet(page).getByRole("button", { name: "Done" }).click();
+    await expect(sheet(page)).toHaveCount(0);
+    await expect(rowOf(page, day(1), "dinner")).toHaveText(name);
+  });
+
+  test("somebody eats out, then everybody, and a dish brings them back", async ({
+    page,
+  }) => {
+    await page.goto(HOME);
+    const before = await mealOn(today);
+    const [first] = eaters.map((e) => e.name);
+    await page.getByRole("button", { name: "Change dinner" }).click();
+    const seat = (name: string | undefined) =>
+      sheet(page).getByRole("checkbox", { name: one(name) });
+    await seat(first).click();
+    await expect(toast(page)).toContainText(`${first} eats out tonight`);
+    await expect(page.locator("main p").first()).toHaveText(
+      `30 minutes, ${first} out`,
+    );
+    const smaller = await mealOn(today);
+    for (const [i, part] of smaller.plan.components.entries())
+      expect(part.cookedG).toBeLessThan(one(before.plan.components[i]).cookedG);
+
+    // Quickly, one after the other, without waiting for an answer.
+    await seat(first).click();
+    await seat(first).click();
+    await seat(first).click();
+    await expect(seat(first)).toBeChecked();
+    await expect
+      .poll(async () => (await mealOn(today)).plan.portions.length)
+      .toBe(before.plan.portions.length);
+    const back = await mealOn(today);
+    for (const [i, part] of back.plan.components.entries())
+      expect(part.cookedG).toBeCloseTo(
+        one(before.plan.components[i]).cookedG,
+        0,
+      );
+
+    await dish(page, "Eating out").click();
+    await expect(dish(page, "Eating out")).toBeChecked();
+    for (const { name } of eaters) await expect(seat(name)).not.toBeChecked();
+    await expect(page.locator("main h1")).toHaveText("Eating out");
+    await expect(page.locator("main .main")).toHaveCount(0);
+    await looksRight(page);
+    await dish(page, nameOf(before)).click();
+    for (const { name } of eaters) await expect(seat(name)).toBeChecked();
+    await expect(page.locator("main h1")).toHaveText(before.plan.title);
+  });
+
+  test("the search finds saved recipes and leads to a new one", async ({
+    page,
+  }) => {
+    await page.goto(HOME);
+    const now = await mealOn(day(1), "breakfast");
+    await rowOf(page, day(1), "breakfast").click();
+    // A dish that is not offered for breakfast can still be found.
+    const wanted = one(
+      planning.dishes.find((d) => !d.candidate.slots.includes("breakfast")),
+    );
+    const name = nameOfRecipe(wanted.recipe.id);
+    const field = sheet(page).getByRole("textbox");
+    await expect(dish(page, nameOf(now))).toBeChecked();
+    await field.fill(name.slice(0, 5).toUpperCase());
+    await dish(page, name).click();
+    await expect(dish(page, name)).toBeChecked();
+    await expect(toast(page)).toContainText(name);
+
+    await field.fill("Zzz unknown dish");
+    await expect(sheet(page).getByRole("radio")).toHaveCount(0);
+    const link = sheet(page).getByRole("link");
+    await expect(link).toHaveAttribute(
+      "href",
+      "/recipes/new?q=Zzz%20unknown%20dish",
+    );
+    await looksRight(page);
+    await link.click();
+    await page.waitForURL("**/recipes/new?q=*");
+    await page.goBack();
+    await expect(page.locator("main h1")).toBeVisible();
+    await expect(sheet(page)).toHaveCount(0);
+  });
+
+  test("plans two more days with one tap, and takes them back", async ({
+    page,
+  }) => {
+    await page.goto(HOME);
+    await page.getByRole("button", { name: "Plan more days" }).click();
+    const rows = sheet(page).locator(".row");
+    await expect(rows).toHaveCount(7);
+    await expect(rows.first()).toHaveText(
+      `1 dayonly ${dayAndNumber(day(COMING + 1))}`,
+    );
+    await looksRight(page);
+    await rows.nth(1).click();
+    await expect(sheet(page)).toHaveCount(0);
+    await expect(toast(page)).toContainText(
+      `Planned until ${dayAndNumber(day(COMING + 2))}`,
+    );
+    for (const n of [COMING + 1, COMING + 2])
+      for (const slot of SLOTS)
+        await expect(rowOf(page, day(n), slot)).toContainText(
+          nameOf(await mealOn(day(n), slot)),
+        );
+    await undo(page);
+    await expect(rowOf(page, day(COMING + 1), "dinner")).toHaveCount(0);
+    expect(await allMeals()).toHaveLength((PAST + 1 + COMING) * SLOTS.length);
+  });
+
+  test("nothing planned: a dish for tonight, or whole days from today", async ({
+    page,
+  }) => {
+    await db.from("planned_meals").delete().gte("date", today).throwOnError();
+    await page.goto(HOME);
+    await expect(page.locator("main h1")).toHaveText("Nothing planned tonight");
+    await looksRight(page);
+    await page.getByRole("button", { name: "Choose a dish" }).click();
+    const name = await otherName(page);
+    await dish(page, name).click();
+    await expect(dish(page, name)).toBeChecked();
+    expect(nameOf(await mealOn(today))).toBe(name);
+    await undo(page);
+    await expect(page.locator("main h1")).toHaveText("Nothing planned tonight");
+    await sheet(page).getByRole("button", { name: "Done" }).click();
+
+    await page.getByRole("button", { name: "Plan more days" }).click();
+    await expect(sheet(page).locator(".row").first()).toHaveText(
+      `1 dayonly ${dayAndNumber(today)}`,
+    );
+    await sheet(page).locator(".row").nth(1).click();
+    await expect(page.getByRole("link", { name: "Cook" })).toBeVisible();
+    await expect(rowOf(page, day(1), "dinner")).toBeVisible();
+    const slots = (await allMeals()).filter((m) => m.plan.date === day(1));
+    expect(slots).toHaveLength(3);
+  });
+
+  test("a dish without any nutrition can be planned: ordinary portions for everybody", async ({
+    page,
+  }) => {
+    const product = randomUUID();
+    const title = "Test: nobody knows the numbers";
+    const base = { aisle: "other", food_group: "other", location: "cupboard" };
+    await db
+      .rpc("save_product", {
+        p: {
+          ...base,
+          id: product,
+          name: `Test food ${product}`,
+          nutrition_source: "missing",
+          usable_fraction: 1,
+          measures: [],
+        },
+      })
+      .throwOnError();
+    await db
+      .rpc("save_recipe", {
+        p: {
+          id: randomUUID(),
+          title,
+          servings: 4,
+          slots: ["dinner"],
+          tags: [],
+          steps: [{ title: null, text: "Cook.", minutes: null }],
+          components: [
+            {
+              name: "All of it",
+              role: "mixed",
+              cooked_weight_g: null,
+              ingredients: [{ product_id: product, grams: 1000, unit: "g" }],
+            },
+          ],
+        },
+      })
+      .throwOnError();
+    await page.goto(HOME);
+    await page.getByRole("button", { name: "Change dinner" }).click();
+    await sheet(page).getByRole("textbox").fill("nobody knows");
+    await dish(page, title).click();
+    await expect(dish(page, title)).toBeChecked();
+    await expect(toast(page)).toContainText(title);
+    const { plan } = await mealOn(today);
+    expect(plan.portions.map((p) => p.grams)).toEqual([250, 250, 250]);
+    expect(plan.components.map((c) => [c.cookedG, c.kcal])).toEqual([[750, 0]]);
+    expect(plan.boosters).toEqual([]);
+    await undo(page);
+    await expect(dish(page, title)).toHaveCount(0);
+    await db.from("recipes").delete().eq("title", title).throwOnError();
+    await db.from("products").delete().eq("id", product).throwOnError();
+  });
+
+  test("a write that is refused for good puts the old dish back", async ({
+    page,
+  }) => {
+    await page.goto(HOME);
+    const before = await mealOn(today);
+    await page.route("**/rpc/replace_meal", (route) =>
+      route.fulfill({
+        status: 403,
+        json: { code: "42501", message: "no", details: null, hint: null },
+      }),
+    );
+    await page.getByRole("button", { name: "Change dinner" }).click();
+    await dish(page, await otherName(page)).click();
+    await expect(toast(page)).toHaveText("Not saved. Try again.");
+    await expect(dish(page, nameOf(before))).toBeChecked();
+    await expect(page.locator("main h1")).toHaveText(before.plan.title);
+  });
+
+  test("a lost answer is asked for again, and nobody is told about another phone", async ({
+    page,
+  }) => {
+    // Both steps of a correction: every first answer gets lost after the database has done its work.
+    await page.goto("/earlier");
+    const meal = await mealOn(day(-1));
+    const who = one(eaters[0]);
+    await run(recordEaten(meal, who.id, { how: "less" }, ""));
+    await page.reload();
+    const lost = new Set<string>();
+    await page.route("**/rpc/*", async (route) => {
+      const { pathname } = new URL(route.request().url());
+      const isWrite = /record_intake|unconfirm_meal|replace_meal/.test(
+        pathname,
+      );
+      if (!isWrite || lost.has(pathname)) return route.continue();
+      lost.add(pathname);
+      await route.fetch();
+      await route.abort("connectionreset");
+    });
+    await page
+      .getByRole("button", { name: `${shortDay(day(-1))}, dinner` })
+      .click();
+    await sheet(page).getByText("We had another dish").click();
+    const name = await otherName(page);
+    await dish(page, name).click();
+    await expect(toast(page)).toContainText(name, { timeout: 15_000 });
+    expect(lost.size).toBe(3);
+    expect(nameOf(await mealOn(day(-1)))).toBe(name);
+  });
+
+  test("without a connection it says so and tries again", async ({ page }) => {
+    let isDown = true;
+    await page.route("**/rest/v1/**", (route) =>
+      isDown ? route.abort("connectionrefused") : route.continue(),
+    );
+    await page.goto(HOME);
+    await expect(page.getByText("No connection.")).toBeVisible({
+      timeout: 15_000,
+    });
+    await checkLook(page);
+    isDown = false;
+    await page.getByRole("button", { name: "Try again" }).click();
+    await expect(page.locator("main h1")).toBeVisible({ timeout: 15_000 });
+  });
+});
+
+test.describe("Earlier meals", () => {
+  const open = async (page: Page, date: IsoDate) => {
+    await page.goto("/earlier");
+    await page
+      .getByRole("button", { name: `${shortDay(date)}, dinner` })
+      .click();
+  };
+  const person = (page: Page, name: string) =>
+    sheet(page).getByRole("button", { name });
+
+  test("newest first, today without dinner, only what was different is said", async ({
+    page,
+  }) => {
+    const [first, , third] = eaters;
+    await run(
+      recordEaten(await mealOn(day(-2)), one(third).id, { how: "more" }, ""),
+    );
+    await run(leave(await mealOn(day(-3)), one(first).id, null, [], ""));
+    await page.goto("/earlier");
+    const days = page.locator("section.day");
+    await expect(days).toHaveCount(PAST + 1);
+    await expect(days.first().getByRole("button")).toHaveCount(2);
+    await expect(days.nth(1)).toContainText(shortDay(day(-1)));
+    await expect(days.nth(1).locator(".note")).toHaveCount(0);
+    await expect(days.nth(2).locator(".note")).toHaveText(
+      `${one(third).name} more`,
+    );
+    await expect(days.nth(3).locator(".note")).toHaveText(
+      `${one(first).name} out`,
+    );
+    await looksRight(page);
+  });
+
+  test("one person had more, then something typed, then another dish, then as planned", async ({
+    page,
+  }) => {
+    const who = one(eaters[1]);
+    const said = async () => howOf(await mealOn(day(-1)), who.id);
+    await open(page, day(-1));
+    await expect(person(page, who.name)).toContainText("as planned");
+    await looksRight(page);
+
+    await person(page, who.name).click();
+    await expect(sheet(page).getByRole("heading")).toHaveText(
+      `What did ${who.name} eat?`,
+    );
+    await looksRight(page);
+    await dish(page, "More").click();
+    await expect(person(page, who.name)).toContainText("more");
+    await expect(toast(page)).toContainText(`${who.name}: more`);
+    expect(await said()).toEqual({ how: "more" });
+
+    await person(page, who.name).click();
+    const words = "two tacos and a small salad";
+    await sheet(page).getByRole("textbox").fill(words);
+    await sheet(page).getByRole("textbox").press("Enter");
+    await expect(person(page, who.name)).toContainText(words);
+    await expect(toast(page)).toContainText(words, { timeout: 25_000 });
+    expect(await said()).toMatchObject({ how: "other", title: words });
+
+    await person(page, who.name).click();
+    await looksRight(page);
+    await dish(page, "big").click();
+    await expect(toast(page)).toContainText("big meal");
+    const big = await said();
+    const target = one(planning.targets.find((t) => t.eaterId === who.id));
+    expect(big?.how === "other" && big.guess?.kcal).toBeGreaterThan(
+      target.kcalTarget * 0.4,
+    );
+
+    await person(page, who.name).click();
+    const other = nameOfRecipe(
+      one(
+        planning.dishes.find(
+          (d) => d.candidate.kcal > 300 && d.candidate.slots.includes("lunch"),
+        ),
+      ).recipe.id,
+    );
+    await sheet(page).getByRole("textbox").fill(other);
+    await dish(page, other).click();
+    await expect(toast(page)).toContainText(`${who.name}: ${other}`);
+    const ate = await said();
+    expect(ate).toMatchObject({ how: "other", title: other });
+    expect(ate?.how === "other" && ate.guess?.kcal).toBeGreaterThan(200);
+
+    await person(page, who.name).click();
+    await dish(page, "As planned").click();
+    await expect(toast(page)).toContainText("as planned");
+    expect(await said()).toBeNull();
+    await undo(page);
+    await expect(person(page, who.name)).toContainText(other);
+  });
+
+  test("everybody had another dish, or a typed one, and somebody was not there", async ({
+    page,
+  }) => {
+    const before = await mealOn(day(-1));
+    const who = one(eaters[0]);
+    await open(page, day(-1));
+    await sheet(page).getByText("We had another dish").click();
+    await expect(sheet(page).getByText("Who ate it?")).toBeVisible();
+    await looksRight(page);
+    const name = await otherName(page);
+    await dish(page, name).click();
+    await expect(dish(page, name)).toBeChecked();
+    await sheet(page).getByRole("checkbox", { name: who.name }).click();
+    await expect(toast(page)).toContainText(`${who.name} ate out`);
+    const now = await mealOn(day(-1));
+    expect(nameOf(now)).toBe(name);
+    expect(now.plan.portions.some((p) => p.eaterId === who.id)).toBe(false);
+
+    await sheet(page).getByRole("textbox").fill("Zzz from the freezer");
+    await sheet(page).getByRole("textbox").press("Enter");
+    await expect(dish(page, "Zzz from the freezer")).toBeChecked();
+    await expect(toast(page)).toContainText("Zzz from the freezer");
+    expect((await mealOn(day(-1))).plan).toMatchObject({
+      recipeId: null,
+      title: "Zzz from the freezer",
+      components: [],
+    });
+    await dish(page, nameOf(before)).click();
+    await expect(dish(page, nameOf(before))).toBeChecked();
+    await sheet(page).getByRole("button", { name: "Done" }).click();
+
+    // The person who was out can be brought back from the meal itself.
+    await page
+      .getByRole("button", { name: `${shortDay(day(-1))}, dinner` })
+      .click();
+    await expect(person(page, who.name)).toContainText("ate out");
+    await person(page, who.name).click();
+    await looksRight(page);
+    await dish(page, "Ate here").click();
+    await expect(person(page, who.name)).toContainText("as planned");
+  });
+});
+
+test("a recipe goes to a dinner; a second tap moves it, and an empty day is filled around it", async ({
+  page,
+}) => {
+  const planned = await Promise.all(
+    [0, 1, 2, 3].map(async (n) => (await mealOn(day(n))).plan.recipeId),
+  );
+  const free = one(
+    planning.dishes.find(
+      (d) =>
+        d.candidate.slots.includes("dinner") && !planned.includes(d.recipe.id),
+    ) ?? planning.dishes.find((d) => d.recipe.id === planned[3]),
+  );
+  const name = nameOfRecipe(free.recipe.id);
+  const before = await mealOn(day(1));
+  await page.goto(`/recipes/${free.recipe.id}`);
+  await page.getByRole("button", { name: "Plan it" }).click();
+  const place = (left: string) =>
+    sheet(page).getByRole("radio").filter({ hasText: left });
+  await expect(place("Tonight")).toContainText(nameOf(await mealOn(today)));
+  await looksRight(page);
+
+  await place(shortDay(day(1))).click();
+  await expect(place(shortDay(day(1)))).toBeChecked();
+  await expect(toast(page)).toContainText(`${name} on ${longDay(day(1))}`);
+  expect(nameOf(await mealOn(day(1)))).toBe(name);
+
+  const empty = day(COMING + 1);
+  await expect(place(shortDay(empty))).toContainText("Nothing planned");
+  await place(shortDay(empty)).click();
+  await expect(toast(page)).toContainText(`${name} on ${longDay(empty)}`);
+  expect(nameOf(await mealOn(empty))).toBe(name);
+  expect(nameOf(await mealOn(day(1)))).toBe(nameOf(before));
+  const filled = (await allMeals()).filter((m) => m.plan.date === empty);
+  expect(filled).toHaveLength(3);
+  expect(new Set(filled.map((m) => m.plan.recipeId)).size).toBe(3);
+});
+
+test.describe("two phones", () => {
+  test("a change on one phone shows on the other within seconds", async ({
+    page,
+    secondPhone,
+  }) => {
+    await page.goto(HOME);
+    await secondPhone.goto(HOME);
+    const there = rowOf(secondPhone, day(1), "dinner");
+    await expect(there).toContainText(nameOf(await mealOn(day(1))));
+    await secondPhone.waitForTimeout(1500); // connected
+    await rowOf(page, day(1), "dinner").click();
+    const name = await otherName(page);
+    await dish(page, name).click();
+    await expect(there).toContainText(name, { timeout: 5000 });
+    await sheet(page)
+      .getByRole("checkbox", { name: one(eaters[2]).name })
+      .click();
+    await expect(there).toContainText(`${one(eaters[2]).name} out`, {
+      timeout: 5000,
+    });
+  });
+
+  test("a tap on an outdated meal changes nothing and says why", async ({
+    page,
+    secondPhone,
+  }) => {
+    // This phone does not hear about changes.
+    await secondPhone.routeWebSocket(/realtime/, () => {});
+    await secondPhone.goto(HOME);
+    await rowOf(secondPhone, day(1), "dinner").click();
+    await otherName(secondPhone);
+
+    await page.goto(HOME);
+    await rowOf(page, day(1), "dinner").click();
+    const name = await otherName(page);
+    await dish(page, name).click();
+    await expect(toast(page)).toContainText(name);
+
+    await dish(secondPhone, "Eating out").click();
+    await expect(toast(secondPhone)).toHaveText(
+      "This meal was just changed on the other phone.",
+    );
+    await expect(dish(secondPhone, name)).toBeChecked();
+    const now = await mealOn(day(1));
+    expect(now.status).toBe("planned");
+    expect(nameOf(now)).toBe(name);
+  });
+
+  test("Undo does not undo what the other phone did meanwhile", async ({
+    page,
+    secondPhone,
+  }) => {
+    await page.goto(HOME);
+    await rowOf(page, day(1), "dinner").click();
+    const first = await otherName(page);
+    await dish(page, first).click();
+    await expect(toast(page)).toContainText(first);
+
+    await secondPhone.goto(HOME);
+    await rowOf(secondPhone, day(1), "dinner").click();
+    await expect(dish(secondPhone, first)).toBeChecked();
+    const second = await otherName(secondPhone);
+    await dish(secondPhone, second).click();
+    await expect(toast(secondPhone)).toContainText(second);
+
+    await undo(page);
+    await expect(toast(page)).toHaveText(
+      "This meal was just changed on the other phone.",
+    );
+    expect(nameOf(await mealOn(day(1)))).toBe(second);
+  });
+
+  test("both plan the same day at the same moment: one plan, no double meals", async ({
+    page,
+    secondPhone,
+  }) => {
+    for (const phone of [page, secondPhone]) {
+      await phone.goto(HOME);
+      await phone.getByRole("button", { name: "Plan more days" }).click();
+      await expect(sheet(phone).locator(".row")).toHaveCount(7);
+      await phone.waitForTimeout(1000); // the planner has loaded
+    }
+    await Promise.all(
+      [page, secondPhone].map((phone) =>
+        sheet(phone).locator(".row").first().click(),
+      ),
+    );
+    const said = await Promise.all(
+      [page, secondPhone].map(async (phone) => {
+        await expect(toast(phone)).toBeVisible();
+        return toast(phone).locator("span").textContent();
+      }),
+    );
+    expect(said.sort()).toEqual([
+      `${dayAndNumber(day(COMING + 1))} is planned`,
+      "This meal was just changed on the other phone.",
+    ]);
+    const meals = (await allMeals()).filter(
+      (m) => m.plan.date === day(COMING + 1),
+    );
+    expect(meals).toHaveLength(3);
+    for (const phone of [page, secondPhone])
+      await expect(rowOf(phone, day(COMING + 1), "dinner")).toBeVisible();
+  });
+});
+
+emptyTest(
+  "without any recipe the first page leads to one",
+  async ({ page }) => {
+    await page.goto(HOME);
+    await expect(page.locator("main h1")).toHaveText("Nothing planned tonight");
+    await expect(
+      page.getByRole("link", { name: "Add a recipe" }),
+    ).toHaveAttribute("href", "/recipes/new");
+    await looksRight(page);
+    await page.goto("/earlier");
+    await expect(page.getByText("Nothing here yet.")).toBeVisible();
+    await looksRight(page);
+  },
+);
