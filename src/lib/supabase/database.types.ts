@@ -617,14 +617,14 @@ isOneToOne: false
                   ]
                 },"recipes": {
                   Row: {
-                    "archived_at": string | null,"created_at": string,"household_id": string,"id": string,"import_id": string | null,"photo_id": string | null,"servings": number,"short_title": string | null,"slots": (string)[],"source_key": string | null,"source_site": string | null,"source_type": string,"source_url": string | null,"stated_nutrition": Json | null,"steps": NonNullable<Json>,"tags": (string)[],"title": string,"total_minutes": number | null,"updated_at": string
+                    "archived_at": string | null,"created_at": string,"household_id": string,"id": string,"import_id": string | null,"photo_id": string | null,"servings": number,"short_title": string | null,"slots": (string)[],"source_key": string | null,"source_site": string | null,"source_type": string,"source_url": string | null,"stated_nutrition": Json | null,"steps": NonNullable<Json>,"tags": (string)[],"title": string,"total_minutes": number | null,"updated_at": string,"version": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "archived_at"?: string | null,"created_at"?: string,"household_id"?: string,"id"?: string,"import_id"?: string | null,"photo_id"?: string | null,"servings": number,"short_title"?: string | null,"slots"?: (string)[],"source_key"?: never,"source_site"?: string | null,"source_type"?: string,"source_url"?: string | null,"stated_nutrition"?: Json | null,"steps"?: NonNullable<Json>,"tags"?: (string)[],"title": string,"total_minutes"?: number | null,"updated_at"?: string
+                    "archived_at"?: string | null,"created_at"?: string,"household_id"?: string,"id"?: string,"import_id"?: string | null,"photo_id"?: string | null,"servings": number,"short_title"?: string | null,"slots"?: (string)[],"source_key"?: never,"source_site"?: string | null,"source_type"?: string,"source_url"?: string | null,"stated_nutrition"?: Json | null,"steps"?: NonNullable<Json>,"tags"?: (string)[],"title": string,"total_minutes"?: number | null,"updated_at"?: string,"version"?: string
                   }
                   Update: {
-                    "archived_at"?: string | null,"created_at"?: string,"household_id"?: string,"id"?: string,"import_id"?: string | null,"photo_id"?: string | null,"servings"?: number,"short_title"?: string | null,"slots"?: (string)[],"source_key"?: never,"source_site"?: string | null,"source_type"?: string,"source_url"?: string | null,"stated_nutrition"?: Json | null,"steps"?: NonNullable<Json>,"tags"?: (string)[],"title"?: string,"total_minutes"?: number | null,"updated_at"?: string
+                    "archived_at"?: string | null,"created_at"?: string,"household_id"?: string,"id"?: string,"import_id"?: string | null,"photo_id"?: string | null,"servings"?: number,"short_title"?: string | null,"slots"?: (string)[],"source_key"?: never,"source_site"?: string | null,"source_type"?: string,"source_url"?: string | null,"stated_nutrition"?: Json | null,"steps"?: NonNullable<Json>,"tags"?: (string)[],"title"?: string,"total_minutes"?: number | null,"updated_at"?: string,"version"?: string
                   }
                   Relationships: [
                     {
@@ -1113,6 +1113,9 @@ isOneToOne: false
                            },
 "undo_answer":
 { Args: { "p"?: Json,"p_id"?: string }; Returns: undefined
+                           },
+"undo_weight":
+{ Args: { "p_planned_component_id": string,"p_was": Json }; Returns: undefined
                            },
 "weigh_component":
 { Args: { "p_cooked_g": number,"p_planned_component_id": string,"p_remember"?: boolean }; Returns: undefined

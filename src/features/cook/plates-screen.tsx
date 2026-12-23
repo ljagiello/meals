@@ -165,6 +165,7 @@ function WeighedIt({ meal }: { meal: PlannedMeal }) {
 }
 
 type Weighing = {
+  /** As it was before it was weighed. */
   part: PlatePart;
   grams: number;
   /** Take a weight back: the recipe forgets it too. */
@@ -173,18 +174,20 @@ type Weighing = {
 
 async function saveWeight({ part, grams, isUndo }: Weighing) {
   const supabase = createClient();
-  const { error } = await supabase.rpc("weigh_component", {
-    p_planned_component_id: part.id,
-    p_cooked_g: grams,
-    p_remember: !isUndo,
-  });
+  const { error } = isUndo
+    ? await supabase.rpc("undo_weight", {
+        p_planned_component_id: part.id,
+        p_was: {
+          cooked_g: part.cookedG,
+          is_weighed: part.isWeighed,
+          remembered_g: part.rememberedG,
+        },
+      })
+    : await supabase.rpc("weigh_component", {
+        p_planned_component_id: part.id,
+        p_cooked_g: grams,
+      });
   if (error) throw error;
-  if (!isUndo || !part.recipePartId) return;
-  const { error: notForgotten } = await supabase
-    .from("recipe_components")
-    .update({ cooked_weight_g: part.rememberedG })
-    .eq("id", part.recipePartId);
-  if (notForgotten) throw notForgotten;
 }
 
 function useWeigh(mealId: string) {
@@ -195,7 +198,7 @@ function useWeigh(mealId: string) {
     mutationKey: ["meals"],
     scope: { id: "meals" },
     mutationFn: saveWeight,
-    onMutate: async ({ part, grams }) => {
+    onMutate: async ({ part, grams, isUndo }) => {
       await client.cancelQueries({ queryKey });
       const before = client.getQueryData(queryKey);
       client.setQueryData(
@@ -204,7 +207,7 @@ function useWeigh(mealId: string) {
           meal && {
             ...meal,
             parts: meal.parts.map((one) =>
-              one.id === part.id ? weighed(one, grams) : one,
+              one.id !== part.id ? one : isUndo ? part : weighed(one, grams),
             ),
           },
       );

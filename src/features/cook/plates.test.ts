@@ -80,8 +80,13 @@ test.each([
 });
 
 test("weighing the pot changes everybody in proportion", () => {
-  const after = weighed(part("Eggs", { a: 200, b: 100 }, 50), 540);
-  expect(after).toMatchObject({ cookedG: 540, isWeighed: true });
+  const half = { ...part("Eggs", { a: 200, b: 100 }, 50), factor: 0.5 };
+  const after = weighed(half, 540);
+  expect(after).toMatchObject({
+    cookedG: 540,
+    isWeighed: true,
+    rememberedG: 1080,
+  });
   expect(after.grams).toEqual({ a: 180, b: 90 });
   expect(plateRows([after], [], ["a", "b"])[0]?.cells).toEqual(["4", "2"]);
 });

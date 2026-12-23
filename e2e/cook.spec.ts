@@ -34,12 +34,15 @@ async function tonight(client: Client, date = todayIn("America/Los_Angeles")) {
     .eq("date", date)
     .eq("slot", "dinner")
     .throwOnError();
+  // By its food: a test can give the dish another title.
   const { data: old } = await client
-    .from("recipes")
-    .select("id")
-    .eq("title", TITLE)
+    .from("recipe_ingredients")
+    .select("products!inner(name), recipe_components!inner(recipe_id)")
+    .in("products.name", [...FOODS])
     .throwOnError();
-  const oldIds = old.map(({ id }) => id);
+  const oldIds = [
+    ...new Set(old.map((line) => line.recipe_components.recipe_id)),
+  ];
   await client
     .from("planned_meals")
     .delete()
@@ -1129,6 +1132,216 @@ test("a changed recipe changes the pot and the plates of a planned meal", async 
   await expect(page).toHaveURL(`/recipes/${dish.recipe}`);
   await expect.poll(riceOf).toEqual([100, 100]);
   await db.from("planned_meals").delete().eq("id", dish.meal).throwOnError();
+});
+
+test("a recipe written down for twice as many cooks the same dinner", async ({
+  page,
+}) => {
+  dish = await tonight(db, addDays(todayIn("America/Los_Angeles"), 20));
+  const change = async (label: string, amount: string) => {
+    await page.getByLabel(label).click();
+    await page.getByLabel(label).pressSequentially(amount, { delay: 60 });
+    await done(page);
+    await expect(page.getByRole("dialog")).toBeHidden();
+  };
+  const cooked = async () => {
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page).toHaveURL(`/recipes/${dish.recipe}`);
+    await page.goto(`/cook/${dish.meal}`);
+    await expect(step(page, "Cook the rice")).toBeVisible();
+  };
+  await page.goto(`/recipes/${dish.recipe}/edit`);
+  await page.getByLabel("Title").fill(`${TITLE}!`);
+  await cooked();
+  // Written for 3 and eaten by 2.
+  await expect(page.getByText("Rinse 200 g purple rice.")).toBeVisible();
+  const plates = await riceOf();
+
+  await page.goto(`/recipes/${dish.recipe}/edit`);
+  await page.getByLabel("Title").fill(TITLE);
+  for (const [name, amount] of [
+    ["Purple rice", "600"],
+    ["Almond cream", "800"],
+    ["Sugar snaps", "400"],
+  ] as const) {
+    await rows(page, "Ingredients").filter({ hasText: name }).click();
+    await change("How much", amount);
+  }
+  await page.getByRole("button", { name: "25 minutes" }).click();
+  await change("For how many", "6");
+  await cooked();
+  await expect(page.getByText("Rinse 200 g purple rice.")).toBeVisible();
+  expect(await riceOf()).toEqual(plates);
+  await db.from("planned_meals").delete().eq("id", dish.meal).throwOnError();
+});
+
+// ---- two people change one recipe ---------------------------------------------------------------------------------------
+
+/** What the database keeps. */
+const savedRecipe = async () => {
+  const { data } = await db
+    .from("recipes")
+    .select("title, steps")
+    .eq("id", dish.recipe)
+    .single()
+    .throwOnError();
+  return { title: data.title, steps: JSON.stringify(data.steps) };
+};
+const CHANGED = "This recipe was changed on the other phone.";
+const LEMON = "Serve with a slice of lemon.";
+const saveButton = (page: Page) =>
+  page.getByRole("button", { name: "Save", exact: true });
+/** The other phone adds a step and saves. */
+const addsLemon = async (phone: Page) => {
+  await phone.goto(`/recipes/${dish.recipe}/edit`);
+  await add(phone, "Add a step", LEMON);
+  await saveButton(phone).click();
+  await expect(phone).toHaveURL(`/recipes/${dish.recipe}`);
+  expect((await savedRecipe()).steps).toContain(LEMON);
+};
+
+test("two phones change one recipe: the later one is told, and nobody loses a word", async ({
+  page,
+  secondPhone,
+}) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.goto(`/recipes/${dish.recipe}/edit`);
+  await page.getByLabel("Title").fill("My snaps");
+  await addsLemon(secondPhone);
+  await saveButton(page).click();
+  const opensNew = page.getByRole("button", { name: "Open the new version" });
+  await expect(
+    page.getByText(CHANGED).or(step(page, "My snaps")),
+  ).toBeVisible();
+  const kept = await savedRecipe();
+  expect(kept.steps).toContain(LEMON);
+  expect(kept.title).toBe(TITLE);
+  // What was typed is still there, and there is nothing to save it over the other's.
+  await expect(page.getByText(CHANGED)).toBeVisible();
+  await expect(page.getByLabel("Title")).toHaveValue("My snaps");
+  await expect(saveButton(page)).toHaveCount(0);
+  await checkLook(page);
+
+  await opensNew.click();
+  await expect(page.getByLabel("Title")).toHaveValue(TITLE);
+  await expect(rows(page, "Steps").filter({ hasText: LEMON })).toBeVisible();
+  await expect(page.getByText(CHANGED)).toHaveCount(0);
+  await checkLook(page);
+  // To look something up: back to the own words, and to the new version again with what was typed there.
+  await page.getByLabel("Title").fill("My snaps, second try");
+  await page.getByRole("button", { name: "Your version" }).click();
+  await expect(page.getByLabel("Title")).toHaveValue("My snaps");
+  await expect(page.getByText(CHANGED)).toBeVisible();
+  await opensNew.click();
+  await expect(page.getByLabel("Title")).toHaveValue("My snaps, second try");
+  await saveButton(page).click();
+  await expect(page).toHaveURL(`/recipes/${dish.recipe}`);
+  const both = await savedRecipe();
+  expect(both.title).toBe("My snaps, second try");
+  expect(both.steps).toContain(LEMON);
+  // Saved, so the version that was set aside is gone.
+  await page.getByRole("link", { name: "Edit" }).click();
+  await expect(page.getByLabel("Title")).toHaveValue("My snaps, second try");
+  await expect(page.getByRole("button", { name: "Your version" })).toHaveCount(
+    0,
+  );
+});
+
+test("two saves at the same moment: one of them is refused", async () => {
+  const other = (await signIn("cook", 2)).client;
+  const { data: recipe } = await db
+    .from("recipes")
+    .select(
+      "id, title, servings, slots, steps, version, recipe_components (id, name, role, recipe_ingredients (product_id, grams, unit))",
+    )
+    .eq("id", dish.recipe)
+    .single()
+    .throwOnError();
+  const { version, recipe_components, ...rest } = recipe;
+  let seen = version;
+  // One lucky pass proves little.
+  for (let round = 0; round < 15; round++) {
+    const versions = [randomUUID(), randomUUID()] as const;
+    const save = (client: Client, mine: string) =>
+      client.rpc("save_recipe", {
+        p: {
+          ...rest,
+          components: recipe_components.map(
+            ({ recipe_ingredients: ingredients, ...part }) => ({
+              ...part,
+              ingredients,
+            }),
+          ),
+          seen_version: seen,
+          version: mine,
+        },
+      });
+    const answers = await Promise.all([
+      save(db, versions[0]),
+      save(other, versions[1]),
+    ]);
+    const codes = answers.map(({ error }) => error?.code ?? "saved");
+    expect(codes.toSorted()).toEqual(["P0010", "saved"]);
+    seen = versions[codes.indexOf("saved")] ?? seen;
+  }
+});
+
+test("changes left lying around do not overwrite a newer recipe", async ({
+  page,
+  secondPhone,
+}) => {
+  await page.goto(`/recipes/${dish.recipe}`);
+  await page.getByRole("link", { name: "Edit" }).click();
+  await page.getByLabel("Title").fill("My snaps");
+  await page.goBack();
+  await expect(step(page, TITLE)).toBeVisible();
+  await addsLemon(secondPhone);
+  // The recipe page fetches the other's version. The changes are still those of the older one.
+  await page.getByRole("button", { name: "Not for a while" }).click();
+  await expect(page.getByText(LEMON)).toBeVisible();
+  await page.getByRole("link", { name: "Edit" }).click();
+  await expect(page.getByLabel("Title")).toHaveValue("My snaps");
+  await expect(page.getByText(CHANGED)).toBeVisible();
+  await expect(saveButton(page)).toHaveCount(0);
+  // Typing on does not make them any newer.
+  await page.getByLabel("Title").fill("My own snaps");
+  // Cancel drops them, and Undo brings them back as old as they were.
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByLabel("Title")).toHaveValue("My own snaps");
+  await expect(page.getByText(CHANGED)).toBeVisible();
+  expect((await savedRecipe()).title).toBe(TITLE);
+});
+
+test("a save whose answer got lost is nobody else's change", async ({
+  page,
+}) => {
+  test.slow(); // an unreadable recipe is asked for again for seven seconds
+  await page.goto(`/recipes/${dish.recipe}/edit`);
+  await page.getByLabel("Title").fill("My snaps");
+  await page.route("**/rpc/save_recipe", async (route) => {
+    await route.fetch();
+    await route.fulfill({ status: 403, json: { code: "42501", message: "" } });
+  });
+  // The phone cannot look what became of it either.
+  const reading = `**/rest/v1/recipes?*id=eq.${dish.recipe}*`;
+  await page.route(reading, (route) => route.abort());
+  await saveButton(page).click();
+  await expect(page.getByText("Not saved. Try again.")).toBeVisible();
+  expect((await savedRecipe()).title).toBe("My snaps");
+  await page.unroute("**/rpc/save_recipe");
+  await page.getByLabel("Title").fill("My snaps again");
+  await expect(page.getByText(CHANGED)).toHaveCount(0);
+  await saveButton(page).click();
+  await expect(step(page, "My snaps again")).toBeVisible();
+  expect((await savedRecipe()).title).toBe("My snaps again");
+  // Nor does the next change start from what the phone could read last.
+  await page.getByRole("link", { name: "Edit" }).click();
+  await page.getByLabel("Title").fill("My snaps, once more");
+  await saveButton(page).click();
+  await expect(step(page, "My snaps, once more")).toBeVisible();
+  await page.unroute(reading);
+  expect((await savedRecipe()).title).toBe("My snaps, once more");
 });
 
 recipesTest("saving a recipe keeps its parts", async ({ page }) => {

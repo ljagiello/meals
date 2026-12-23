@@ -12,15 +12,10 @@ import { failureText } from "@/lib/outcome";
 import { createClient } from "@/lib/supabase/client";
 import { End, Page } from "@/ui/page";
 import { useToast } from "@/ui/toast";
-import { setDraft, useDraft } from "./draft";
+import { asideOf, type Draft, isOutdated, setDraft, useDraft } from "./draft";
 import { NotLoaded } from "./not-loaded";
 import { RecipeEditor } from "./recipe-editor";
-import {
-  emptyRecipe,
-  missingIn,
-  type RecipeForm,
-  toRecipe,
-} from "./recipe-form";
+import { emptyRecipe, missingIn, toRecipe } from "./recipe-form";
 import { recipeQuery } from "./recipe-query";
 
 /** Change a saved recipe, or type in a new one: an id that is not saved yet opens an empty recipe. */
@@ -28,14 +23,28 @@ export function EditScreen({ id, title }: { id: string; title: string }) {
   const recipe = useQuery(recipeQuery(id));
   const [empty] = useState(() => emptyRecipe(id, title));
   const draft = useDraft(id);
+  const aside = useDraft(asideOf(id));
   const saved = recipe.data;
   const form = draft ?? (saved === null ? empty : saved);
+  const isOld = isOutdated(draft, saved);
   const isNew = saved === null;
   const back = (isNew ? "/recipes" : `/recipes/${id}`) as Route;
   const router = useRouter();
   const toast = useToast();
   const save = useSave(id);
   const missing = form ? missingIn(form) : null;
+  /** Changes belong to the version that was on the screen at the first of them, however long they wait. */
+  const edited = (next: Draft): Edited => ({
+    ...next,
+    edit: draft?.edit ?? {
+      seenVersion: saved?.version ?? null,
+      version: crypto.randomUUID(),
+    },
+  });
+  const show = (next: Draft | null, other: Draft | null) => {
+    setDraft(id, next);
+    setDraft(asideOf(id), other);
+  };
   return (
     <Page>
       <div className="bar">
@@ -44,12 +53,12 @@ export function EditScreen({ id, title }: { id: string; title: string }) {
           className="link"
           onClick={() => {
             router.push(back);
-            if (!draft) return;
-            setDraft(id, null);
+            if (!draft && !aside) return;
+            show(null, null);
             toast({
               text: "Changes dropped",
               undo: () => {
-                setDraft(id, draft);
+                show(draft, aside);
                 router.push(`/recipes/${id}/edit`);
               },
             });
@@ -60,17 +69,51 @@ export function EditScreen({ id, title }: { id: string; title: string }) {
       </div>
       {form ? (
         <>
-          <RecipeEditor value={form} onChange={(next) => setDraft(id, next)} />
-          <End>
-            <button
-              type="button"
-              className="main"
-              disabled={missing !== null || save.isPending}
-              onClick={() => save.mutate(form)}
-            >
-              {missing ?? (save.isPending ? "Saving" : "Save")}
-            </button>
-          </End>
+          <RecipeEditor
+            value={form}
+            onChange={(next) => setDraft(id, edited(next))}
+          />
+          {isOld ? (
+            <End>
+              <p className="pb-3 text-center" role="alert">
+                This recipe was changed on the other phone.
+              </p>
+              <button
+                type="button"
+                className="main"
+                // What was typed there before comes back, unless it is old by now too.
+                onClick={() =>
+                  show(isOutdated(aside, saved) ? null : aside, draft)
+                }
+              >
+                Open the new version
+              </button>
+            </End>
+          ) : (
+            <End>
+              <button
+                type="button"
+                className="main"
+                disabled={missing !== null || save.isPending}
+                onClick={() => {
+                  const next = edited(form);
+                  setDraft(id, next); // a second try is the same save
+                  save.mutate(next);
+                }}
+              >
+                {missing ?? (save.isPending ? "Saving" : "Save")}
+              </button>
+              {aside ? (
+                <button
+                  type="button"
+                  className="link"
+                  onClick={() => show(aside, draft)}
+                >
+                  Your version
+                </button>
+              ) : null}
+            </End>
+          )}
         </>
       ) : recipe.isError ? (
         <NotLoaded retry={() => recipe.refetch()} />
@@ -79,7 +122,9 @@ export function EditScreen({ id, title }: { id: string; title: string }) {
   );
 }
 
-async function saveRecipe(form: RecipeForm) {
+type Edited = Draft & Required<Pick<Draft, "edit">>;
+
+async function saveRecipe(form: Edited) {
   const supabase = createClient();
   const { recipe, newFoods } = toRecipe(form);
   // The ids are made on the phone, so a second try after a lost answer saves nothing twice.
@@ -90,7 +135,7 @@ async function saveRecipe(form: RecipeForm) {
     if (error) throw error;
   }
   const { error } = await supabase.rpc("save_recipe", {
-    p: recipeJson(recipe),
+    p: recipeJson({ ...recipe, ...form.edit }),
   });
   if (error) throw error;
   // The recipe is saved. If this fails, the numbers of planned meals follow with the next change.
@@ -128,18 +173,31 @@ function useSave(id: string) {
   const router = useRouter();
   const toast = useToast();
   const resize = useResize(id);
+  const { queryKey } = recipeQuery(id);
   return useMutation({
     mutationKey: ["recipes"],
     scope: { id: "recipes" },
     mutationFn: saveRecipe,
-    onSuccess: async () => {
+    onSuccess: async (_, { edit, ...form }) => {
       await resize().catch(() => {}); // it has said so itself
-      // The recipe page must not show the old text for a moment.
-      await client.refetchQueries(recipeQuery(id));
+      // The recipe page shows it at once, and the next change starts from this version, also if the signal is gone now.
+      client.setQueryData(queryKey, (old) => ({
+        ...form,
+        version: edit.version,
+        archivedAt: old?.archivedAt ?? null,
+      }));
       setDraft(id, null);
+      setDraft(asideOf(id), null);
       router.push(`/recipes/${id}`);
     },
-    onError: (error) => toast({ text: failureText(error) }),
+    onError: async (error, form) => {
+      if ("code" in error && error.code === "P0010") {
+        // With the other's version the page says so itself, above the button that opens it.
+        await client.refetchQueries(recipeQuery(id));
+        if (isOutdated(form, client.getQueryData(queryKey))) return;
+      }
+      toast({ text: failureText(error) });
+    },
     onSettled: useSettle("recipes"),
   });
 }

@@ -137,6 +137,7 @@ export function weighed(part: PlatePart, cookedG: number): PlatePart {
     ...part,
     cookedG,
     isWeighed: true,
+    rememberedG: cookedG / part.factor,
     pieceG: part.pieceG && part.pieceG * by,
     grams: Object.fromEntries(
       Object.entries(part.grams).map(([id, grams]) => [

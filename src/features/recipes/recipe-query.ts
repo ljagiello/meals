@@ -13,7 +13,11 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import type { FormFood, RecipeForm } from "./recipe-form";
 
-export type SavedRecipe = RecipeForm & { archivedAt: string | null };
+export type SavedRecipe = RecipeForm & {
+  archivedAt: string | null;
+  /** Another one after every save of the recipe, and after nothing else. */
+  version: string;
+};
 
 const FOOD =
   "id, name, density_g_per_ml, product_measures (unit, grams, source)";
@@ -43,7 +47,7 @@ async function fetchRecipe(id: string): Promise<SavedRecipe | null> {
     .from("recipes")
     .select(
       `id, title, short_title, servings, total_minutes, slots, tags, steps, source_type, source_url, source_site,
-       stated_nutrition, photo_id, import_id, archived_at,
+       stated_nutrition, photo_id, import_id, archived_at, version,
        recipe_components (id, position, name, role, cooked_weight_g,
          recipe_ingredients (position, grams, quantity, unit, grams_source, preparation, optional, products (${FOOD})))`,
     )
@@ -78,6 +82,7 @@ async function fetchRecipe(id: string): Promise<SavedRecipe | null> {
     photoId: data.photo_id,
     importId: data.import_id,
     archivedAt: data.archived_at,
+    version: data.version,
     components: data.recipe_components.map((part) => ({
       id: part.id,
       name: part.name,
