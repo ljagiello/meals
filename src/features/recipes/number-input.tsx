@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { amountText, parseNumber } from "./amounts";
+import { amountText, parseNumber } from "@/domain/step-text";
 
 /**
  * A number in the left column. It takes "1,5" and "1/2"; 0 means none (null). A tap empties the field and shows the old number

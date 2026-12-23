@@ -1,7 +1,7 @@
 // What goes on which plate: foods down, people across. Pure.
 import type { Unit } from "@/domain/drafts";
 import { toGrams } from "@/domain/normalize";
-import { amountText } from "@/features/recipes/amounts";
+import { amountText } from "@/domain/step-text";
 
 export type PlatePart = {
   id: string;

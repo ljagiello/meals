@@ -2,9 +2,9 @@
 
 import { type ReactNode, useState } from "react";
 import type { Slot, Unit } from "@/domain/drafts";
+import { unitLabel } from "@/domain/step-text";
 import { AddField } from "@/ui/field";
 import { CheckRow, Row } from "@/ui/row";
-import { unitLabel } from "./amounts";
 import { NumberInput } from "./number-input";
 import {
   changeLine,
