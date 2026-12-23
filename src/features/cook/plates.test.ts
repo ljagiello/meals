@@ -1,0 +1,75 @@
+import { expect, test } from "vitest";
+import {
+  type PlatePart,
+  type PlateSide,
+  plateRows,
+  sideText,
+  weighed,
+} from "./plates";
+
+const part = (
+  name: string,
+  grams: Record<string, number>,
+  pieceG: number | null = null,
+): PlatePart => ({
+  id: name,
+  recipePartId: name,
+  name,
+  factor: 1,
+  cookedG: 600,
+  isWeighed: false,
+  rememberedG: null,
+  pieceG,
+  grams,
+});
+const food = (more: Partial<PlateSide["food"]> = {}): PlateSide["food"] => ({
+  id: "milk",
+  name: "Milk",
+  pieceG: null,
+  densityGPerMl: null,
+  measures: [],
+  ...more,
+});
+
+test("foods down, people across, the side only for the one who gets it", () => {
+  const rows = plateRows(
+    [part("Chicken", { a: 201, b: 152.4, c: 98 }), part("Dip", { a: 2, b: 0 })],
+    [{ eaterId: "c", grams: 250, food: food({ densityGPerMl: 1.03 }) }],
+    ["a", "b", "c"],
+  );
+  expect(rows.map(({ name, cells }) => [name, ...cells])).toEqual([
+    ["Chicken", "200 g", "150 g", "100 g"],
+    ["Dip", "5 g", "", ""],
+    ["Milk", "", "", "1 glass"],
+  ]);
+});
+
+test("somebody who is away has no column", () => {
+  const rows = plateRows([part("Chicken", { a: 200, b: 150 })], [], ["b"]);
+  expect(rows[0]?.cells).toEqual(["150 g"]);
+});
+
+test("whole pieces, but only if all plates have whole pieces", () => {
+  const cells = (grams: Record<string, number>) =>
+    plateRows([part("Eggs", grams, 50)], [], ["a", "b"])[0]?.cells;
+  expect(cells({ a: 100, b: 150 })).toEqual(["2", "3"]);
+  expect(cells({ a: 96, b: 153 })).toEqual(["2", "3"]);
+  expect(cells({ a: 100, b: 85 })).toEqual(["100 g", "85 g"]);
+});
+
+test.each([
+  [80, food({ measures: [{ unit: "slice", grams: 40 }] }), "2 slices"],
+  [125, food({ measures: [{ unit: "glass", grams: 250 }] }), "½ glass"],
+  [100, food({ pieceG: 50 }), "2"],
+  [200, food({ measures: [{ unit: "glass", grams: 250 }] }), "200 g"],
+  [200, food(), "200 g"],
+])("%s g of a side", (grams, side, text) => {
+  expect(sideText(grams, side)).toBe(text);
+});
+
+test("weighing the pot changes everybody in proportion", () => {
+  const after = weighed(part("Eggs", { a: 200, b: 100 }, 50), 540);
+  expect(after).toMatchObject({ cookedG: 540, isWeighed: true });
+  expect(after.grams).toEqual({ a: 180, b: 90 });
+  expect(plateRows([after], [], ["a", "b"])[0]?.cells).toEqual(["4", "2"]);
+});

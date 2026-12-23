@@ -1,0 +1,45 @@
+"use client";
+
+import type { Route } from "next";
+import { useState } from "react";
+import { MEAL_TABLES } from "@/features/cook/planned-meal";
+import { AddRecipeField } from "@/features/imports/add-recipe-field";
+import { OpenImports } from "@/features/imports/open-imports";
+import { useRefetchOnChange } from "@/lib/live-query";
+import { BackBar, Heading, Page } from "@/ui/page";
+import { Row } from "@/ui/row";
+import { NotLoaded } from "./not-loaded";
+import { useRecipeList } from "./use-recipe-list";
+
+export function RecipesScreen() {
+  const [text, setText] = useState("");
+  const { rows, isFailed, retry } = useRecipeList(text);
+  useRefetchOnChange("meals", MEAL_TABLES);
+  return (
+    <Page>
+      <BackBar href="/" />
+      <Heading>Recipes</Heading>
+      <AddRecipeField onText={setText} />
+      {text ? null : <OpenImports kind="recipe" />}
+      {rows?.map((row) => (
+        <Row
+          key={row.id}
+          href={`/recipes/${row.id}` as Route}
+          left={row.minutes ? `${row.minutes} min` : ""}
+          note={row.allAtHome ? "all at home" : undefined}
+        >
+          {row.name}
+        </Row>
+      ))}
+      {text.trim() ? (
+        <Row
+          href={`/recipes/new?q=${encodeURIComponent(text.trim())}` as Route}
+          action="Search"
+        >
+          {text.trim()}
+        </Row>
+      ) : null}
+      {isFailed ? <NotLoaded retry={retry} /> : null}
+    </Page>
+  );
+}

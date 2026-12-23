@@ -3,6 +3,7 @@ import {
   type AmountLine,
   amountsPerStep,
   lineAmount,
+  lineText,
   scaledText,
   scaleStep,
 } from "./amounts";
@@ -24,6 +25,7 @@ test.each([
   [1, "tbsp", 1.5, "1½ tbsp"],
   [1, "tbsp", 0.5, "1½ tsp"],
   [2, "tsp", 1.37, "2½ tsp"],
+  [4, "tsp", 1.6, "2 tbsp"],
   [0.333, "cup", 1, "⅓ cup"],
   [1, "cup", 1.5, "1½ cups"],
   [2, "piece", 1.37, "2½"],
@@ -40,6 +42,17 @@ test("an ingredient without a number has an empty or a one-word amount", () => {
     "pinch",
   );
   expect(lineAmount(line("Rice", null, "cup", 2))).toBe("200 g");
+});
+
+test("a long unit stands with the food", () => {
+  expect(lineText(line("Fresh basil", 1, "handful", 1.6))).toEqual({
+    amount: "2",
+    name: "handfuls of fresh basil",
+  });
+  expect(lineText(line("Garlic", 2, "clove", 1))).toEqual({
+    amount: "2 cloves",
+    name: "Garlic",
+  });
 });
 
 const lemonChicken = [

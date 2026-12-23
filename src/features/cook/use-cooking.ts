@@ -1,6 +1,12 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   type AllCooking,
   type Cooking,
@@ -56,6 +62,25 @@ export function useCooking(key: string) {
     saveCooking(withCooking(all, key, next(all[key] ?? NOT_STARTED, now), now));
   };
   return { cooking, change };
+}
+
+/**
+ * "Done": the meal is on the table, so its steps and timers are forgotten. Only once the page is really left, else the
+ * first step would flash up on the way out, or stay there if the signal is gone.
+ */
+export function useForgetOnLeave(key: string) {
+  const isDone = useRef(false);
+  useLayoutEffect(
+    () => () => {
+      if (!isDone.current) return;
+      isDone.current = false;
+      saveCooking(withCooking(loadCooking(), key, null, Date.now()));
+    },
+    [key],
+  );
+  return () => {
+    isDone.current = true;
+  };
 }
 
 /** The time, four times a second while something runs. */

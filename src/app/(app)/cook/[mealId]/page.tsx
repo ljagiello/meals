@@ -1,9 +1,15 @@
-import { Page } from "@/ui/page";
+import type { Metadata } from "next";
+import { Suspense } from "react";
+import { CookScreen } from "@/features/cook/cook-screen";
 
-export default function CookPage() {
+export const metadata: Metadata = { title: "Cook" };
+
+export default function CookPage({ params }: PageProps<"/cook/[mealId]">) {
   return (
-    <Page>
-      <h1>Cook</h1>
-    </Page>
+    <Suspense>
+      {params.then(({ mealId }) => (
+        <CookScreen mealId={mealId} />
+      ))}
+    </Suspense>
   );
 }

@@ -1,9 +1,8 @@
-import { Page } from "@/ui/page";
+import type { Metadata } from "next";
+import { RecipesScreen } from "@/features/recipes/recipes-screen";
+
+export const metadata: Metadata = { title: "Recipes" };
 
 export default function RecipesPage() {
-  return (
-    <Page>
-      <h1>Recipes</h1>
-    </Page>
-  );
+  return <RecipesScreen />;
 }

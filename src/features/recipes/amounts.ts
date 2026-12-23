@@ -1,5 +1,6 @@
 // Amounts as a cook reads them, and what happens to them when a planned meal cooks more or less than the recipe. Pure.
 import type { Unit } from "@/domain/drafts";
+import type { RecipeForm } from "./recipe-form";
 
 /** One ingredient of one part. `factor` = how much of the recipe's own amount is cooked. */
 export type AmountLine = {
@@ -103,6 +104,8 @@ export function scaledText(
   const scaled = quantity * factor;
   if (unit === "tbsp" && scaled < 0.9)
     return scaledText(quantity * 3, "tsp", factor);
+  if (unit === "tsp" && scaled >= 4.5)
+    return scaledText(quantity / 3, "tbsp", factor);
   const step = stepOf(scaled, unit);
   return amountText(Math.max(step, Math.round(scaled / step) * step), unit);
 }
@@ -116,6 +119,42 @@ export function lineAmount(
     return scaledText(line.quantity, line.unit, line.factor);
   if (line.grams !== null) return scaledText(line.grams, "g", line.factor);
   return unitLabel(line.unit);
+}
+
+/** One line of the list. Long words go to the food, "2 | handfuls of basil", so that the left column stays narrow. */
+export function lineText(line: AmountLine): { amount: string; name: string } {
+  const amount = lineAmount(line);
+  const long = amount.match(/^(\S+) (handfuls?|bunch(?:es)?)$/);
+  return long?.[1] && long[2]
+    ? { amount: long[1], name: `${long[2]} of ${lowerFirst(line.name)}` }
+    : { amount, name: line.name };
+}
+
+/** The recipe's ingredients with today's amounts. `factors` = recipe part -> how much of it is cooked; null = the recipe itself. */
+export function amountLines(
+  components: {
+    id: string;
+    name: string;
+    ingredients: Pick<
+      RecipeForm["components"][number]["ingredients"][number],
+      "food" | "quantity" | "unit" | "grams"
+    >[];
+  }[],
+  factors: Map<string, number> | null,
+): AmountLine[] {
+  // A part that was added to the recipe after the meal was planned follows the others.
+  const known = [...(factors?.values() ?? [])];
+  const usual = known.reduce((a, b) => a + b, 0) / known.length || 1;
+  return components.flatMap((part) =>
+    part.ingredients.map(({ food, quantity, unit, grams }) => ({
+      name: food.name,
+      part: part.name,
+      quantity,
+      unit,
+      grams,
+      factor: factors ? (factors.get(part.id) ?? usual) : 1,
+    })),
+  );
 }
 
 /* ---------- amounts inside the text of a step ---------- */
@@ -334,13 +373,15 @@ export function amountsPerStep(
     for (const line of now) used.add(line);
     return now
       .filter((line) => lineAmount(line) !== "" && !hasAmount(said, line))
-      .map((line) => `${lineAmount(line)} ${lowerFirst(line.name)}`)
+      .map((line) => `${lineAmount(line)} ${inSentence(line.name)}`)
       .join(", ");
   });
 }
 
 const lowerFirst = (name: string) =>
   name.charAt(0).toLowerCase() + name.slice(1);
+/** Inside a sentence: "kidney beans", not "Kidney beans, canned". */
+const inSentence = (name: string) => lowerFirst(name.split(",")[0] ?? name);
 
 /** The step already says how much of this food. */
 function hasAmount(text: string, line: AmountLine): boolean {
