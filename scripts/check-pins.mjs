@@ -2,7 +2,7 @@
 // Not checked here: Postgres (supabase/config.jsonc and the dashboard) and
 // copied shadcn components (`pnpm shadcn add <name> --diff`).
 import { readFileSync } from "node:fs";
-import { MODELS } from "../src/features/import/models.ts";
+import { MODELS } from "../src/features/imports/ai/models.ts";
 
 async function get(url) {
   const response = await fetch(url);
