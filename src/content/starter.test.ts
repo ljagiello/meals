@@ -1,0 +1,211 @@
+import { existsSync, readFileSync } from "node:fs";
+import { describe, expect, test } from "vitest";
+import { ProductInput, RecipeInput, SLOTS } from "@/domain/drafts";
+import { amountsPerStep, scaleStep } from "@/features/recipes/amounts";
+import { starterId, starterIds } from "./add-starter-content";
+import { FOODS } from "./foods";
+import { SERVINGS } from "./recipes";
+import {
+  FOOD_KEYS,
+  foodOf,
+  gramsOf,
+  per100gOf,
+  planRecipeOf,
+  RECIPE_KEYS,
+  recipeOf,
+  starterProduct,
+  starterRecipe,
+} from "./starter";
+import { USDA } from "./usda";
+
+const HOUSEHOLD = "11111111-1111-4111-8111-111111111111";
+const idOf = await starterIds(HOUSEHOLD);
+
+/** These words belong to the Nutrition page and to labels. */
+const NUTRITION_WORDS =
+  /\b(protein|kcal|calories?|carbs?|macros?|fat|nonfat|targets?|short|enough)\b/i;
+
+describe("foods", () => {
+  test("there are 120 to 160, each with its own name", () => {
+    const names = FOOD_KEYS.map((key) => foodOf(key).name.toLowerCase());
+    expect(names.length).toBeGreaterThanOrEqual(120);
+    expect(names.length).toBeLessThanOrEqual(165);
+    expect(new Set(names).size).toBe(names.length);
+    for (const name of names) expect(name).not.toMatch(NUTRITION_WORDS);
+  });
+
+  test.each(FOOD_KEYS)("%s can be saved", (key) => {
+    const product = starterProduct(key, idOf(`food:${key}`));
+    expect(ProductInput.parse(product)).toEqual(product);
+    expect(product.isStaple).toBe(false);
+  });
+
+  // 4 calories per g of protein and carbs, 9 of fat, 2 of fiber. USDA counts some foods with factors of their own.
+  const OWN_FACTORS: Partial<Record<(typeof FOOD_KEYS)[number], string>> = {
+    vanilla: "a third of it is alcohol, with 7 calories per g",
+    ciderVinegar: "acetic acid, which is none of the macros",
+    redWineVinegar: "acetic acid",
+    balsamicVinegar: "acetic acid",
+    bakingPowder: "USDA counts its minerals as carbs",
+    paprika: "USDA counts fewer calories per g in spices",
+    cumin: "the same",
+    bayLeaves: "the same",
+  };
+  test.each(FOOD_KEYS)("%s: the calories fit the macros", (key) => {
+    const { kcal, proteinG, carbsG, fatG, fiberG } = per100gOf(foodOf(key));
+    const sum = 4 * proteinG + 4 * carbsG + 9 * fatG + 2 * (fiberG ?? 0);
+    const isClose = Math.abs(sum - kcal) <= Math.max(15, 0.12 * kcal);
+    expect(isClose || OWN_FACTORS[key], `${kcal} and ${sum}`).toBeTruthy();
+    // An exception that is not needed any more must go.
+    expect(isClose && OWN_FACTORS[key]).toBeFalsy();
+    expect(proteinG + carbsG + fatG + (fiberG ?? 0)).toBeLessThanOrEqual(101);
+  });
+
+  test("the sides are foods for any meal", () => {
+    const sides = FOOD_KEYS.filter((key) => foodOf(key).side);
+    expect(sides).toEqual(
+      expect.arrayContaining([
+        "milk",
+        "greekYogurt",
+        "wholeWheatBread",
+        "eggs",
+        "cottageCheese",
+        "bananas",
+      ]),
+    );
+  });
+
+  test("USDA has an entry for every food, and none is left over", () => {
+    const used = new Set(FOOD_KEYS.map((key) => FOODS[key].fdc));
+    expect(new Set(Object.keys(USDA).map(Number))).toEqual(used);
+  });
+
+  test("the reference foods in the database have the same values", () => {
+    const file = "supabase/migrations/20261222001200_reference_foods.sql";
+    expect(existsSync(file)).toBe(true);
+    const sql = readFileSync(file, "utf8");
+    for (const key of FOOD_KEYS) {
+      const { fdc } = foodOf(key);
+      const { kcal, proteinG, carbsG, fatG } = per100gOf(foodOf(key));
+      const row = sql.match(
+        new RegExp(
+          `^ {2}\\(${fdc}, '(?:[^']|'')+', '\\w+', '[^']+', (.*)$`,
+          "m",
+        ),
+      )?.[1];
+      expect(row, key).toMatch(
+        new RegExp(`^${kcal}, ${proteinG}, ${carbsG}, ${fatG}, `),
+      );
+    }
+  });
+});
+
+const totalsOf = (key: (typeof RECIPE_KEYS)[number]) =>
+  planRecipeOf(key, idOf).parts.reduce(
+    (sum, { totals }) => ({
+      kcal: sum.kcal + totals.kcal / SERVINGS,
+      proteinG: sum.proteinG + totals.proteinG / SERVINGS,
+    }),
+    { kcal: 0, proteinG: 0 },
+  );
+
+describe("recipes", () => {
+  test("something for every meal of the week", () => {
+    const count = Object.fromEntries(
+      SLOTS.map((slot) => [
+        slot,
+        RECIPE_KEYS.filter((key) => recipeOf(key).slots.includes(slot)).length,
+      ]),
+    );
+    expect(count.breakfast).toBeGreaterThanOrEqual(7);
+    expect(count.lunch).toBeGreaterThanOrEqual(8);
+    expect(count.dinner).toBeGreaterThanOrEqual(13);
+  });
+
+  test.each(RECIPE_KEYS)("%s can be saved", (key) => {
+    const recipe = starterRecipe(key, idOf);
+    expect(RecipeInput.parse(recipe)).toEqual(recipe);
+    expect(recipe.shortTitle?.length).toBeLessThanOrEqual(25);
+    expect(recipe.steps.length).toBeGreaterThanOrEqual(4);
+    expect(recipe.steps.length).toBeLessThanOrEqual(7);
+  });
+
+  test.each(RECIPE_KEYS)("%s uses no words of the Nutrition page", (key) => {
+    const { title, shortTitle, parts, steps } = recipeOf(key);
+    for (const text of [
+      title,
+      shortTitle,
+      ...parts.map(({ name }) => name),
+      ...steps.flatMap((step) => [step.title, step.text]),
+    ])
+      expect(text).not.toMatch(NUTRITION_WORDS);
+  });
+
+  test.each(RECIPE_KEYS)("%s is an ordinary meal", (key) => {
+    const { kcal, proteinG } = totalsOf(key);
+    const [low, high] = recipeOf(key).slots.includes("breakfast")
+      ? [400, 750]
+      : [550, 1050];
+    expect(kcal).toBeGreaterThan(low);
+    expect(kcal).toBeLessThan(high);
+    expect(proteinG).toBeGreaterThan(24);
+    expect(proteinG).toBeLessThan(70);
+  });
+
+  test.each(RECIPE_KEYS)("%s: the timers fit into the time", (key) => {
+    const { minutes, steps } = recipeOf(key);
+    const longest = Math.max(0, ...steps.map((step) => step.minutes ?? 0));
+    expect(longest).toBeLessThanOrEqual(minutes);
+    expect(minutes).toBeLessThanOrEqual(60);
+  });
+
+  // The cook screen shows one step at a time: whoever has wet hands must find every amount in it.
+  test.each(RECIPE_KEYS)("%s names every amount in a step", (key) => {
+    const { parts, steps } = recipeOf(key);
+    const lines = (factor: number) =>
+      parts.flatMap((part) =>
+        part.needs.map((need) => ({
+          name: foodOf(need[0]).name,
+          part: part.name,
+          quantity: need[1] ?? null,
+          unit: need[2] ?? ("to_taste" as const),
+          grams: gramsOf(need)?.grams ?? null,
+          factor,
+        })),
+      );
+    const missing = amountsPerStep(
+      steps.map(({ title, text }) => ({ title, text })),
+      lines(1),
+    );
+    expect(missing.filter(Boolean)).toEqual([]);
+    const all = steps.map(({ text }) => text).join(" ");
+    for (const { name, quantity, unit } of lines(1))
+      if (quantity !== null && unit === "g")
+        expect(all, name).toContain(`${quantity} g `);
+    // Twice the food: every weight in the text doubles.
+    const grams = (text: string) =>
+      [...text.matchAll(/(\d+) g\b/g)].map(([, n]) => Number(n));
+    for (const { text } of steps)
+      expect(grams(scaleStep(text, lines(2)))).toEqual(
+        grams(text).map((n) => n * 2),
+      );
+  });
+});
+
+describe("ids", () => {
+  test("are uuids, always the same, and different for every household", async () => {
+    const id = await starterId(HOUSEHOLD, "food:milk");
+    expect(id).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
+    expect(await starterId(HOUSEHOLD, "food:milk")).toBe(id);
+    expect(
+      await starterId("22222222-2222-4222-8222-222222222222", "food:milk"),
+    ).not.toBe(id);
+    const names = [
+      ...FOOD_KEYS.map((key) => `food:${key}`),
+      ...RECIPE_KEYS.flatMap((key) => [`recipe:${key}`, `recipe:${key}:0`]),
+    ];
+    expect(new Set(names.map(idOf)).size).toBe(names.length);
+  });
+});
