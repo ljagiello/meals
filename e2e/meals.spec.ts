@@ -1744,6 +1744,291 @@ test.describe("two phones", () => {
   });
 });
 
+test.describe("nothing of the other phone gets lost", () => {
+  const REFUSED = "This meal was just changed on the other phone.";
+  /** Every write of a tap on a meal, also those that one tap must no longer need. */
+  const WRITES =
+    /\/rpc\/(change_meal|save_plan|replace_meal|cancel_meal|cancel_for_eater|record_intake|unconfirm_meal|remove_meals)$/;
+  const done = (page: Page) =>
+    sheet(page).getByRole("button", { name: "Done" }).click();
+  const seat = (page: Page, name: string) =>
+    sheet(page).getByRole("checkbox", { name });
+  /** What the screens say about a meal, and its pots. */
+  const facts = async (date: IsoDate) => {
+    const meal = await mealOn(date);
+    return {
+      name: nameOf(meal),
+      status: meal.status,
+      out: eaters.map(({ id }) => isOut(meal, id)),
+      said: eaters.map(({ id }) => howOf(meal, id)),
+      pots: meal.plan.components.map((c) => [c.cookedG, c.cookedGMeasured]),
+      plates: meal.plan.portions.map((p) => JSON.stringify(p)).toSorted(),
+    };
+  };
+
+  test.describe("a pot weighed on the other phone", () => {
+    let weights: { id: string; cooked_weight_g: number | null }[] = [];
+    // A weight is remembered in the recipe, too. The next test starts without it.
+    test.beforeEach(async () => {
+      weights = (
+        await db
+          .from("recipe_components")
+          .select("id, cooked_weight_g")
+          .eq("recipe_id", one((await mealOn(today)).plan.recipeId))
+          .throwOnError()
+      ).data;
+    });
+    test.afterEach(async () => {
+      for (const { id, cooked_weight_g } of weights)
+        await db
+          .from("recipe_components")
+          .update({ cooked_weight_g })
+          .eq("id", id)
+          .throwOnError();
+    });
+    /** The plates page, ready to type a weight. */
+    const scales = async (phone: Page) => {
+      await phone.goto(`/plates/${(await mealOn(today)).plan.id}`);
+      await phone.getByText("Weighed it?").click();
+      const field = phone.getByLabel(/, cooked, in grams$/).first();
+      await expect(field).toBeVisible();
+      return async () => {
+        await field.fill("1234");
+        await field.press("Enter");
+        await expect
+          .poll(async () => (await facts(today)).pots.map(String))
+          .toContain("1234,true");
+        return facts(today);
+      };
+    };
+    const openDinner = async (page: Page) => {
+      await page.routeWebSocket(/realtime/, () => {}); // this phone does not hear about changes
+      await page.goto(HOME);
+      await page.getByRole("button", { name: "Change dinner" }).click();
+      return otherName(page);
+    };
+    /** Refused, and everything is as the other phone left it. */
+    const stays = async (
+      page: Page,
+      weighed: Awaited<ReturnType<typeof facts>>,
+    ) => {
+      await expect(toast(page)).toHaveText(REFUSED);
+      expect(await facts(today)).toEqual(weighed);
+    };
+
+    test("another dish is refused", async ({ page, secondPhone }) => {
+      const weigh = await scales(secondPhone);
+      const name = await openDinner(page);
+      const weighed = await weigh();
+      await dish(page, name).click();
+      await stays(page, weighed);
+      // Now the phone has seen it. The same tap counts.
+      await expect(dish(page, weighed.name)).toBeChecked();
+      await dish(page, name).click();
+      await expect(toast(page)).toContainText(`${name} tonight`);
+      expect((await facts(today)).name).toBe(name);
+    });
+
+    test("Eating out is refused", async ({ page, secondPhone }) => {
+      const weigh = await scales(secondPhone);
+      await openDinner(page);
+      const weighed = await weigh();
+      await dish(page, "Eating out").click();
+      await stays(page, weighed);
+    });
+
+    test("one person who eats out is refused", async ({
+      page,
+      secondPhone,
+    }) => {
+      const weigh = await scales(secondPhone);
+      await openDinner(page);
+      const weighed = await weigh();
+      await seat(page, one(eaters[0]).name).click();
+      await stays(page, weighed);
+      await expect(seat(page, one(eaters[0]).name)).toBeChecked();
+    });
+
+    test("one person who comes back is refused", async ({
+      page,
+      secondPhone,
+    }) => {
+      const dinner = await mealOn(today);
+      await run(leave(dinner, one(eaters[2]).id, null, [dinner], ""));
+      const weigh = await scales(secondPhone);
+      await openDinner(page);
+      const weighed = await weigh();
+      await seat(page, one(eaters[2]).name).click();
+      await stays(page, weighed);
+      await expect(seat(page, one(eaters[2]).name)).not.toBeChecked();
+    });
+
+    test("Undo is refused", async ({ page, secondPhone }) => {
+      const { name } = one(eaters[2]);
+      await openDinner(page);
+      await seat(page, name).click();
+      await expect(toast(page)).toContainText(`${name} eats out tonight`);
+      const weighed = await (await scales(secondPhone))();
+      await undo(page);
+      await stays(page, weighed);
+    });
+  });
+
+  test("a record that the other phone corrected survives Undo", async ({
+    page,
+    secondPhone,
+  }) => {
+    const who = one(eaters[1]);
+    const person = (phone: Page) =>
+      sheet(phone).getByRole("button", { name: who.name });
+    for (const phone of [page, secondPhone]) {
+      await phone.goto("/earlier");
+      await phone
+        .getByRole("button", { name: `${shortDay(day(-1))}, dinner` })
+        .click();
+      await expect(person(phone)).toContainText("as planned");
+    }
+    await secondPhone.waitForTimeout(1500); // connected
+    await person(page).click();
+    await dish(page, "Less").click();
+    await expect(toast(page)).toContainText(`${who.name}: less`);
+    await expect(person(secondPhone)).toContainText("less");
+    await person(secondPhone).click();
+    await dish(secondPhone, "Nothing").click();
+    await expect(toast(secondPhone)).toContainText(`${who.name}: nothing`);
+    const corrected = await facts(day(-1));
+    expect(corrected.said[1]).toEqual({ how: "nothing" });
+
+    await undo(page);
+    await expect(toast(page)).toHaveText(REFUSED);
+    expect(await facts(day(-1))).toEqual(corrected);
+    await expect(person(page)).toContainText("nothing");
+    // The one who wrote it last can still take it back.
+    await undo(secondPhone);
+    await expect(person(secondPhone)).toContainText("less");
+    await expect
+      .poll(async () => (await facts(day(-1))).said[1])
+      .toEqual({ how: "less" });
+  });
+
+  test.describe("the signal goes while somebody is marked as not there", () => {
+    const [first, second] = [0, 1];
+    /** Yesterday's dinner, of which one person already said that they ate less. */
+    const start = async (page: Page) => {
+      const meal = await mealOn(day(-1));
+      const eater = one(eaters[second]);
+      await run(recordEaten(meal, eater.id, { how: "less" }, ""));
+      const before = await facts(day(-1));
+      // What it has to be like when it worked: taken from the same change without any trouble.
+      const now = await mealOn(day(-1));
+      const change = leave(now, one(eaters[first]).id, null, [now], "");
+      await run(change);
+      const after = await facts(day(-1));
+      await run(one(change.undo)());
+      expect(await facts(day(-1))).toEqual(before);
+      expect(after.said[second]).toEqual({ how: "less" });
+      expect(after.out[first]).toBe(true);
+      await page.goto("/earlier");
+      await page
+        .getByRole("button", { name: `${shortDay(day(-1))}, dinner` })
+        .click();
+      await sheet(page).getByText("We had another dish").click();
+      await expect(seat(page, one(eaters[first]).name)).toBeChecked();
+      return { before, after };
+    };
+
+    for (const passed of [0, 1])
+      test(`the page closes after ${passed} request${passed === 1 ? "" : "s"}: ${passed ? "everything" : "nothing"} is saved`, async ({
+        page,
+      }) => {
+        const { before, after } = await start(page);
+        let sent = 0;
+        let isCut = false;
+        await page.route(WRITES, async (route) => {
+          if (sent >= passed) {
+            isCut = true;
+            return route.abort("connectionfailed");
+          }
+          sent++;
+          return route.continue();
+        });
+        await seat(page, one(eaters[first]).name).click();
+        await expect
+          .poll(async () => isCut || (await toast(page).isVisible()))
+          .toBe(true);
+        await page.close();
+        const now = await facts(day(-1));
+        expect(now).toEqual(passed ? after : before);
+      });
+
+    test("no answer arrives: the screen says what was saved, and a new try works", async ({
+      page,
+    }) => {
+      const { before, after } = await start(page);
+      const { name } = one(eaters[first]);
+      let isDown = true;
+      let reached = 0;
+      await page.route(WRITES, async (route) => {
+        if (!isDown) return route.continue();
+        if (++reached === 1) await route.fetch(); // it is saved, but nobody hears of it
+        await route.abort("connectionfailed");
+      });
+      await seat(page, name).click();
+      await expect(toast(page)).toHaveText("Not saved. Try again.", {
+        timeout: 20_000,
+      });
+      const now = await facts(day(-1));
+      expect(now).toEqual(now.out[first] ? after : before);
+      if (now.out[first]) await expect(seat(page, name)).not.toBeChecked();
+      else await expect(seat(page, name)).toBeChecked();
+
+      isDown = false;
+      await seat(page, name).click();
+      await expect(toast(page)).toContainText(
+        `${name} ate ${now.out[first] ? "at home" : "out"}`,
+      );
+      expect(await facts(day(-1))).toEqual(now.out[first] ? before : after);
+      await done(page);
+    });
+  });
+
+  test("a typed meal that the sample answered says so", async ({ page }) => {
+    const who = one(eaters[1]).name;
+    await page.route("**/api/meals/typed", (route) =>
+      route.fulfill({
+        json: {
+          ok: true,
+          foods: [{ name: "test taco", count: 2, size: "not_said" }],
+          isSample: true,
+        },
+      }),
+    );
+    await page.route("**/rest/v1/reference_foods*", (route) =>
+      route.fulfill({
+        json: [
+          {
+            name: "Test taco",
+            kcal: 100,
+            protein_g: 5,
+            measures: [{ unit: "medium", grams: 200 }],
+          },
+        ],
+      }),
+    );
+    await page.goto("/earlier");
+    await page
+      .getByRole("button", { name: `${shortDay(day(-1))}, dinner` })
+      .click();
+    const person = sheet(page).getByRole("button", { name: who });
+    await person.click();
+    await sheet(page).getByRole("textbox").fill("two tacos");
+    await sheet(page).getByRole("textbox").press("Enter");
+    await expect(person).toContainText("two tacos (sample)", {
+      timeout: 25_000,
+    });
+  });
+});
+
 emptyTest(
   "without any recipe the first page leads to one",
   async ({ page }) => {
