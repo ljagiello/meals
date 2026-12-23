@@ -806,6 +806,8 @@ const kcalOn = async (who: Who, date: string) => {
   return sum.sum.kcal;
 };
 const tomorrow = addDays(today, 1);
+/** 600 kcal more a day, but the soup and the stew of the sample are close to their largest portion: most of it is breakfast. */
+const CLEARLY_MORE = 150;
 
 test("meals that are already planned follow the new targets", async ({
   page,
@@ -832,7 +834,7 @@ test("meals that are already planned follow the new targets", async ({
     [later, before.later],
   ] as const) {
     const now = await kcalOn("adult1", date);
-    expect(now).toBeGreaterThan(was + 200);
+    expect(now).toBeGreaterThan(was + CLEARLY_MORE);
     expect(Math.abs(now - 3000)).toBeLessThan(Math.abs(was - 3000));
   }
   expect(before.breakfast).toBeGreaterThan(0);
@@ -898,7 +900,7 @@ test("targets stay when the planned meals could not follow, and a second try doe
   await problem.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByText("Saved", { exact: true })).toBeVisible();
   await expect(problem).toHaveCount(0);
-  expect(await kcalOn("adult1", tomorrow)).toBeGreaterThan(was + 200);
+  expect(await kcalOn("adult1", tomorrow)).toBeGreaterThan(was + CLEARLY_MORE);
   expect(saves).toBe(1);
 });
 
@@ -928,7 +930,7 @@ test("somebody who left the page at once hears of old portions, too", async ({
   await page.unroute("**/rpc/resize_meals");
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByText("Saved", { exact: true })).toBeVisible();
-  expect(await kcalOn("adult1", tomorrow)).toBeGreaterThan(was + 200);
+  expect(await kcalOn("adult1", tomorrow)).toBeGreaterThan(was + CLEARLY_MORE);
 });
 
 test("a later date, a number that makes no sense, and a failed save", async ({

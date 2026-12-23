@@ -5,11 +5,11 @@ import {
   add,
   type Booster,
   cookAmount,
+  dishBeside,
   type Eater,
   type Macros,
   macrosOf,
   type PlanComponent,
-  portionFor,
   withSide,
 } from "./portioning.ts";
 
@@ -131,12 +131,22 @@ export function buildMeal(input: {
       const kept = new Map(planned?.map((s) => [s.productId, s.grams]));
       if (!sizing || !measurable)
         return { eaterId, grams: ordinary(parts), sides: kept };
-      const plate = withSide(
-        parts,
-        { id: eaterId, ...sizing },
-        slot,
-        input.boosters,
-      );
+      const eater = { id: eaterId, ...sizing };
+      if (planned)
+        return {
+          eaterId,
+          grams: dishBeside(
+            parts,
+            eater,
+            slot,
+            planned.reduce(
+              (sum, side) => add(sum, macrosOf(side.per100g, side.grams)),
+              { kcal: 0, proteinG: 0, carbsG: 0, fatG: 0 },
+            ),
+          ),
+          sides: kept,
+        };
+      const plate = withSide(parts, eater, slot, input.boosters);
       // The same food can be added for the calories and again for the protein: one entry per food, the database keeps one row.
       const sides = new Map<string, number>();
       for (const { productId, grams } of [
@@ -144,26 +154,7 @@ export function buildMeal(input: {
         ...(plate.side ? [plate.side] : []),
       ])
         sides.set(productId, (sides.get(productId) ?? 0) + grams);
-      const isSame =
-        sides.size === kept.size &&
-        [...sides].every(([id, grams]) => kept.get(id) === grams);
-      if (!planned || isSame) return { eaterId, grams: plate.grams, sides };
-      // What the sides bring is taken off this meal, as if it had been eaten before.
-      const brings = planned.reduce(
-        (sum, side) => add(sum, macrosOf(side.per100g, side.grams)),
-        { kcal: 0, proteinG: 0, carbsG: 0, fatG: 0 },
-      );
-      const around = portionFor(
-        parts,
-        {
-          id: eaterId,
-          ...sizing,
-          otherMeals: [...sizing.otherMeals, { slot, macros: brings }],
-        },
-        slot,
-        [],
-      );
-      return { eaterId, grams: around.grams, sides: kept };
+      return { eaterId, grams: plate.grams, sides };
     });
 
   return {

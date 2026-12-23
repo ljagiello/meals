@@ -2,11 +2,11 @@
 //
 //   1. What should this meal give this eater?  (day target - the day's other meals) x this slot's share of what is still open.
 //      A meal that is unknown (eaten elsewhere, no estimate) counts as an ordinary one: nobody's dinner is guessed bigger or smaller.
-//   2. Same plate for everyone, scaled to their calories. If that is short of protein, swap carbs for the protein part.
-//      Vegetables and sauce stay at one serving. The protein target is a minimum, so a protein-rich plate is never cut down.
-//   3. Stay inside sane bounds, round to 5 g or whole pieces.
-//   4. Still short of protein? Suggest a booster. An eater in "floor" mode never gets a plate below this meal's share of the
-//      calorie floor, and `day` reports it if the whole day still ends below the floor because other meals were tiny.
+//   2. A dish stays that dish: its main parts (protein, carb, mixed) are scaled together to the person's calories. Vegetables and sauce
+//      stay at one serving. Nothing is swapped for protein; if the calories allow it, the whole dish grows a little for it.
+//   3. Stay inside sane bounds, round to 5 g or whole pieces. Where a bound stops one part, the others may go on up to MAX_BEND.
+//   4. Still short of protein? Suggest a booster, and scale the dish so that both fit. An eater in "floor" mode never gets a plate below
+//      this meal's share of the calorie floor, and `day` reports it if the whole day still ends below the floor because other meals were tiny.
 import type { ComponentRole, Slot } from "./drafts.ts";
 
 export type Macros = {
@@ -98,9 +98,8 @@ export type BoosterSuggestion = {
   name: string;
   grams: number;
   adds: Macros;
+  /** What the plate gains, after the dish made room for the side. */
   netProteinG: number;
-  lessG: number;
-  lessOf: string | null;
   closesGap: boolean;
 };
 export type EaterPortion = {
@@ -113,7 +112,6 @@ export type EaterPortion = {
   floorAdditions: BoosterSuggestion[]; // floor mode only: added automatically, needed to reach the calorie floor
   floorMet: boolean; // this meal reaches its share of the calorie floor
   day: DayStatus;
-  notes: string[];
 };
 
 /** Share of the day per meal; three meals cover all of it. A planning choice, not a nutrition rule. */
@@ -216,127 +214,180 @@ export function dayStatus(day: DayTarget, meals: OtherMeal[]): DayStatus {
   };
 }
 
+/**
+ * The main parts of one plate keep the proportions of the recipe: the largest factor is at most this many times the smallest. Food
+ * served whole may be one piece off.
+ */
+export const MAX_BEND = 1.5;
+
+/** A cap in grams is for food people take too much of; it never stops a part whose ordinary serving is large, such as chili. */
 const limits = (c: PlanComponent): { lo: number; hi: number } => {
   const b = BOUNDS[c.role];
   return {
     lo: b.min * c.servingG,
-    hi: Math.max(b.min * c.servingG, Math.min(b.max * c.servingG, b.capG)),
+    hi: Math.min(b.max * c.servingG, Math.max(b.capG, MAX_BEND * c.servingG)),
   };
 };
 /** Whole pieces, else 5 g. A spoon of dressing or a pinch of spice is finer: rounded to 5 g it would be cooked several times over. */
 const step = (c: PlanComponent): number =>
   c.pieceG ?? (c.servingG >= 50 ? 5 : c.servingG >= 5 ? 1 : 0.1);
-const roundTo = (c: PlanComponent, g: number, up: boolean): number => {
-  const s = step(c),
-    { lo, hi } = limits(c);
-  let v = (up ? Math.ceil(g / s - 1e-9) : Math.round(g / s)) * s;
+const isMain = (c: PlanComponent): boolean =>
+  c.role !== "veg" && c.role !== "sauce";
+
+/** Whole steps for a wanted amount, inside the limits and never nothing. */
+const roundTo = (
+  c: PlanComponent,
+  g: number,
+  { lo, hi }: { lo: number; hi: number },
+): number => {
+  const s = step(c);
+  let v = Math.round(g / s) * s;
   if (v > hi + 1e-9 && v - s >= lo) v -= s;
-  if (v < lo - 1e-9) v = Math.ceil(lo / s) * s;
+  if (v < lo - 1e-9) v = Math.ceil(lo / s - 1e-9) * s;
   return Math.max(v, s);
 };
+
+const totalOf = (
+  components: PlanComponent[],
+  grams: Record<string, number>,
+): Macros =>
+  components.reduce(
+    (m, c) => add(m, macrosOf(c.per100g, grams[c.id] ?? 0)),
+    ZERO,
+  );
+
+/** The grams of one plate: the whole dish at one size. The same target always gives the same plate. */
+function sizeDish(
+  components: PlanComponent[],
+  t: MealTarget,
+  isFloor: boolean,
+): Record<string, number> {
+  const main = components.filter(isMain),
+    rest = components.filter((c) => !isMain(c)),
+    grams: Record<string, number> = {};
+  for (const c of rest) grams[c.id] = roundTo(c, c.servingG, limits(c));
+
+  // Where a limit stops one part, the others may go on, but only as far as the dish keeps its shape.
+  const lowest =
+    Math.max(...main.map((c) => limits(c).lo / c.servingG)) / MAX_BEND;
+  const highest =
+    Math.min(...main.map((c) => limits(c).hi / c.servingG)) * MAX_BEND;
+  const room = (c: PlanComponent): { lo: number; hi: number } => ({
+    lo: Math.max(limits(c).lo, lowest * c.servingG),
+    hi: Math.min(limits(c).hi, highest * c.servingG),
+  });
+  const gramsAt = (c: PlanComponent, servings: number): number =>
+    clamp(servings * c.servingG, room(c).lo, room(c).hi);
+
+  // One number for the whole dish: how many servings of the recipe.
+  const servingsFor = (goal: number, macro: "kcal" | "proteinG"): number => {
+    let lo = 0,
+      hi = 10; // more than any limit allows
+    for (let i = 0; i < 30; i++) {
+      const x = (lo + hi) / 2;
+      const plate = main.reduce(
+        (m, c) => add(m, macrosOf(c.per100g, gramsAt(c, x))),
+        totalOf(rest, grams),
+      );
+      if (plate[macro] < goal) lo = x;
+      else hi = x;
+    }
+    return hi;
+  };
+  const byKcal = servingsFor(t.kcalTarget, "kcal");
+  const atMost = Number.isFinite(t.kcalMax)
+    ? servingsFor(t.kcalMax, "kcal")
+    : byKcal * 1.15;
+  const servings = Math.max(
+    byKcal,
+    Math.min(servingsFor(t.proteinG, "proteinG"), atMost),
+  );
+  for (const c of main) grams[c.id] = roundTo(c, gramsAt(c, servings), room(c));
+
+  // Rounded to whole pieces, a plate can miss its calories: then the smallest part grows or the largest shrinks, step by step.
+  const after = (c: PlanComponent, steps: number): number =>
+    (grams[c.id] ?? 0) + steps * step(c);
+  const move = (c: PlanComponent, steps: number): void => {
+    grams[c.id] = after(c, steps);
+  };
+  const isInShape = (moved?: PlanComponent, steps = 0): boolean => {
+    const sizes = main.map((c) => ({
+      size: after(c, c === moved ? steps : 0) / c.servingG,
+      piece: (c.pieceG ?? 0) / c.servingG,
+    }));
+    return (
+      Math.max(...sizes.map(({ size, piece }) => size - piece)) <=
+      MAX_BEND * Math.min(...sizes.map(({ size, piece }) => size + piece)) +
+        1e-9
+    );
+  };
+  const bySize = (steps: number) => (a: PlanComponent, b: PlanComponent) =>
+    after(a, steps) / a.servingG - after(b, steps) / b.servingG;
+  const kcal = (): number => totalOf(components, grams).kcal;
+
+  // Rounding alone can push two parts apart.
+  const inGrams = main.filter((c) => c.pieceG === null);
+  const largest = Math.max(...inGrams.map((c) => after(c, 0) / c.servingG));
+  for (const c of inGrams)
+    while ((after(c, 0) / c.servingG) * MAX_BEND < largest - 1e-9) move(c, 1);
+  while (kcal() > t.kcalMax + 1e-6) {
+    const c = main
+      .filter((c) => after(c, -1) >= room(c).lo - 1e-9 && isInShape(c, -1))
+      .sort(bySize(0))
+      .at(-1);
+    if (!c) break;
+    move(c, -1);
+  }
+  while (kcal() < t.kcalMin - 1e-6) {
+    const isFree = (c: PlanComponent): boolean =>
+      after(c, 1) <= room(c).hi + 1e-9 &&
+      kcal() + macrosOf(c.per100g, step(c)).kcal <= t.kcalMax + 1e-6 &&
+      isInShape(c, 1);
+    // Only somebody who must reach a floor gets more salad or sauce for it.
+    const c =
+      main.filter(isFree).sort(bySize(1))[0] ??
+      (isFloor ? rest.find(isFree) : undefined);
+    if (!c) break;
+    move(c, 1);
+  }
+  return grams;
+}
+
+/** What is left for the dish when there are sides on the plate. */
+const besideSides = (t: MealTarget, sides: Macros): MealTarget => ({
+  kcalMin: t.kcalMin - sides.kcal,
+  kcalTarget: Math.min(t.kcalTarget, t.kcalMax - sides.kcal),
+  kcalMax: t.kcalMax - sides.kcal,
+  proteinG: t.proteinG - sides.proteinG,
+});
+
+/** The dish beside sides that are chosen already. */
+export const dishBeside = (
+  components: PlanComponent[],
+  e: Eater,
+  slot: Slot,
+  sides: Macros,
+): Record<string, number> =>
+  sizeDish(
+    components,
+    besideSides(mealTarget(e, slot), sides),
+    e.mode === "floor",
+  );
 
 export function portionFor(
   components: PlanComponent[],
   e: Eater,
   slot: Slot,
   boosters: Booster[],
-  exact = false,
 ): EaterPortion {
   const t = mealTarget(e, slot),
-    notes: string[] = [],
     floor = e.mode === "floor";
-  const hasProtein = components.some((c) => c.role === "protein");
-  const proteinPart = components.filter(
-    (c) => c.role === "protein" || (c.role === "mixed" && !hasProtein),
-  );
-  const energyPart = components.filter(
-    (c) => c.role === "carb" || (c.role === "mixed" && hasProtein),
-  );
-  const fixed = components.filter(
-    (c) => c.role === "veg" || c.role === "sauce",
-  );
+  const grams = sizeDish(components, t, floor);
+  let total = totalOf(components, grams);
 
-  // A group scales as one thing; x = number of recipe servings.
-  const perServing = (g: PlanComponent[]): Macros =>
-    g.reduce((m, c) => add(m, macrosOf(c.per100g, c.servingG)), ZERO);
-  const range = (g: PlanComponent[]): { lo: number; hi: number } => ({
-    lo: Math.max(...g.map((c) => limits(c).lo / c.servingG)),
-    hi: Math.min(...g.map((c) => limits(c).hi / c.servingG)),
-  });
-  const F = perServing(fixed),
-    P = perServing(proteinPart),
-    E = perServing(energyPart);
-  const needK = t.kcalTarget - F.kcal,
-    needP = t.proteinG - F.proteinG;
-  let xP = 1,
-    xE = 1;
-  if (proteinPart.length && energyPart.length) {
-    const rP = range(proteinPart),
-      rE = range(energyPart);
-    const same = needK / (P.kcal + E.kcal); // the recipe's own proportions
-    const det = P.proteinG * E.kcal - E.proteinG * P.kcal;
-    const forProtein =
-      det > 1e-6 ? (needP * E.kcal - needK * E.proteinG) / det : same; // hits protein and calories exactly
-    xP = clamp(exact ? forProtein : Math.max(same, forProtein), rP.lo, rP.hi);
-    // Not enough room for that much protein inside kcalMax: calories win, a lean booster closes the rest.
-    xP = clamp(
-      xP,
-      rP.lo,
-      Math.max(rP.lo, (t.kcalMax - F.kcal - rE.lo * E.kcal) / P.kcal),
-    );
-    xE = clamp((needK - xP * P.kcal) / E.kcal, rE.lo, rE.hi);
-    notes.push(
-      forProtein > same + 0.02
-        ? "more of the protein part, less of the carb part"
-        : "same plate, scaled to calories",
-    );
-    if (xP >= rP.hi - 1e-9)
-      notes.push("protein part at its largest sensible portion");
-    if (xE <= rE.lo + 1e-9) notes.push("carb part at its smallest portion");
-  } else {
-    // One-pot dish: a single number to choose. Calories decide; go up to kcalMax if that brings more protein.
-    const g = proteinPart.length ? proteinPart : energyPart,
-      G = proteinPart.length ? P : E;
-    if (g.length) {
-      const r = range(g),
-        byKcal = needK / G.kcal,
-        byProtein = G.proteinG > 0 ? needP / G.proteinG : 0;
-      const atMax = Number.isFinite(t.kcalMax)
-        ? (t.kcalMax - F.kcal) / G.kcal
-        : byKcal * 1.15;
-      const x = clamp(Math.max(byKcal, Math.min(byProtein, atMax)), r.lo, r.hi);
-      if (proteinPart.length) xP = x;
-      else xE = x;
-      notes.push("one part only: portion follows calories");
-    }
-  }
-
-  const grams: Record<string, number> = {};
-  for (const c of fixed) grams[c.id] = roundTo(c, c.servingG, false);
-  for (const c of proteinPart) grams[c.id] = roundTo(c, xP * c.servingG, floor);
-  for (const c of energyPart) grams[c.id] = roundTo(c, xE * c.servingG, floor);
-  const sum = (): Macros =>
-    components.reduce(
-      (m, c) => add(m, macrosOf(c.per100g, grams[c.id] ?? 0)),
-      ZERO,
-    );
-
-  // Hard floor: grow carbs, then the main part, then sides, until the floor is reached or everything is at its cap.
-  if (floor)
-    for (const c of [...energyPart, ...proteinPart, ...fixed])
-      while (
-        sum().kcal < t.kcalMin &&
-        (grams[c.id] ?? 0) + step(c) <= limits(c).hi + 1e-9
-      )
-        grams[c.id] = (grams[c.id] ?? 0) + step(c);
-
-  let total = sum();
   const floorAdditions: BoosterSuggestion[] = [];
   const usable = boosters.filter((b) => !(floor && b.isSupplement));
   if (floor && total.kcal < t.kcalMin) {
-    notes.push(
-      "this meal alone is too small: a side is added to reach the floor",
-    );
     const byEnergy = [...usable].sort(
       (a, b) =>
         macrosOf(b.per100g, b.servingG).kcal -
@@ -358,8 +409,6 @@ export function portionFor(
             grams: b.servingG,
             adds,
             netProteinG: adds.proteinG,
-            lessG: 0,
-            lessOf: null,
             closesGap: false,
           });
         total = add(total, adds);
@@ -367,70 +416,60 @@ export function portionFor(
   }
 
   const gap = Math.max(0, t.proteinG - total.proteinG);
-  const suggestions =
-    gap > PROTEIN_TOLERANCE_G
-      ? suggestBoosters(
-          usable,
-          gap,
-          total,
-          t,
-          [...energyPart, ...proteinPart.filter((c) => c.role === "mixed")],
-          grams,
-        )
-      : [];
   return {
     eaterId: e.id,
     target: t,
     grams,
     total,
     proteinGapG: gap > PROTEIN_TOLERANCE_G ? gap : 0,
-    suggestions,
+    suggestions:
+      gap > PROTEIN_TOLERANCE_G
+        ? suggestBoosters(usable, components, t, floor, total)
+        : [],
     floorAdditions,
     floorMet: !floor || total.kcal >= t.kcalMin,
     day: dayStatus(e.day, [...e.otherMeals, { slot, macros: total }]),
-    notes,
   };
 }
 
 /**
- * One or two servings of one product. If it does not fit under kcalMax, part of `swap` (rice, or the one-pot dish) comes off the plate.
+ * One or two servings of one product. If it does not fit under kcalMax, the whole dish gets smaller, never one part of it.
  * Order: closes the gap with the fewest calories; otherwise brings the most protein.
  */
-export function suggestBoosters(
+function suggestBoosters(
   list: Booster[],
-  gap: number,
-  total: Macros,
+  components: PlanComponent[],
   t: MealTarget,
-  swap: PlanComponent[],
-  grams: Record<string, number>,
+  isFloor: boolean,
+  /** The plate so far, with what was added for the calories. */
+  total: Macros,
 ): BoosterSuggestion[] {
-  const from = swap[0],
-    out: BoosterSuggestion[] = [];
+  const out: BoosterSuggestion[] = [];
   for (const b of list) {
     let best: BoosterSuggestion | null = null;
     for (const n of [1, 2]) {
-      const g = n * b.servingG,
-        adds = macrosOf(b.per100g, g),
-        over = Math.max(0, total.kcal + adds.kcal - t.kcalMax);
-      let lessG = 0;
-      if (over > 0) {
-        if (!from) break;
-        const s = step(from);
-        lessG = Math.ceil((over / from.per100g.kcal) * (100 / s)) * s;
-        if ((grams[from.id] ?? 0) - lessG < limits(from).lo) break;
-      }
-      const net =
-        adds.proteinG - (from ? (from.per100g.proteinG * lessG) / 100 : 0);
+      const grams = n * b.servingG,
+        adds = macrosOf(b.per100g, grams);
+      // Without a maximum nothing has to make room.
+      const plate = isFloor
+        ? add(total, adds)
+        : add(
+            totalOf(
+              components,
+              sizeDish(components, besideSides(t, adds), false),
+            ),
+            adds,
+          );
+      if (plate.kcal > Math.max(t.kcalMax, total.kcal) + 1e-6) break;
+      const net = plate.proteinG - total.proteinG;
       if (net <= (best?.netProteinG ?? 2)) break;
       best = {
         productId: b.productId,
         name: b.name,
-        grams: g,
+        grams,
         adds,
         netProteinG: net,
-        lessG,
-        lessOf: lessG > 0 && from ? from.id : null,
-        closesGap: net >= gap - PROTEIN_TOLERANCE_G,
+        closesGap: plate.proteinG >= t.proteinG - PROTEIN_TOLERANCE_G,
       };
       if (best.closesGap) break;
     }
@@ -461,12 +500,13 @@ export function withSide(
       boosters.filter((b) => !b.isSupplement),
     ),
     side = p.suggestions[0] ?? null;
-  if (side === null) return { ...p, side };
-  const from = components.find((c) => c.id === side.lessOf),
-    grams = { ...p.grams },
-    less = from ? macrosOf(from.per100g, -side.lessG) : ZERO;
-  if (from) grams[from.id] = (grams[from.id] ?? 0) - side.lessG;
-  const total = add(add(p.total, side.adds), less),
+  // Sized once more with all sides on the plate, so that dishBeside() gives the same dish when the plan is worked out again.
+  const sides = [...p.floorAdditions, ...(side ? [side] : [])].reduce(
+    (m, s) => add(m, s.adds),
+    ZERO,
+  );
+  const grams = dishBeside(components, e, slot, sides),
+    total = add(totalOf(components, grams), sides),
     gap = Math.max(0, p.target.proteinG - total.proteinG);
   return {
     ...p,
@@ -475,6 +515,7 @@ export function withSide(
     total,
     suggestions: [],
     proteinGapG: gap > PROTEIN_TOLERANCE_G ? gap : 0,
+    floorMet: e.mode !== "floor" || total.kcal >= p.target.kcalMin,
     day: dayStatus(e.day, [...e.otherMeals, { slot, macros: total }]),
   };
 }

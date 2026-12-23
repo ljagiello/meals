@@ -59,7 +59,7 @@ function show(
       `  ${e.id}: target ${r(p.target.kcalTarget)} kcal (min ${r(p.target.kcalMin)}, max ${Number.isFinite(p.target.kcalMax) ? r(p.target.kcalMax) : "none"}) ${r(p.target.proteinG)}P`,
     );
     console.log(
-      `    B scale + shift : ${plate(cs, p.grams)} g = ${f(p.total)}  gap ${r(p.proteinGapG)} g  floor ${e.mode === "floor" ? (p.floorMet ? "met" : "NOT MET") : "-"}  [${p.notes.join("; ")}]`,
+      `    B one dish      : ${plate(cs, p.grams)} g = ${f(p.total)}  gap ${r(p.proteinGapG)} g  floor ${e.mode === "floor" ? (p.floorMet ? "met" : "NOT MET") : "-"}`,
     );
     if (p.day.shortKcal > 0 && e.mode === "floor")
       console.log(
@@ -71,13 +71,12 @@ function show(
       );
     for (const s of p.suggestions)
       console.log(
-        `      suggest ${s.name} ${s.grams} g (+${r(s.adds.proteinG)}P +${r(s.adds.kcal)} kcal${s.lessOf ? `, take ${s.lessG} g off ${s.lessOf}` : ""}): ${s.closesGap ? "closes the gap" : `still ${r(p.proteinGapG - s.netProteinG)} g short`}`,
+        `      suggest ${s.name} ${s.grams} g (+${r(s.adds.proteinG)}P +${r(s.adds.kcal)} kcal): ${s.closesGap ? "closes the gap" : `still ${r(p.proteinGapG - s.netProteinG)} g short`}`,
       );
     if (alts)
       for (const [n, g] of [
         ["A scale plate   ", scaleWholePlate(cs, e, slot)],
         ["C grid optimum  ", gridSearch(cs, e, slot)],
-        ["D exact protein ", portionFor(cs, e, slot, [], true).grams],
       ] as const) {
         const t = totalOf(cs, g);
         console.log(
@@ -429,7 +428,6 @@ for (let i = 0; i < 20000; i++) {
         A: scaleWholePlate(cs, e, slot),
         B: p.grams,
         C: gridSearch(cs, e, slot),
-        D: portionFor(cs, e, slot, [], true).grams,
       })) {
         const tt = totalOf(cs, g),
           chicken = (g["Chicken"] ?? 0) / cs[0]!.servingG,
@@ -459,7 +457,7 @@ console.log(
 console.log(
   "Three-part plates, adults, before boosters: mean protein shortfall | mean calorie miss | plates with far more rice than the recipe intends",
 );
-for (const k of ["A", "B", "C", "D"])
+for (const k of ["A", "B", "C"])
   console.log(
     `  ${k}: ${mean(short[k] ?? [])} | ${mean(kerr[k] ?? [])} | ${mean(far[k] ?? [])}  (n=${short[k]?.length})`,
   );

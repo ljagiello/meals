@@ -177,7 +177,7 @@ for (const [t, g] of [
   );
 
 console.log(
-  "### 1b. Shift: Adult 2 short of protein after a light day, chicken / rice / salad",
+  "### 1b. Adult 2 short of protein after a light day, chicken / rice / salad",
 );
 const cr = planComponents(RECIPES.chickenRice),
   e = {
@@ -191,11 +191,11 @@ const cr = planComponents(RECIPES.chickenRice),
   };
 const p = portionFor(cr, e, "dinner", BOOSTERS);
 console.log(
-  `  target ${Math.round(p.target.kcalTarget)} kcal ${Math.round(p.target.proteinG)}P -> ${JSON.stringify(p.grams)} = ${Math.round(p.total.kcal)} kcal ${Math.round(p.total.proteinG)}P, gap ${Math.round(p.proteinGapG)} [${p.notes.join("; ")}]`,
+  `  target ${Math.round(p.target.kcalTarget)} kcal ${Math.round(p.target.proteinG)}P -> ${JSON.stringify(p.grams)} = ${Math.round(p.total.kcal)} kcal ${Math.round(p.total.proteinG)}P, gap ${Math.round(p.proteinGapG)}`,
 );
 for (const s of p.suggestions)
   console.log(
-    `    ${s.name} ${s.grams} g, net +${Math.round(s.netProteinG)}P${s.lessOf ? `, ${s.lessG} g less ${s.lessOf}` : ""}: ${s.closesGap ? "closes" : "partly"}`,
+    `    ${s.name} ${s.grams} g, net +${Math.round(s.netProteinG)}P: ${s.closesGap ? "closes" : "partly"}`,
   );
 
 console.log("### Replacements and filling open days");

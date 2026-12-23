@@ -1,5 +1,6 @@
 // Suggestions and replacements: a plain weighted score with visible reasons. No AI, no randomness.
 import type { FoodGroup, Slot } from "./drafts.ts";
+import { SLOT_SHARE } from "./portioning.ts";
 
 export type Ingredient = {
   productId: string;
@@ -92,8 +93,12 @@ export function excluded(c: Candidate, x: Context): string | null {
   return null;
 }
 
+/** Protein in g per 100 kcal. */
+const densityOf = (c: Candidate): number =>
+  c.kcal > 0 ? (100 * c.proteinG) / c.kcal : 0;
+
 export function score(c: Candidate, x: Context): Scored {
-  const density = c.kcal > 0 ? (100 * c.proteinG) / c.kcal : 0;
+  const density = densityOf(c);
   const since = c.lastCookedOn === null ? null : days(x.date, c.lastCookedOn);
   const tastes = x.eaterIds.map((e) => TASTE[String(c.ratings[e] ?? 0)] ?? 0.5);
   const liked = active(x).some(
@@ -194,6 +199,29 @@ type OpenMeal = { date: string; slot: Slot } & Partial<
 const FIRST: Record<Slot, number> = { dinner: 0, lunch: 1, breakfast: 2 };
 
 /**
+ * A plate is never bent to reach the protein of the day, so the dishes of one day have to make up for each other: after a lean dinner the
+ * open meals need more of it, after a rich one less. `chosen` = the dishes picked for this day, `open` = the meals still to be picked.
+ */
+function stillNeeded(
+  needed: number,
+  chosen: { slot: Slot; dish: Candidate }[],
+  open: Slot[],
+): number {
+  const share = (slots: Slot[]): number =>
+    slots.reduce((sum, slot) => sum + SLOT_SHARE[slot], 0);
+  // Nobody has targets, or the dish has no numbers: nothing to make up for.
+  if (needed <= 0) return needed;
+  const missing = chosen
+    .filter(({ dish }) => dish.kcal > 0)
+    .reduce(
+      (sum, { slot, dish }) =>
+        sum + SLOT_SHARE[slot] * (needed - densityOf(dish)),
+      0,
+    );
+  return Math.max(0.1, needed + missing / share(open));
+}
+
+/**
  * Fill open slots of the next days, day by day. Planned and pinned meals are already in x.plan, so they only influence the choice.
  * The answer has the order of `open`. pick = null: no dish suits, for example because the household has no breakfast yet.
  */
@@ -208,14 +236,23 @@ export function fillDays<T extends OpenMeal>(
     dates: x.plan.recipeIds.map((_, i) => x.plan.dates?.[i] ?? null),
   };
   const picks = new Map<T, Scored | null>();
+  const chosen: { date: string; slot: Slot; dish: Candidate }[] = [];
   const order = [...open].sort(
     (a, b) => a.date.localeCompare(b.date) || FIRST[a.slot] - FIRST[b.slot],
   );
   for (const o of order) {
-    const pick = options(list, { ...x, ...o, plan })[0] ?? null;
+    const neededDensity = stillNeeded(
+      o.neededDensity ?? x.neededDensity,
+      chosen.filter((c) => c.date === o.date),
+      order
+        .filter((other) => other.date === o.date && !picks.has(other))
+        .map((other) => other.slot),
+    );
+    const pick = options(list, { ...x, ...o, neededDensity, plan })[0] ?? null;
     picks.set(o, pick);
     const c = pick ? list.find((l) => l.id === pick.id) : undefined;
     if (!c) continue;
+    chosen.push({ date: o.date, slot: o.slot, dish: c });
     plan.recipeIds.push(c.id);
     plan.dates.push(o.date);
     if (c.mainProteinId) plan.mainProteinIds.push(c.mainProteinId);

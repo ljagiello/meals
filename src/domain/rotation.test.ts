@@ -113,6 +113,32 @@ describe("fillDays", () => {
     expect(picks).not.toContain(undefined);
   });
 
+  it("puts a rich lunch beside a lean dinner, and lets a rich dinner have a lean one", () => {
+    const lunchWith = (proteinG: number, ratings = {}) =>
+      fillDays(
+        slots(["2026-12-21"], ["lunch", "dinner"]),
+        [
+          dish("lean lunch", { slots: ["lunch"], proteinG: 26, ratings }),
+          dish("rich lunch", { slots: ["lunch"], proteinG: 48 }),
+          dish("dinner", { proteinG }),
+        ],
+        context({ neededDensity: 5 }),
+      )[0]?.pick?.id;
+    // Liked a little more, the lean lunch wins whenever the day has enough without it.
+    const liked = { a: 1, b: 0 };
+    expect(lunchWith(12, liked)).toBe("rich lunch");
+    expect(lunchWith(48, liked)).toBe("lean lunch");
+  });
+
+  it("does not look for protein when nobody has targets", () => {
+    const scores = fillDays(
+      slots(["2026-12-21"], ["lunch", "dinner"]),
+      [dish("dinner", { proteinG: 1 }), dish("lunch", { slots: ["lunch"] })],
+      context({ neededDensity: 0 }),
+    ).map((f) => f.pick?.parts.protein);
+    expect(scores).toEqual([0.5, 0.5]);
+  });
+
   it("leaves the plan it was given as it was", () => {
     const x = context();
     fillDays(slots(["2026-12-21"], ["dinner"]), [dish("a")], x);
