@@ -66,10 +66,12 @@ erDiagram
   stores ||--o{ shopping_visits : "last tick of each adult"
 ```
 
-`reference_foods` (USDA, per 100 g, fiber already taken out of the carbs) stands alone. `kind = prepared` holds dishes with their sizes and is read when somebody types in a meal eaten elsewhere. `kind = generic` holds everyday foods. A product with values from there has `nutrition_source = generic` and notes the entry in `nutrition_ref`. **No committed migration fills the table yet;** until then a typed meal counts as a normal one.
+`reference_foods` (USDA, per 100 g, fiber already taken out of the carbs) stands alone and is filled by `20261222001200_reference_foods.sql`:
+- `kind = prepared`: 211 dishes with their sizes, read when somebody types in a meal eaten elsewhere.
+- `kind = generic`: the USDA entries behind the everyday foods of `src/content/foods.ts`. A product with such values has `nutrition_source = generic` and notes the entry in `nutrition_ref`.
 
 **What the names do not tell**
-- `eaters.user_id` is the account of that person. It is set by "Which one are you?" and empty for somebody without a login.
+- `eaters.user_id` is the account of that person. The first setup sets it for the adult who does it, "Which one are you?" for the other one. It is empty for somebody without a login.
 - `usual_meals.size` keeps Small, Normal or Big. The numbers next to it follow that person's calorie target.
 - `shopping_items`: `suggested_store_id` pins the store the line came with. `before_g`, `frozen_g` and `stock_before` are what an untick needs.
 - `shopping_lists.answers` remembers each "Buy" and "I already have this" by the id of the tap, so that an answer can be sent twice and undone.
@@ -78,8 +80,8 @@ erDiagram
 **From an empty database to the first plan**
 1. **All migrations run.** `20261222000600_household.sql` creates the one household; a trigger adds its four stores, and the time zone is a column default.
 2. Both adults sign in once. Snippet B of [`infra.md`](infra.md) makes them members. It stops with an error if the household is missing.
-3. The first adult to open the app names the people, sets targets and marks who usually eats elsewhere: `setup_eaters(...)`. It works once. The second adult gets `already_set_up`, and a signed-in stranger gets `not_a_member`. A target can be left out and added later.
-4. The second adult says who they are: `link_me(...)`.
+3. The first adult to open the app names the people, sets targets, marks who usually eats elsewhere, and chooses whether to start with the foods and recipes of `src/content`. The names are saved last: `setup_eaters(...)`. It works once. The second adult gets `already_set_up`, and a signed-in stranger gets `not_a_member`. A target can be left out and added later.
+4. The other adult says who they are: `link_me(...)`.
 5. The first meal can be planned.
 
 **Units**
@@ -118,7 +120,7 @@ All are Postgres functions called with `rpc()`. They run as the signed-in user, 
 | Action | Function | Answer, and what a second tap does |
 |---|---|---|
 | Save, extend or rearrange the plan | `save_plan(meals)` | `saved` again. All or nothing. Two meals can trade places |
-| New portions for planned meals, after new targets or a changed recipe | `resize_meals(meals)` | `saved` again. All or nothing. Refused if a meal is gone, was weighed, has a portion set by hand, or eats other leftovers than the phone thought; the app then reads the plan again and repeats |
+| New portions for planned meals, after a changed recipe or new targets | `resize_meals(meals)` | `saved` again. All or nothing. Refused if a meal is gone, was weighed, has a portion set by hand, or eats other leftovers than the phone thought; the app then reads the plan again and repeats, three times at most |
 | Undo of "Plan more days", or of a dish put on an empty day | `remove_meals(meals)` | `removed` again. All or nothing. Refused if a meal was weighed, has a portion set by hand, or another meal is waiting for its leftovers. The open list follows: what nobody bought goes, what was bought stays bought |
 | Replace a meal | `replace_meal(seen, meal, reaction)` | `replaced`, then `already` |
 | Cancel for everyone | `cancel_meal(id, seen)` | `cancelled` again |
@@ -252,7 +254,7 @@ All are Postgres functions called with `rpc()`. They run as the signed-in user, 
 
 **No numbers to size by:** a person without a target, or a dish with too much food without nutrition, gets ordinary servings. Missing numbers never block a plan.
 
-**New targets or a changed recipe:** `resizePlannedMeals()` works out new portions for the meals still ahead. Dishes, sides and people stay. A meal that was weighed or has a portion set by hand keeps its amounts.
+**A changed recipe or new targets:** `resizePlannedMeals()` works out new portions for the meals still ahead. The recipe editor calls it after saving. The Targets page does not yet. Dishes, sides and people stay. A meal that was weighed or has a portion set by hand keeps its amounts.
 
 **Options compared** (600 random three-part plates for adults, before extras):
 
