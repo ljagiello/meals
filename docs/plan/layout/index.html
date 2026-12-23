@@ -197,6 +197,7 @@ nutrition(){const p=N[who],max=Math.max(...p.d);
 const NEED=[['600 g','Chicken breast'],['340 g','Jasmine rice'],['440 g','Broccoli'],['1','Lemon'],['30 g','Olive oil'],['50 g','Butter']];
 const STEPS=[['Rinse 340 g rice. Add 2 cups of water and bring to a boil. Cover and leave on low heat for 12 minutes.',12,'Rice','Cook the rice'],['Slice 600 g chicken breast into strips. Toss with 30 g olive oil, lemon zest and salt.',0,'','Season the chicken'],['Fry in a hot pan until golden and cooked through, about 9 minutes.',9,'Chicken','Fry the chicken'],['Steam 440 g broccoli for 5 minutes. Toss with 50 g butter.',5,'Broccoli','Steam the broccoli'],['Squeeze the lemon over the chicken. Rest for 2 minutes.',2,'Resting','Rest the chicken']];
 const WD=['Wed','Thu','Fri','Sat','Sun','Mon','Tue'], SRC=[['Chicken',21],['Greek yogurt',14],['Eggs',11],['Beef and turkey',10],['Cottage cheese',7],['Everything else',37]];
+/* every number in this file is invented */
 const N={Lukasz:{d:[140,150,130,160,140,130,130],avg:140,use:'130 to 150 g',goal:150,k:'2,200',c:'220 g',f:'80 g'},Ewa:{d:[100,110,100,120,110,100,130],avg:110,use:'100 to 120 g',goal:110,k:'1,800',c:'180 g',f:'70 g'},Filip:{d:[90,80,100,90,100,80,90],avg:90,k:'2,000',c:'240 g',f:'75 g'}};
 const secs=i=>{const t=timers[i];return t?Math.max(0,t.end?(t.end-Date.now())/1000:t.left):STEPS[i][1]*60};
 const clock=i=>{const s=Math.ceil(secs(i));return s?`${s/60|0}:${String(s%60).padStart(2,'0')}`:'Done'};

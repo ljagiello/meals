@@ -44,7 +44,7 @@ Every AI result is a draft that one of you checks and saves. Assumed and estimat
 | App | Next.js 16.5.3, React 19.3.1, TypeScript 7.1.2, Tailwind 4.3.5, Node 26 | Latest versions. They pass type checks, tests and a production build together |
 | Data | Supabase, with access rules in the database | A signed-in stranger still sees nothing |
 | Login | Google only, limited to `jagiello.org` by Google, by two database checks and by a list of two adults | Each layer stops an outsider without the others |
-| Hosting | Vercel Hobby and Supabase Pro, both in Northern California, at `meals.jagiello.dev` | Closest to you. **The Supabase region can't be changed later** |
+| Hosting | Vercel Hobby and Supabase Pro, both in the same region, at `meals.jagiello.dev` | The app and its database sit next to each other. **The Supabase region can't be changed later** |
 | AI | Vercel AI SDK 7 through Vercel AI Gateway, starting with Claude Sonnet 5.6, with GPT-6.2 Sol as backup | See below |
 | Secrets | None in the repo, in GitHub or in Vercel. The Google secret stays in Supabase | Nothing to leak from a public repo |
 | Updates | Dependabot for everything it supports, plus a monthly check for the rest | See section 5 |

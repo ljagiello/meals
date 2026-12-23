@@ -35,7 +35,7 @@ Files are under `infra/`: `sql/01` to `10`, `config/config.auth.jsonc`, and the 
 | 5 | **No secrets in Vercel or GitHub.** Vercel holds public values and one contact address (section 5). The Google secret stays inside Supabase. AI uses Vercel's OIDC token | Nothing to leak from a public repo or a fork |
 | 6 | Production migrations go through the Supabase GitHub integration, not a CI job | GitHub holds no database password |
 | 7 | **Supabase Pro for production ($25/month)**, Vercel Hobby ($0) | The intake history cannot be recreated, and Free has no automatic backups |
-| 8 | Vercel `sfo1` with Supabase `us-west-1` (North California) | Closest pair to the household. **The Supabase region cannot be changed later** |
+| 8 | Vercel `sfo1` with Supabase `us-west-1` | The app and its database sit next to each other. **The Supabase region cannot be changed later** |
 | 9 | Photos: resize on the phone, upload straight to a private bucket, show through an app route | Avoids the 4.5 MB limit, HEIC, GPS data and leaked links |
 | 10 | Temporary photos are deleted by the app, as the signed-in adult, at most once a day | No secret key and no scheduled job |
 | 11 | Start with **local and production only**. No Vercel previews yet | Less to set up; the local stack covers every login test |
@@ -416,7 +416,7 @@ Photos committed to the public repo do not pass through this code. Remove their 
 - Weak points: logs are kept for 1 hour, and going over a limit can pause the site for up to 30 days ([doc](https://vercel.com/docs/plans/hobby)).
 - **Before the first deploy,** opt out of AI training. On Hobby, section 3 of the terms lets Vercel train on your content and share it unless you turn that off in team settings, under Data Preferences.
 
-**Regions: Supabase `us-west-1` (West US, North California) with Vercel `sfo1` (San Francisco)**
+**Regions: Supabase `us-west-1` with Vercel `sfo1`**
 - Vercel lists the two as the same location ([doc](https://vercel.com/docs/regions)).
 - **Vercel Hobby** allows one function region, and you can choose which ([doc](https://vercel.com/docs/functions/limitations)). Set `"regions": ["sfo1"]` in `vercel.json`; the default is `iad1` on the East Coast.
 - **Supabase** lists `us-west-1` without a plan restriction ([doc](https://supabase.com/docs/guides/platform/regions)). Choose the exact region, not "Americas", which is North Virginia.
