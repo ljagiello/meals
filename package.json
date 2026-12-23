@@ -15,10 +15,10 @@
     "test:db": "node --test tests/database/*.test.ts",
     "test:e2e": "playwright test",
     "demo": "bash scripts/demo.sh",
-    "db:start": "supabase start",
-    "db:stop": "supabase stop",
-    "db:reset": "supabase db reset",
-    "db:types": "supabase gen types --local --schema public > src/lib/supabase/database.types.ts"
+    "db:start": "bash scripts/supabase.sh start",
+    "db:stop": "bash scripts/supabase.sh stop",
+    "db:reset": "bash scripts/supabase.sh db reset",
+    "db:types": "bash scripts/supabase.sh gen types --local --schema public > src/lib/supabase/database.types.ts"
   },
   "dependencies": {
     "@ai-sdk/gateway": "4.0.178",

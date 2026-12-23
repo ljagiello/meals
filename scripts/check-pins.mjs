@@ -1,6 +1,5 @@
 // Reports pinned versions that Dependabot cannot update. Changes nothing.
-// Not checked here: Postgres (supabase/config.jsonc and the dashboard) and
-// copied shadcn components (`pnpm shadcn add <name> --diff`).
+// Not checked here: Postgres (supabase/config.jsonc and the dashboard).
 import { readFileSync } from "node:fs";
 import { MODELS } from "../src/features/imports/ai/models.ts";
 
@@ -14,12 +13,15 @@ async function get(url) {
 const settled = (date) => Date.now() - Date.parse(date) >= 3 * 86_400_000;
 const byVersion = (a, b) => a.localeCompare(b, "en", { numeric: true });
 
-const [pnpm, nodeReleases, gateway] = await Promise.all([
+const [pnpm, nodeReleases, gateway, pglite] = await Promise.all([
   get("https://registry.npmjs.org/pnpm"),
   get("https://nodejs.org/dist/index.json"),
   get("https://ai-gateway.vercel.sh/v1/models"),
+  get("https://registry.npmjs.org/@electric-sql/pglite"),
 ]);
-const { packageManager } = JSON.parse(readFileSync("package.json", "utf8"));
+const { packageManager, devDependencies } = JSON.parse(
+  readFileSync("package.json", "utf8"),
+);
 const pinnedPnpm = packageManager.slice("pnpm@".length);
 const lockfile = readFileSync("pnpm-lock.yaml", "utf8");
 const node = lockfile.match(/^ {2}node@runtime:([\d.]+):/m)?.[1];
@@ -44,6 +46,14 @@ if (behind(pinnedPnpm, newestPnpm))
   problems.push(`${packageManager}: run "pnpm self-update" (${newestPnpm})`);
 if (behind(node, newestLts))
   problems.push(`node ${node}: run "pnpm update node" (${newestLts})`);
+// Dependabot skips a package under another name. 0.3 is the last PGlite with Postgres 17.
+const pinned17 = devDependencies.pglite17.split("@").at(-1);
+const newest17 = Object.keys(pglite.time)
+  .filter((v) => /^0\.3\.\d+$/.test(v) && settled(pglite.time[v]))
+  .sort(byVersion)
+  .at(-1);
+if (behind(pinned17, newest17))
+  problems.push(`pglite17 ${pinned17}: ${newest17} is out`);
 for (const id of Object.values(MODELS)) {
   const pricing = offered.get(id);
   if (!pricing) {
