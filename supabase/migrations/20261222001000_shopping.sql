@@ -174,7 +174,7 @@ begin
   if p_checked and p_store_id is not null then
     insert into public.shopping_visits as v (store_id, seen_at) values (p_store_id, least(coalesce(p_at, now()), now()))
     on conflict (household_id, user_id) do update set store_id = excluded.store_id, seen_at = excluded.seen_at
-      where excluded.seen_at > v.seen_at and (v.store_id <> excluded.store_id or excluded.seen_at > v.seen_at + interval '10 minutes');
+      where excluded.seen_at > v.seen_at;                                                -- a late tick says nothing about now
   end if;
   if i.product_id is null then
     if v_settled > 0 then perform public.sync_shopping_list(); end if;
@@ -182,7 +182,7 @@ begin
   end if;
 
   select location into v_loc from public.products where id = i.product_id;
-  if v_total = 0 and i.stock_before is not null then                                     -- takes back a tick without a known amount
+  if not p_checked and v_total = 0 and i.stock_before is not null then                                     -- takes back a tick without a known amount
     perform private.put_stock_back(i.product_id, i.stock_before);
     update public.shopping_items set stock_before = null where id = i.id;
   elsif v_delta > 0 then
