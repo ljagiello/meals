@@ -43,8 +43,13 @@ GitHub runs all of them on every pull request, without any secret (`.github/work
 ## Limits of this version
 
 - **Without a signal**, an open shopping list keeps working: ticks wait on the phone until they can be sent, and a tapped link opens when the signal is back. Opening the app anew or reloading a page needs a signal; without one the browser shows its own error page.
-- **One household.** Every signed-in member may open every photo. A second household needs new rules for photos first (`supabase/migrations/20261222000300_storage.sql`).
+- **One household.** Every signed-in member may open every photo, and links between tables (a food in a recipe, a person at a meal) don't check that both belong to the same household. A second household needs new rules for both first (photos: `supabase/migrations/20261222000300_storage.sql`).
 - People and shops can be added and renamed. Removing one is only possible with Undo, right after adding.
+- **Two phones:** if somebody changed the same meal or recipe meanwhile, the later change is refused and the screen shows the new state. Two versions of a recipe are not merged.
+- **Undo** is offered right after a change and is gone after a reload. Reloading the page also loses edits of a recipe that are not saved yet.
+- **Timers** cannot ring while the iPhone is locked: a website is not allowed to.
+- **Meals typed in words** are rough estimates. A dish that is not in the table counts as a normal meal.
+- **AI spending** is limited only by the budget set for the project at Vercel, not per day or per person.
 
 ## Change the database
 
