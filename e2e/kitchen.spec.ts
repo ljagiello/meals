@@ -564,6 +564,7 @@ test("photos in a row: a failed one is sent again alone, the others survive a re
   await page.goto("/home/photos");
   const file = asFile(await photo(page));
   const button = page.locator("label.main");
+  await expect(button).toBeVisible();
   const place = await button.boundingBox();
   await page.setInputFiles(CAMERA, file);
   await expect(
@@ -630,7 +631,12 @@ test("a photo taken before a slow phone has loaded the page is not lost", async 
   await page.goto("/home/photos", { waitUntil: "commit" });
   await page.setInputFiles(CAMERA, file);
   await page.waitForTimeout(300);
-  await expect(page.getByText("Photo 1")).toBeHidden();
+  // Nothing listens yet: the photo still waits in its button. Otherwise this test would prove nothing.
+  expect(
+    await page
+      .locator(CAMERA)
+      .evaluate((input: HTMLInputElement) => input.files?.length),
+  ).toBe(1);
   release();
   await expect(page.getByRole("button", { name: "Read 1 photo" })).toBeVisible({
     timeout: 15_000,
