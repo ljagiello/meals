@@ -34,6 +34,28 @@ test("a long unit stands with the food", () => {
   });
 });
 
+test.each([
+  ["Red bell peppers", 1, "piece", 1, "1", "Red bell pepper"],
+  ["Onions", 1, "piece", 0.5, "½", "Onion"],
+  ["Onions", 1, "piece", 1.5, "1½", "Onions"],
+  ["Eggs", 2, "piece", 0.6, "1", "Egg"],
+  ["Bay leaves (dried)", 1, "piece", 1, "1", "Bay leaf (dried)"],
+  ["Asparagus", 1, "piece", 1, "1", "Asparagus"],
+  ["Cookies", 1, "piece", 1, "1", "Cookie"],
+  ["Cherries", 1, "piece", 1, "1", "Cherry"],
+  ["Carrots", 100, "g", 1, "100 g", "Carrots"],
+  ["Canned black beans", 1, "can", 2, "2 cans", "Black beans"],
+  ["Canned black beans", 200, "g", 1, "200 g", "Canned black beans"],
+] as const)(
+  "the list says it as people do: %s, %s %s times %s",
+  (name, quantity, unit, factor, amount, text) => {
+    expect(lineText(line(name, quantity, unit, factor))).toEqual({
+      amount,
+      name: text,
+    });
+  },
+);
+
 const lemonChicken = [
   line("Chicken breast", 600, "g", 1.5, "Chicken", 600),
   line("Olive oil", 30, "g", 1.5, "Chicken", 30),

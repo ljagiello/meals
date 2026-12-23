@@ -7,6 +7,7 @@ import {
   isPartOf,
   NUMBER,
   namedIn,
+  nameOfOne,
   parseNumber,
   scaledText,
   scaleStepText,
@@ -38,9 +39,16 @@ export function lineAmount(line: Omit<AmountLine, "part">): string {
 export function lineText(line: AmountLine): { amount: string; name: string } {
   const amount = lineAmount(line);
   const long = amount.match(/^(\S+) (handfuls?|bunch(?:es)?)$/);
-  return long?.[1] && long[2]
-    ? { amount: long[1], name: `${long[2]} of ${lowerFirst(line.name)}` }
-    : { amount, name: line.name };
+  if (long?.[1] && long[2])
+    return { amount: long[1], name: `${long[2]} of ${lowerFirst(line.name)}` };
+  if (line.unit === "piece" && amount && parseNumber(amount) <= 1)
+    return { amount, name: nameOfOne(line.name) };
+  // "1 can" stands on the left already.
+  const inCan = line.unit === "can" && line.name.match(/^canned (.)(.*)$/i);
+  return {
+    amount,
+    name: inCan ? `${inCan[1]?.toUpperCase()}${inCan[2]}` : line.name,
+  };
 }
 
 /** The recipe's ingredients with today's amounts. `factors` = recipe part -> how much of it is cooked; null = the recipe itself. */

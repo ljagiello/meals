@@ -211,13 +211,18 @@ const NOT_A_FOOD = new Set(
     " ",
   ),
 );
-/** Two onions, one onion. */
+/** Two onions, one onion. But one asparagus, one Swiss, one cookie. */
 const singular = (word: string) =>
-  word
-    .replace(/(ea|oa)ves$/i, "$1f")
-    .replace(/(sh|ch|o)es$/i, "$1")
-    .replace(/ies$/i, "y")
-    .replace(/s$/i, "");
+  /(?:ss|us|is)$/i.test(word)
+    ? word
+    : word
+        .replace(/(ea|oa)ves$/i, "$1f")
+        .replace(/(sh|ch|o)es$/i, "$1")
+        .replace(/(?<!^p|cook|brown|smooth)ies$/i, "y")
+        .replace(/s$/i, "");
+/** The name of a food behind "1" or "½": "Red bell peppers" is saved, "Red bell pepper" is read. */
+export const nameOfOne = (name: string): string =>
+  name.replace(/\p{L}+(?=\s*(?:[,(].*)?$)/u, singular);
 const plural = (word: string) =>
   /s$/i.test(word)
     ? word
