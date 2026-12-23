@@ -2,7 +2,6 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
-import Link from "next/link";
 import { EatSheet } from "@/features/meals/eat-sheet";
 import { useWhileShown } from "@/features/recipes/use-while-shown";
 import { useHousehold } from "@/lib/household";
@@ -10,9 +9,10 @@ import { useRefetchOnChange, useSettle } from "@/lib/live-query";
 import { failureText } from "@/lib/outcome";
 import { createClient } from "@/lib/supabase/client";
 import { ClosedSection } from "@/ui/closed-section";
-import { BackBar, End, Page } from "@/ui/page";
+import { End, Page } from "@/ui/page";
 import { useToast } from "@/ui/toast";
 import { cookingKey } from "./cooking";
+import { LeaveLink } from "./leave-link";
 import { Notice } from "./notice";
 import { MEAL_TABLES, mealQuery, type PlannedMeal } from "./planned-meal";
 import { type PlatePart, plateRows, weighed } from "./plates";
@@ -52,15 +52,15 @@ export function Plates({
   );
   return (
     <Page>
-      {typeof back === "function" ? (
-        <div className="bar">
+      <div className="bar">
+        {typeof back === "function" ? (
           <button type="button" className="link" onClick={back}>
             Back
           </button>
-        </div>
-      ) : (
-        <BackBar href={back} />
-      )}
+        ) : (
+          <LeaveLink href={back}>Back</LeaveLink>
+        )}
+      </div>
       <h1 className="pt-2 pb-2.5">On the plates</h1>
       <table className="w-full border-collapse">
         <thead>
@@ -97,9 +97,9 @@ export function Plates({
       </table>
       {meal.parts.length > 0 ? <WeighedIt meal={meal} /> : null}
       <End>
-        <Link className="main" href="/" onClick={forget}>
+        <LeaveLink className="main" href="/" onLeaving={forget}>
           Done
-        </Link>
+        </LeaveLink>
         <button
           type="button"
           className="link"

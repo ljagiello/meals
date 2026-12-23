@@ -2,7 +2,6 @@
 
 import { useQuery } from "@tanstack/react-query";
 import type { Route } from "next";
-import Link from "next/link";
 import { useEffect, useRef } from "react";
 import {
   amountLines,
@@ -25,6 +24,7 @@ import {
   leftMs,
   tapTimer,
 } from "./cooking";
+import { LeaveLink } from "./leave-link";
 import { Notice } from "./notice";
 import { MEAL_TABLES, mealQuery, type PlannedMeal } from "./planned-meal";
 import { Plates } from "./plates-screen";
@@ -116,9 +116,7 @@ function Steps({ meal, recipe }: { meal: PlannedMeal; recipe: SavedRecipe }) {
     <Page>
       <div className="bar">
         <b className="truncate">{recipe.shortTitle ?? recipe.title}</b>
-        <Link className="link" href={`/recipes/${recipe.id}`}>
-          Close
-        </Link>
+        <LeaveLink href={`/recipes/${recipe.id}` as Route}>Close</LeaveLink>
       </div>
       <div
         className="grid auto-cols-fr grid-flow-col gap-1.5 pt-1"
@@ -175,9 +173,7 @@ function Steps({ meal, recipe }: { meal: PlannedMeal; recipe: SavedRecipe }) {
         <OtherTimers cooking={cooking} onOpen={go} />
         <div className="pair">
           {cooking.step === 0 ? (
-            <Link className="link" href={`/recipes/${recipe.id}`}>
-              Back
-            </Link>
+            <LeaveLink href={`/recipes/${recipe.id}` as Route}>Back</LeaveLink>
           ) : (
             <button
               type="button"

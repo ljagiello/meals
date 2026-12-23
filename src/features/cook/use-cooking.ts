@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -66,7 +67,7 @@ export function useCooking(key: string) {
 
 /**
  * "Done": the meal is on the table, so its steps and timers are forgotten. Only once the page is really left, else the
- * first step would flash up on the way out, or stay there if the signal is gone.
+ * first step would flash up on the way out. `true` on the way out, `false` if the signal was gone and the page stayed.
  */
 export function useForgetOnLeave(key: string) {
   const isDone = useRef(false);
@@ -78,9 +79,9 @@ export function useForgetOnLeave(key: string) {
     },
     [key],
   );
-  return () => {
-    isDone.current = true;
-  };
+  return useCallback((isLeaving: boolean) => {
+    isDone.current = isLeaving;
+  }, []);
 }
 
 /** The time, four times a second while something runs. */

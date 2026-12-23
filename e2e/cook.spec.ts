@@ -499,6 +499,65 @@ test("without a signal cooking goes on to the plates and back", async ({
   await context.setOffline(false);
 });
 
+const noSignal = (page: Page) => page.getByRole("link", { name: "No signal" });
+/** Next asks again for a page that it could not get, right after the signal is back. */
+const staysHere = async (page: Page) => {
+  await page.waitForTimeout(2500);
+  expect(new URL(page.url()).pathname).toBe(`/cook/${dish.meal}`);
+};
+
+test("Close and Done without a signal: the page stays, says so, and does not leave later", async ({
+  page,
+  context,
+}) => {
+  await page.goto(`/cook/${dish.meal}`);
+  await expect(step(page, "Cook the rice")).toBeVisible();
+  await context.setOffline(true);
+  await page.getByRole("link", { name: "Close" }).click();
+  await expect(noSignal(page)).toBeVisible();
+  await checkLook(page);
+  await next(page).click();
+  await expect(step(page, "Heat the cream")).toBeVisible();
+  await context.setOffline(false);
+  await expect(page.getByRole("link", { name: "Close" })).toBeVisible();
+  await staysHere(page);
+
+  await next(page).click();
+  await page.getByRole("button", { name: "Serve" }).click();
+  await context.setOffline(true);
+  await page.getByRole("link", { name: "Done" }).click();
+  await expect(noSignal(page)).toBeVisible();
+  await checkLook(page);
+  // Not done yet: the step is still known.
+  await page.getByRole("button", { name: "Back" }).click();
+  await expect(step(page, "Add the peas")).toBeVisible();
+  await page.getByRole("button", { name: "Serve" }).click();
+  await context.setOffline(false);
+  await staysHere(page);
+  await page.getByRole("link", { name: "Done" }).click();
+  await expect(page).toHaveURL("/");
+  await page.goto(`/cook/${dish.meal}`);
+  await expect(step(page, "Cook the rice")).toBeVisible();
+});
+
+test("a signal that is gone without the phone knowing: Done does not leave later either", async ({
+  page,
+}) => {
+  await page.goto(`/cook/${dish.meal}`);
+  await next(page).click();
+  await next(page).click();
+  await page.getByRole("button", { name: "Serve" }).click();
+  await expect(step(page, "On the plates")).toBeVisible();
+  await page.route("**/*", (route) => route.abort());
+  await page.getByRole("link", { name: "Done" }).click();
+  await expect(noSignal(page)).toBeVisible();
+  await page.getByRole("button", { name: "Back" }).click();
+  await expect(step(page, "Add the peas")).toBeVisible();
+  await page.unroute("**/*");
+  await staysHere(page);
+  await expect(step(page, "Add the peas")).toBeVisible();
+});
+
 test("the other phone cancels the meal while this one cooks it", async ({
   page,
 }) => {
