@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { productJson, recipeJson } from "@/domain/rpc";
+import { recipeJson } from "@/domain/rpc";
 import { resizePlannedMeals } from "@/features/meals/resize-meals";
 import { useHousehold } from "@/lib/household";
 import { useSettle } from "@/lib/live-query";
@@ -137,16 +137,9 @@ type Edited = Draft & Required<Pick<Draft, "edit">>;
 async function saveRecipe(form: Edited) {
   const supabase = createClient();
   const { recipe, newFoods } = toRecipe(form);
-  // The ids are made on the phone, so a second try after a lost answer saves nothing twice.
-  for (const food of newFoods) {
-    const { error } = await supabase.rpc("save_product", {
-      p: productJson(food),
-    });
-    if (error) throw error;
-  }
-  const { error } = await supabase.rpc("save_recipe", {
-    p: recipeJson({ ...recipe, ...form.edit }),
-  });
+  // New foods are saved with the recipe or not at all. The ids are made on the phone, so a second try after a lost answer saves nothing twice.
+  const input = { ...recipe, ...form.edit, newFoods };
+  const { error } = await supabase.rpc("save_recipe", { p: recipeJson(input) });
   if (error) throw error;
   // The recipe is saved. If this fails, the numbers of planned meals follow with the next change.
   await supabase.rpc("refresh_planned_nutrition", { p_recipe_ids: [form.id] });

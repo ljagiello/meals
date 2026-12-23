@@ -6,7 +6,7 @@ import { EatSheet } from "@/features/meals/eat-sheet";
 import { useWhileShown } from "@/features/recipes/use-while-shown";
 import { useHousehold } from "@/lib/household";
 import { useRefetchOnChange, useSettle } from "@/lib/live-query";
-import { failureText } from "@/lib/outcome";
+import { failureText, NotWritten } from "@/lib/outcome";
 import { createClient } from "@/lib/supabase/client";
 import { ClosedSection } from "@/ui/closed-section";
 import { End, Page } from "@/ui/page";
@@ -167,6 +167,7 @@ function WeighedIt({ meal }: { meal: PlannedMeal }) {
 type Weighing = {
   /** As it was before it was weighed. */
   part: PlatePart;
+  /** The new weight; with isUndo the one that is taken back. */
   grams: number;
   /** Take a weight back: the recipe forgets it too. */
   isUndo?: boolean;
@@ -181,12 +182,16 @@ async function saveWeight({ part, grams, isUndo }: Weighing) {
           cooked_g: part.cookedG,
           is_weighed: part.isWeighed,
           remembered_g: part.rememberedG,
+          set_g: grams,
         },
       })
     : await supabase.rpc("weigh_component", {
         p_planned_component_id: part.id,
         p_cooked_g: grams,
+        p_seen_g: part.cookedG,
       });
+  // The pot has another weight by now. It stays, and the page shows it.
+  if (error?.code === "P0010") throw new NotWritten("changed_by_someone_else");
   if (error) throw error;
 }
 
@@ -217,7 +222,7 @@ function useWeigh(mealId: string) {
       if (isUndo) return;
       toast({
         text: `${part.name}: ${grams} g`,
-        undo: () => mutate({ part, grams: part.cookedG, isUndo: true }),
+        undo: () => mutate({ part, grams, isUndo: true }),
       });
     },
     onError: (error, _, before) => {

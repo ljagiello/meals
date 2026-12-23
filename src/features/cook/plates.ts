@@ -130,7 +130,7 @@ export function plateRows(
   ];
 }
 
-/** The pot was weighed: everybody keeps their share. Same rule as weigh_component() in the database. */
+/** The pot was weighed: everybody keeps their share. Same rule as weigh_component() in the database: only the screen rounds. */
 export function weighed(part: PlatePart, cookedG: number): PlatePart {
   const by = cookedG / part.cookedG;
   return {
@@ -140,10 +140,7 @@ export function weighed(part: PlatePart, cookedG: number): PlatePart {
     rememberedG: cookedG / part.factor,
     pieceG: part.pieceG && part.pieceG * by,
     grams: Object.fromEntries(
-      Object.entries(part.grams).map(([id, grams]) => [
-        id,
-        Math.round(grams * by),
-      ]),
+      Object.entries(part.grams).map(([id, grams]) => [id, grams * by]),
     ),
   };
 }

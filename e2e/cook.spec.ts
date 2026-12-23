@@ -27,13 +27,14 @@ const save = async (client: Client, food: ProductInput) => {
 };
 
 async function tonight(client: Client, date = todayIn("America/Los_Angeles")) {
-  // What a stopped run left behind.
-  await client
-    .from("planned_meals")
-    .delete()
-    .eq("date", date)
-    .eq("slot", "dinner")
-    .throwOnError();
+  // What an earlier test left behind: the meal, and what was said about it.
+  for (const table of ["intake_meals", "planned_meals"] as const)
+    await client
+      .from(table)
+      .delete()
+      .eq("date", date)
+      .eq("slot", "dinner")
+      .throwOnError();
   // By its food: a test can give the dish another title.
   const { data: old } = await client
     .from("recipe_ingredients")
@@ -752,6 +753,147 @@ test("a weighed pot changes every plate, on both phones, and can be undone", asy
   });
 });
 
+/** The pot of rice, everybody's plate and what the recipe remembers, as the database keeps them. */
+const potOfRice = async () => {
+  const { data } = await db
+    .from("planned_components")
+    .select(
+      "cooked_g, cooked_g_measured, portions (grams), recipe_components!inner (cooked_weight_g)",
+    )
+    .eq("planned_meal_id", dish.meal)
+    .eq("recipe_component_id", dish.rice)
+    .single()
+    .throwOnError();
+  return {
+    cooked: data.cooked_g,
+    isWeighed: data.cooked_g_measured,
+    // To 0.1 g.
+    plates: data.portions
+      .map(({ grams }) => Math.round(grams * 10) / 10)
+      .sort((a, b) => a - b),
+    remembered: data.recipe_components.cooked_weight_g,
+  };
+};
+const weighRice = async (on: Page, grams: number) => {
+  const field = on.getByLabel("Rice, cooked, in grams");
+  await field.click();
+  await field.pressSequentially(String(grams));
+  await field.press("Enter");
+  await expect(on.locator(".toast")).toContainText(`Rice: ${grams} g`);
+};
+
+test("Undo does not take back what the other phone weighed since", async ({
+  page,
+  secondPhone,
+}) => {
+  // This phone hears nothing of the other one, so its Undo is as old as it can be.
+  await page.routeWebSocket(/realtime/, () => {});
+  for (const phone of [page, secondPhone]) {
+    await phone.goto(`/plates/${dish.meal}`);
+    await phone.getByText("Weighed it?").click();
+  }
+  await weighRice(page, 600);
+  await secondPhone.reload();
+  await secondPhone.getByText("Weighed it?").click();
+  const rice = (on: Page) => table(on).nth(1);
+  await expect(rice(secondPhone)).toHaveText("Rice200 g400 g");
+  await weighRice(secondPhone, 900);
+  const newer = {
+    cooked: 900,
+    isWeighed: true,
+    plates: [300, 600],
+    remembered: 1800,
+  };
+  expect(await potOfRice()).toEqual(newer);
+
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.locator(".toast")).toHaveText(
+    "This meal was just changed on the other phone.",
+  );
+  await checkLook(page);
+  expect(await potOfRice()).toEqual(newer);
+  for (const phone of [page, secondPhone])
+    await expect(rice(phone)).toHaveText("Rice300 g600 g");
+
+  // The same for a weight typed on a screen that is out of date.
+  await db
+    .rpc("weigh_component", {
+      p_planned_component_id: (
+        await db
+          .from("planned_components")
+          .select("id")
+          .eq("planned_meal_id", dish.meal)
+          .eq("recipe_component_id", dish.rice)
+          .single()
+          .throwOnError()
+      ).data.id,
+      p_cooked_g: 750,
+    })
+    .throwOnError();
+  const field = page.getByLabel("Rice, cooked, in grams");
+  await field.click();
+  await field.pressSequentially("800");
+  await field.press("Enter");
+  await expect(page.locator(".toast")).toHaveText(
+    "This meal was just changed on the other phone.",
+  );
+  await expect(rice(page)).toHaveText("Rice250 g500 g");
+  expect((await potOfRice()).cooked).toBe(750);
+});
+
+test("a slip of the finger on a weight leaves the plates as they were", async ({
+  page,
+}) => {
+  await page.goto(`/plates/${dish.meal}`);
+  await page.getByText("Weighed it?").click();
+  const rice = table(page).nth(1);
+  await expect(rice).toHaveText("Rice150 g300 g");
+  await weighRice(page, 20);
+  await expect(rice).toHaveText("Rice5 g15 g");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(potOfRice).toEqual({
+    cooked: 450,
+    isWeighed: false,
+    plates: [150, 300],
+    remembered: null,
+  });
+  await weighRice(page, 20);
+  await weighRice(page, 450);
+  expect(await potOfRice()).toEqual({
+    cooked: 450,
+    isWeighed: true,
+    plates: [150, 300],
+    remembered: 900,
+  });
+  await page.reload();
+  await expect(rice).toHaveText("Rice150 g300 g");
+});
+
+test("a pot that does not divide evenly: every other screen still reads and records the meal", async ({
+  page,
+}) => {
+  await page.goto(`/plates/${dish.meal}`);
+  await page.getByText("Weighed it?").click();
+  await weighRice(page, 377);
+  await page.getByRole("button", { name: "Something was different" }).click();
+  const sheet = page.getByRole("dialog");
+  await sheet.getByRole("button", { name: /^Teen/ }).click();
+  await sheet.getByRole("radio", { name: "Less" }).click();
+  await expect(page.locator(".toast")).toContainText("Teen");
+  const { data } = await db
+    .from("intake_items")
+    .select("grams, intake_meals!inner (planned_meal_id)")
+    .eq("intake_meals.planned_meal_id", dish.meal)
+    .throwOnError();
+  // 300 of 450 g, now of 377 g, and of that 0.7.
+  expect(data.map(({ grams }) => grams)).toContain(175.9);
+  for (const path of ["/", "/nutrition", `/cook/${dish.meal}`]) {
+    await page.goto(path);
+    await expect(page.locator("main h1").first()).toBeVisible();
+    await expect(page.getByText(/\d\.\d{3,}/)).toHaveCount(0);
+  }
+});
+
 test("a weight that cannot be saved goes back and says so", async ({
   page,
 }) => {
@@ -1369,6 +1511,47 @@ test("two phones change one recipe: the later one is told, and nobody loses a wo
   await expect(page.getByRole("button", { name: "Your version" })).toHaveCount(
     0,
   );
+});
+
+test("a refused save leaves no new food behind", async ({
+  page,
+  secondPhone,
+}) => {
+  const foods = () =>
+    db.from("products").select("id").eq("name", "Blue fenugreek");
+  const cleared = () =>
+    db.from("products").delete().eq("name", "Blue fenugreek").throwOnError();
+  const typesNewFood = async () => {
+    const field = page.getByLabel("Add an ingredient").first();
+    await field.fill("5 g blue fenugreek");
+    await field.press("Enter");
+  };
+  await cleared();
+  await page.goto(`/recipes/${dish.recipe}/edit`);
+  await typesNewFood();
+  await addsLemon(secondPhone);
+  await saveButton(page).click();
+  await expect(page.getByText(CHANGED)).toBeVisible();
+  expect((await foods().throwOnError()).data).toEqual([]);
+
+  // With the other's version it is one save: the recipe and its food.
+  await page.getByRole("button", { name: "Open the new version" }).click();
+  await typesNewFood();
+  await saveButton(page).click();
+  await expect(page).toHaveURL(`/recipes/${dish.recipe}`);
+  await expect(
+    rows(page, "Ingredients").filter({ hasText: "Blue fenugreek" }),
+  ).toBeVisible();
+  expect((await foods().throwOnError()).data).toHaveLength(1);
+  await db
+    .from("recipe_ingredients")
+    .delete()
+    .in(
+      "product_id",
+      (await foods().throwOnError()).data.map(({ id }) => id),
+    )
+    .throwOnError();
+  await cleared();
 });
 
 test("two saves at the same moment: one of them is refused", async () => {

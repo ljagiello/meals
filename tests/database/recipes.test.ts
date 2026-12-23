@@ -133,6 +133,31 @@ describe("two people change one recipe", () => {
     assert.equal(await title(), "My creamy rice");
   });
 
+  test("the new foods of a recipe are saved with it, or not at all", async () => {
+    const saffron = randomUUID();
+    const mine = {
+      ...recipe(),
+      components: [
+        { ...recipe().components[0], ingredients: [line(saffron, 1)] },
+      ],
+      new_foods: [
+        { id: saffron, name: "Saffron", nutrition_source: "missing" },
+      ],
+      seen_version: randomUUID(),
+      version: randomUUID(),
+    };
+    const foods = async () =>
+      (await as(ME, "select name from products where id = $1", [saffron])).map(
+        ({ name }) => name,
+      );
+    await assert.rejects(save(ME, mine), changedSince);
+    assert.deepEqual(await foods(), []);
+    const again = { ...mine, seen_version: await version() };
+    await save(ME, again);
+    await save(ME, again);
+    assert.deepEqual(await foods(), ["Saffron"]);
+  });
+
   test("the same save twice is one change, also when more was typed before the second", async () => {
     const mine = {
       ...recipe({ title: "First" }),
@@ -260,74 +285,186 @@ test("a line whose amount nobody knows yet says so until it gets one", async () 
   );
 });
 
-test("a weight that is taken back: the pot, the plates and the recipe are as before, and the meal does not count as weighed", async () => {
-  const meal = randomUUID();
-  await as(ME, "select save_plan($1)", [
-    JSON.stringify([
-      {
-        id: meal,
-        date: new Date(Date.now() + 86_400_000).toISOString().slice(0, 10),
-        slot: "dinner",
-        recipe_id: dish,
-        title: "Creamy rice",
-        eaters: [{ eater_id: adult }],
-        components: [
-          {
-            recipe_component_id: part,
+describe("the pot is weighed", () => {
+  const second = randomUUID();
+  const teen = randomUUID();
+  /** A planned pot of 2000 g with plates of 666, 734 and 600 g. The recipe is written for twice as much. */
+  const planned = async (daysAhead = 1, batch_factor = 0.5) => {
+    const id = randomUUID();
+    const eaters = [adult, second, teen];
+    await as(ME, "select save_plan($1)", [
+      JSON.stringify([
+        {
+          id,
+          date: new Date(Date.now() + daysAhead * 86_400_000)
+            .toISOString()
+            .slice(0, 10),
+          slot: "dinner",
+          recipe_id: dish,
+          title: "Creamy rice",
+          eaters: eaters.map((eater_id) => ({ eater_id })),
+          components: [
+            {
+              recipe_component_id: part,
+              position: 0,
+              name: "Rice",
+              role: "carb",
+              batch_factor,
+              cooked_g: 2000,
+              kcal: 77.77,
+              protein_g: 3.33,
+              carbs_g: 9,
+              fat_g: 1,
+            },
+          ],
+          portions: [666, 734, 600].map((grams, i) => ({
             position: 0,
-            name: "Rice",
-            role: "carb",
-            batch_factor: 0.5,
-            cooked_g: 400,
-            kcal: 120,
-            protein_g: 3,
-            carbs_g: 25,
-            fat_g: 1,
-          },
-        ],
-        portions: [{ position: 0, eater_id: adult, grams: 400 }],
-      },
-    ]),
-  ]);
-  const pot = () =>
-    one(
-      `select p.id, p.cooked_g::float8 as cooked, p.cooked_g_measured as weighed, p.kcal::float8 as kcal, o.grams::float8 as plate
-       from planned_components p join portions o on o.planned_component_id = p.id where p.planned_meal_id = $1`,
-      meal,
+            eater_id: eaters[i],
+            grams,
+          })),
+        },
+      ]),
+    ]);
+    const [row] = await as(
+      ME,
+      "select id from planned_components where planned_meal_id = $1",
+      [id],
     );
-  const start = await pot();
-  await one("select weigh_component($1, 600)", start.id);
-  assert.deepEqual(await pot(), {
-    ...start,
-    cooked: 600,
-    weighed: true,
-    kcal: 80,
-    plate: 600,
-  });
-  assert.deepEqual(await weights(), [1200, null]);
-  // Twice, because the answer to the first try can be lost.
-  for (const _ of [1, 2])
-    await one("select undo_weight($1, $2)", start.id, {
-      cooked_g: 400,
-      is_weighed: false,
-      remembered_g: null,
-    });
-  assert.deepEqual(await pot(), start);
-  assert.deepEqual(await weights(), [null, null]);
+    return String(row?.id);
+  };
+  const pot = async (id: string) => {
+    const [row] = await as(
+      ME,
+      `select cooked_g::float8 as cooked, cooked_g_measured as weighed, kcal::float8 as kcal, protein_g::float8 as protein,
+         (select array_agg(o.grams::float8 order by array_position($2::uuid[], o.eater_id)) from portions o where o.planned_component_id = c.id) as plates
+       from planned_components c where id = $1`,
+      [id, [adult, second, teen]],
+    );
+    const { cooked, weighed, kcal, protein, plates } = row as {
+      cooked: number;
+      weighed: boolean;
+      kcal: number;
+      protein: number;
+      plates: number[];
+    };
+    // Closer than anybody can weigh.
+    const near = (number: number) => Math.round(number * 1000) / 1000;
+    return {
+      cooked,
+      weighed,
+      kcal: near(kcal),
+      protein: near(protein),
+      plates: plates.map(near),
+    };
+  };
+  const weigh = (who: string, id: string, grams: number, seen: number) =>
+    as(who, "select weigh_component($1, $2, true, $3)", [id, grams, seen]);
+  const undo = (who: string, id: string, was: Row) =>
+    as(who, "select undo_weight($1, $2)", [id, was]);
+  const estimated = { cooked_g: 2000, is_weighed: false, remembered_g: null };
 
-  // It was weighed before: that weight comes back.
-  await one("select weigh_component($1, 500)", start.id);
-  await one("select weigh_component($1, 800)", start.id);
-  await one("select undo_weight($1, $2)", start.id, {
-    cooked_g: 500,
-    is_weighed: true,
-    remembered_g: 1000,
+  before(async () => {
+    for (const [id, name] of [
+      [second, "Adult 2"],
+      [teen, "Teen"],
+    ])
+      await as(ME, "insert into eaters (id, name) values ($1, $2)", [id, name]);
   });
-  const again = await pot();
-  assert.deepEqual([again.cooked, again.weighed], [500, true]);
-  assert.deepEqual(await weights(), [1000, null]);
-  await assert.rejects(
-    one("select undo_weight($1, $2)", randomUUID(), { cooked_g: 1 }),
-    (error: { code?: string }) => error.code === "P0002",
-  );
+
+  test("taken back: the pot, the plates and the recipe are as before, and the meal does not count as weighed", async () => {
+    const id = await planned();
+    const start = await pot(id);
+    await weigh(ME, id, 3000, 2000);
+    assert.deepEqual(await pot(id), {
+      cooked: 3000,
+      weighed: true,
+      kcal: 51.847,
+      protein: 2.22,
+      plates: [999, 1101, 900],
+    });
+    assert.deepEqual(await weights(), [6000, null]);
+    // Twice, because the answer to the first try can be lost.
+    for (const _ of [1, 2]) await undo(ME, id, { ...estimated, set_g: 3000 });
+    assert.deepEqual(await pot(id), start);
+    assert.deepEqual(await weights(), [null, null]);
+
+    // It was weighed before: that weight comes back.
+    await weigh(ME, id, 2500, 2000);
+    await weigh(ME, id, 2600, 2500);
+    await undo(ME, id, {
+      cooked_g: 2500,
+      is_weighed: true,
+      remembered_g: 5000,
+      set_g: 2600,
+    });
+    const again = await pot(id);
+    assert.deepEqual([again.cooked, again.weighed], [2500, true]);
+    assert.deepEqual(await weights(), [5000, null]);
+    // Without set_g nothing is compared.
+    await undo(ME, id, estimated);
+    assert.deepEqual(await pot(id), start);
+    assert.deepEqual(await weights(), [null, null]);
+    await assert.rejects(
+      undo(ME, randomUUID(), estimated),
+      (error: { code?: string }) => error.code === "P0002",
+    );
+  });
+
+  test("a slip changes nothing for good, whether it is taken back or typed again", async () => {
+    const id = await planned();
+    const start = await pot(id);
+    await weigh(ME, id, 20, 2000);
+    assert.deepEqual((await pot(id)).plates, [6.66, 7.34, 6]);
+    await undo(ME, id, { ...estimated, set_g: 20 });
+    assert.deepEqual(await pot(id), start);
+
+    await weigh(ME, id, 20, 2000);
+    await weigh(ME, id, 2000, 20);
+    assert.deepEqual(await pot(id), { ...start, weighed: true });
+    for (const grams of [30, 49_999, 21, 1777, 2000])
+      await weigh(ME, id, grams, (await pot(id)).cooked);
+    assert.deepEqual(await pot(id), { ...start, weighed: true });
+
+    // So little food cannot have that much in it: nothing is written.
+    await assert.rejects(
+      weigh(ME, id, 1, 2000),
+      (error: { code?: string }) => error.code === "22003",
+    );
+    assert.deepEqual(await pot(id), { ...start, weighed: true });
+    assert.deepEqual(await weights(), [4000, null]);
+  });
+
+  test("a newer weight from the other phone stays, in the pot and in the recipe", async () => {
+    const id = await planned();
+    await weigh(ME, id, 1500, 2000);
+    await weigh(OTHER, id, 1800, 1500);
+    const newer = await pot(id);
+    await assert.rejects(
+      undo(ME, id, { ...estimated, set_g: 1500 }),
+      changedSince,
+    );
+    // Nor does a phone that still shows the estimate weigh over it. Undo there would bring the estimate back.
+    await assert.rejects(weigh(ME, id, 1700, 2000), changedSince);
+    assert.deepEqual(await pot(id), newer);
+    assert.deepEqual(await weights(), [3600, null]);
+    // The answer to a weighing got lost: the same one again is fine.
+    await weigh(OTHER, id, 1800, 1500);
+    assert.deepEqual(await pot(id), newer);
+  });
+
+  test("the recipe forgets a weight that is taken back, but not what a later meal taught it", async () => {
+    // Also where the amounts do not divide evenly.
+    const id = await planned(1, 0.333);
+    await weigh(ME, id, 1500, 2000);
+    assert.deepEqual(await weights(), [4504.5, null]);
+    await undo(ME, id, { ...estimated, set_g: 1500 });
+    assert.deepEqual(await weights(), [null, null]);
+
+    const later = await planned(2, 0.667);
+    await weigh(ME, id, 1500, 2000);
+    await weigh(OTHER, later, 1800, 2000);
+    await undo(ME, id, { ...estimated, set_g: 1500 });
+    assert.equal((await pot(id)).cooked, 2000);
+    assert.deepEqual(await weights(), [2698.7, null]);
+  });
 });

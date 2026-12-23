@@ -90,3 +90,10 @@ test("weighing the pot changes everybody in proportion", () => {
   expect(after.grams).toEqual({ a: 180, b: 90 });
   expect(plateRows([after], [], ["a", "b"])[0]?.cells).toEqual(["4", "2"]);
 });
+
+test("a slip and then the right weight: the same plates as before", () => {
+  const rice = part("Rice", { a: 199, b: 220, c: 181 });
+  const again = weighed(weighed(rice, 6), 600);
+  for (const [id, grams] of Object.entries(rice.grams))
+    expect(again.grams[id]).toBeCloseTo(grams, 6);
+});

@@ -1121,7 +1121,7 @@ isOneToOne: false
 { Args: { "p_planned_component_id": string,"p_was": Json }; Returns: undefined
                            },
 "weigh_component":
-{ Args: { "p_cooked_g": number,"p_planned_component_id": string,"p_remember"?: boolean }; Returns: undefined
+{ Args: { "p_cooked_g": number,"p_planned_component_id": string,"p_remember"?: boolean,"p_seen_g"?: number }; Returns: undefined
                            }
           }
           Enums: {
