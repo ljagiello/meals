@@ -93,7 +93,7 @@ erDiagram
 |---|---|
 | Storage | Per 100 g of the product as sold. Carbs and fiber are stored separately. Sodium is stored; salt = sodium x 2.5 ([EU annex I](https://www.legislation.gov.uk/eur/2011/1169/annex/I)). |
 | Raw or cooked | Ingredients are weighed as bought. Portions are cooked grams. `cook_yield` links the two until someone weighs the pot. |
-| Weighing the pot | Everyone keeps their share and macros; only the grams change. 594 g planned, 540 g measured: 200 g becomes 182 g, still 263 kcal. |
+| Weighing the pot | Everyone keeps their share and macros; only the grams change. 594 g planned, 540 g measured: 200 g becomes 182 g, still 263 kcal. Plates and macros keep their decimals and only the screens round, so after a slip the right weight gives the old plates again. |
 | US labels | Value / serving grams x 100. Rounding on the label ([21 CFR 101.9(c)](https://www.govinfo.gov/content/pkg/CFR-2024-title21-vol2/pdf/CFR-2024-title21-vol2-sec101-9.pdf)) means +-1.6 g protein per 100 g for a 32 g serving and +-10 g for a 5 g serving. The app warns above 3 g. |
 | Carbs on screen | As on a US label: carbs plus fiber, called `total_carbs_g` in every total. If a label states no fiber, `fiber_partial` is true. The review screen shows the printed numbers. |
 | Reading a US label | Printed carbs minus fiber. If the fiber row is missing, it is below 1 g (same section) and counts as 0. |
@@ -124,8 +124,8 @@ All are Postgres functions called with `rpc()`. They run as the signed-in user, 
 |---|---|---|
 | Every tap on a meal, and its Undo | `change_meal(id, mine, seen, steps)` | `saved`, and `saved` again for the same `id`. All steps are saved or none; see below |
 | New portions for planned meals, after a changed recipe or new targets | `resize_meals(meals)` | `saved` again. All or nothing. Refused if a meal is gone, was weighed, has a portion set by hand, or eats other leftovers than the phone thought; the app then reads the plan again and repeats, three tries in all |
-| Pot weighed | `weigh_component(id, grams, remember)` | Same. With `remember` (the default) the recipe keeps the cooked weight for next time |
-| Undo of that | `undo_weight(id, was)` | Same. The pot, the plates and the weight the recipe remembers go back to `was`: `{cooked_g, is_weighed, remembered_g}` |
+| Pot weighed | `weigh_component(id, grams, remember, seen_g)` | No answer; the same weight again is fine. Refused if the pot has another weight by now than `seen_g`, the one on the screen. With `remember` (the default) the recipe keeps the cooked weight for next time |
+| Undo of that | `undo_weight(id, was)` | No answer; twice is fine. `was` is `{cooked_g, is_weighed, remembered_g, set_g}`: how it was before, and in `set_g` the weight that is taken back. Refused if the pot has another one by now. The recipe goes back to `remembered_g` only if it still has the weight of this pot |
 | App opens | `settle_past_meals()` | Number of past meals whose ingredients left the stock; then 0 |
 
 The steps of `change_meal`. Most of them run a function that also works on its own, but no screen calls those directly:
@@ -137,8 +137,9 @@ The steps of `change_meal`. Most of them run a function that also works on its o
 | `cancel` | `cancel_meal(id, seen)` | Everybody eats out |
 | `leave` | `cancel_for_eater(id, seen, person, guess)` | One person eats out. Less is cooked, but never less than what is on the other plates. If the meal eats leftovers, the meal they come from gets smaller too, as long as that one is still ahead and not weighed. The last person leaving cancels the meal |
 | `remove` | `remove_meals(meals)` | Undo of new meals. Refused if a meal was weighed, has a portion set by hand, or another meal is waiting for its leftovers. The open list follows: what nobody bought goes, what was bought stays bought |
-| `record` | `record_intake(id, seen, entries, date, slot)` | What somebody ate. Replaces that person's record. A part can be named by its position in the dish |
+| `record` | `record_intake(id, seen, entries, date, slot)` | What somebody ate. Replaces that person's record. A part can be named by its `position` in the dish. With `of`, the grams on the plate the phone saw, the amount follows the plate as it is now. `at` is when a record that comes back was made: food counted after that stays as counted |
 | `forget` | | No record any more: the meal counts as it was planned, and the stock follows |
+| `aside` | | Records that stay as they are while later steps write the meal, which is refused otherwise once somebody ate from it. Then the same records count again. Refused if somebody who ate the dish is no longer at the table |
 | `dislike`, `undislike` | | "Not for a while", and its Undo |
 
 **No screen uses** `confirm_meal(id, seen)`, "We ate this", and `unconfirm_meal(id)`, its Undo. They are optional: a planned meal counts as eaten once its day is over. `record_intake` without a meal (`id` null, with date and slot) is not used either.
@@ -172,7 +173,7 @@ The steps of `change_meal`. Most of them run a function that also works on its o
 | Action | Function | Answer, and what a second tap does |
 |---|---|---|
 | New food | `save_product(food)` | Its id. Sent again, it changes nothing |
-| Save a recipe | `save_recipe(recipe, id)` | Its id, the same one again. Parts keep their ids, so planned meals stay linked. From the editor it is refused if somebody else saved the recipe meanwhile; see below |
+| Save a recipe | `save_recipe(recipe, id)` | Its id, the same one again. Parts keep their ids, so planned meals stay linked. Foods typed in with the recipe come along as `new_foods` and are saved with it or not at all. From the editor it is refused if somebody else saved the recipe meanwhile; see below |
 | After that | `refresh_planned_nutrition(recipes)` | Ids of the planned meals from today on whose numbers were copied again. Portions stay as they are; `resize_meals` changes those |
 | Better macros for a product | `set_product_nutrition(food, source, numbers, ref, force)` | `true` again. `false` if the source is weaker than the one there, unless `force`. It refreshes planned meals by itself |
 | Link pasted: do we have it? | `find_recipe_by_url(address)` | Id and title of saved recipes from that page, without archived ones |
@@ -212,10 +213,10 @@ The steps of `change_meal`. Most of them run a function that also works on its o
 
 **One tap is one change, and never over something the phone has not seen.** Every change of a meal has an id from the phone. The meal keeps the latest one as `last_change`.
 - **What counts as a change:** dish, time, status, people, plates, sides, a weighed pot, new macros, and what somebody recorded. The end of the day and food leaving the stock do not count.
-- **`seen`** lists the meals the tap may write or disturb, with those linked to them as leftovers: `{id, status, change}`, where `change` is their `last_change` as the phone loaded it. If one of them has another by now, nothing is written.
+- **`seen`** lists the meals the tap may write or disturb, with those linked to them as leftovers: `{id, status, change}`, where `change` is their `last_change` as the phone loaded it. If one of them has another by now, nothing is written. The same goes for a step that names a meal which is neither in `seen` nor last written by this phone, so new meals that arrive twice do not go over what the other phone did in between.
 - **`mine`** are the last 50 changes of this phone. What it wrote itself, it has seen, also before it has fetched again.
-- **What one person ate** needs no `seen`. The step carries `change`, and `was`, the change that wrote that person's record (null = there was none). Only that record has to be the same, so two people can say at the same moment what they ate.
-- **Undo is a change of its own,** so it is refused, too, if somebody changed the meal meanwhile. It puts back the old plan of the meal and of the meals linked to it as leftovers, and the records that were there. It uses `save`, because `replace` would lose the leftover link.
+- **What one person ate** needs no `seen`. The step carries `change`, and `was`, the change that wrote that person's record (null = there was none). Only that record has to be the same, so two people can say at the same moment what they ate. If the meal has changed since, grams of a part count only with `of`; without it the step is refused.
+- **Undo is a change of its own,** so it is refused, too, if somebody changed the meal meanwhile. It puts back the old plan of the meal, and of the meals linked to it as leftovers that nobody has eaten yet. It uses `save`, because `replace` would lose the leftover link. Records that are still there step aside; those that went are written again, with `at`. If one of them no longer fits the dish, the whole Undo is refused.
 
 **`expected`, inside a step and in `resize_meals`,** is the meal as the screen showed it: `{recipe_id, title, date, slot, status}`, built with `seenJson()`. The recipe alone is not enough: when two dinners trade places, each keeps its id and its recipe. Whoever writes or removes a whole meal also sends `eating`, the ids of the people at the table. Without it, they are not compared.
 
@@ -232,7 +233,7 @@ The steps of `change_meal`. Most of them run a function that also works on its o
 | `setup_eaters` | `created` | `already_set_up`, `not_a_member` |
 | `link_me` | `saved`, `already` | `taken`, `not_found` |
 
-- **`changed_by_someone_else`:** in `change_meal`, a meal or record with another `last_change`. In the other functions: another dish, another day, other people at the table (if `eating` was sent), or a part of the meal is gone. New portion sizes of the same dish are fine there.
+- **`changed_by_someone_else`:** in `change_meal`, a meal or record with another `last_change`, or a meal the phone has not seen. In the other functions: another dish, another day, other people at the table (if `eating` was sent), or a part of the meal is gone. New portion sizes of the same dish are fine there.
 - **`already_eaten`:** somebody recorded eating it; undo that first. A past meal nobody recorded can still be replaced or canceled.
 - **`person_is_away`:** that person was marked as eating elsewhere.
 - **`not_found`:** gone, or not this household's.
@@ -246,6 +247,7 @@ The steps of `change_meal`. Most of them run a function that also works on its o
 | `P0001` | There is a newer list | `reopen_shopping_list` |
 | `P0010` | The stock has changed since | `undo_answer` |
 | `P0010` | Somebody else has changed the recipe since | `save_recipe` |
+| `P0010` | Somebody has weighed the pot since. The Cook screen shows it as `changed_by_someone_else` | `weigh_component`, `undo_weight` |
 | `P0002` | The line, list, shop, food, recipe, import, part or person is gone, or not this household's | `check_item`, `freeze_item`, `move_item`, `undo_answer`, `add_shopping_item` (no open list), `reopen_shopping_list`, `set_food`, `set_usual_meals`, `set_targets`, `save_recipe`, `save_import`, `weigh_component`, `undo_weight`, `record_intake` (a food in an entry) |
 | `22023` | Targets for a past day; "eaten as planned" without a planned meal; an unknown step | `set_targets`; `record_intake`; `change_meal` |
 | `22004` | No date given | `delete_eater_history` |
@@ -257,7 +259,7 @@ The steps of `change_meal`. Most of them run a function that also works on its o
 - **Ids come from the client** for people, meals, products, recipes, recipe parts, changes of a meal, reactions, hand-written lines, and the taps "Buy" and "I already have this". Parts of a planned meal keep their id when it is saved again.
 - **Undo keeps what someone typed in.** If a hand-made record of the meal remains, it was cooked and stock stays reduced.
 - **Live updates:** a trigger on `planned_meals`, `planned_meal_eaters`, `intake_meals`, `shopping_lists`, `shopping_items`, `shopping_visits` and `stock_items` sends the name of the table, and nothing else, to the private Realtime topic `household:<id>`. Once per change and table, after the commit. Only members of that household can listen, and no phone can send. No table is published any more: that way strangers could hear empty events. A message only means "fetch again", and the app also fetches after every reconnect. Weighing a pot and better macros touch `planned_meals`, so the other phone notices.
-- **One lock per household.** Functions that change plan, stock, list or people take it first, so two phones wait for each other for a moment instead of mixing their changes. `close_shopping_list` needs none, it changes one row. `save_product`, `save_recipe` and `refresh_planned_nutrition` do not take it when they are called on their own; of two saves of one recipe, the second waits for the first.
+- **One lock per household.** Functions that change plan, stock, list or people take it first, so two phones wait for each other for a moment instead of mixing their changes. `close_shopping_list` needs none, it changes one row. `save_product` and `save_recipe` do not take it when they are called on their own; of two saves of one recipe, the second waits for the first.
 
 ## 4. Portioning
 
@@ -435,10 +437,11 @@ CI runs all three on every pull request. It also replays the migrations on an em
 
 - **First run:** one test starts with an empty database, loads the migrations, adds a member, runs the setup, plans a meal and confirms it.
 - **Access:** strangers and members of another household read 0 rows and can change or add nothing in all 26 tables with household data. Without login, no table can be read and no function called.
-- **An outdated screen:** a tap on a meal that the other phone replaced, moved, canceled, weighed or recorded meanwhile writes nothing. The test compares the tables before and after.
+- **An outdated screen:** a tap on a meal that the other phone replaced, moved, canceled, weighed or recorded meanwhile writes nothing. Neither does a new meal that arrives a second time after the other phone changed it. The tests compare the tables before and after.
 - **Food without a known amount** never gets one on the list or in the stock.
-- **One recipe, two people:** the later save is refused, and the same save sent twice is fine.
-- **Past meals:** ingredients leave once, without a tap. Corrections and undo put the stock right. Food counted after dinner stays as counted.
+- **One recipe, two people:** the later save is refused, and the same save sent twice is fine. A refused recipe leaves no new foods behind.
+- **A weighed pot:** a slip leaves nothing behind, whether it is taken back or typed again. Undo never takes back a newer weight, neither in the pot nor in the recipe.
+- **Past meals:** ingredients leave once, without a tap. Corrections and undo put the stock right. Food counted after dinner stays as counted, also when the record of the dinner goes and comes back.
 - **SQL and TypeScript agree** on normal meals, Small and Big, macros, carbs with fiber, whole packs and a weighed pot.
 - **Two phones at the same moment,** on the real local database, 25 rounds each:
   - meals: confirm with confirm, confirm with replace
