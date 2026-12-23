@@ -144,7 +144,7 @@ const near = (x: number, whole: number, tolerance: number) =>
 const halves = (n: number) =>
   `${Math.floor(n) || (n % 1 ? "" : 0)}${n % 1 ? "½" : ""}`;
 
-/** A size as the shelf shows it. `exact` = a pack or something bought; otherwise a need, rounded up with 5 % to spare. */
+/** A size as the shelf shows it. `exact` = whole packs; otherwise a need, rounded up with 5 % to spare. */
 function weightText(g: number, exact: boolean, ounces: boolean): string {
   const oz = g / 28.35;
   const lb = g / 453.6;
@@ -184,10 +184,9 @@ const plural = (n: number, one: string) =>
   n === 1 ? `1 ${one}` : `${n} ${one}s`;
 
 /** Grams as somebody would ask for them in the shop: "24" eggs, "2 packs", "1.25 lb", "48 oz", "½ gal". At most 8 characters: the column is 60 px wide. */
-function shelfText(l: Amount, g: number, exact: boolean): string {
-  const count = (size: number) =>
-    Math.max(1, exact ? Math.round(g / size) : Math.ceil(g / size - 0.05));
-  const sized = exact || l.packG !== null;
+function shelfText(l: Amount, g: number): string {
+  const count = (size: number) => Math.max(1, Math.ceil(g / size - 0.05));
+  const sized = l.packG !== null;
   if (l.pieceG !== null && l.pieceG < (l.packG ?? Number.POSITIVE_INFINITY)) {
     // Eggs and peppers are counted, tortillas come in packs.
     const counted = l.aisle === "dairy_eggs" || l.aisle === "produce";
@@ -203,14 +202,17 @@ function shelfText(l: Amount, g: number, exact: boolean): string {
   return weightText(g, sized, l.aisle === "dairy_eggs");
 }
 
-/** The left column: what is still to buy, or what was bought. Empty if nobody said how much. */
+/** The left column: what is still to buy, or what the tick bought, in the same words: a number never changes under the finger. Empty if nobody said how much. */
 export function amountText(l: ShopLine): string {
   if (l.note) return l.note;
   const view = lineView(l);
-  if (view === "done" || view === "not_needed")
-    return l.boughtG > 0 ? shelfText(l, l.boughtG, true) : "";
-  const g = tickTotal(l) - l.boughtG;
-  return g > 0 ? shelfText(l, g, false) : "";
+  const g =
+    view === "not_needed"
+      ? l.boughtG
+      : view === "done"
+        ? l.boughtG - l.beforeG || l.boughtG
+        : tickTotal(l) - l.boughtG;
+  return g > 0 ? shelfText(l, g) : "";
 }
 
 /* ---------- something written by hand ---------- */

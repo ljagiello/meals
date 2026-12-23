@@ -233,6 +233,44 @@ test("a tick stays in place, reaches the other phone, and says who is where", as
   expect(await stockOf(foodId("Carrots"))).toBe(0);
 });
 
+test("no amount and no row changes when everything is ticked", async ({
+  page,
+}) => {
+  await knownShops();
+  await makeList();
+  await open(page);
+  const rows = page.getByRole("checkbox");
+  const look = () =>
+    rows.evaluateAll((all) =>
+      all.map((row) => [
+        row.querySelector(".left")?.textContent,
+        row.querySelector(".what")?.textContent,
+        row.getBoundingClientRect().top + scrollY,
+      ]),
+    );
+  const before = await look();
+  expect(before.length).toBeGreaterThan(10);
+  for (const row of await rows.all()) await row.press("Space");
+  await expect(page.getByRole("checkbox", { checked: false })).toHaveCount(0);
+  expect(await look()).toEqual(before);
+  await expect
+    .poll(async () => {
+      const { data } = await a
+        .from("shopping_lines")
+        .select("id")
+        .is("closed_at", null)
+        .not("checked_at", "is", null)
+        .throwOnError();
+      return data.length;
+    })
+    .toBe(before.length);
+  await page.reload();
+  await expect(page.getByRole("checkbox", { checked: true })).toHaveCount(
+    before.length,
+  );
+  expect(await look()).toEqual(before);
+});
+
 test("a visit is over after two hours", async ({ page }) => {
   await knownShops();
   const list = await makeList();

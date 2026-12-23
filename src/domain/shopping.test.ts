@@ -116,6 +116,33 @@ describe("the amount in the left column", () => {
     expect(lineView(done)).toBe("done");
     expect(amountText(done)).toBe(amountText(l));
   });
+  test("never changes under the finger: ticked, a row says what it said before", () => {
+    const foods: Partial<ShopLine>[] = [
+      { label: "Onions", aisle: "produce", packG: null, pieceG: 110 },
+      { label: "Carrots", aisle: "produce", packG: null },
+      { label: "Potatoes", aisle: "produce", packG: 2268 },
+      { label: "Eggs", aisle: "dairy_eggs", packG: 600, pieceG: 50 },
+      { label: "Tortillas", aisle: "bakery", packG: 400, pieceG: 40 },
+      { label: "Milk", aisle: "dairy_eggs", packG: 1950, densityGPerMl: 1.03 },
+      { label: "Broth", aisle: "other", packG: null, densityGPerMl: 1 },
+      { label: "Beans", aisle: "canned", packG: 439 },
+    ];
+    for (const food of foods)
+      for (const boughtG of [0, 130, 680])
+        for (let more = 30; more < 6000; more += 37) {
+          const open = line({ ...food, boughtG, needG: boughtG * 1.1 + more });
+          const ticked = {
+            ...open,
+            beforeG: boughtG,
+            boughtG: tickTotal(open),
+            checkedAt: "x",
+          };
+          expect(lineView(ticked)).toBe("done");
+          expect(amountText(ticked), JSON.stringify(open)).toBe(
+            amountText(open),
+          );
+        }
+  });
   test("is never longer than the column is wide", () => {
     const foods: Partial<ShopLine>[] = [
       { packG: null },
