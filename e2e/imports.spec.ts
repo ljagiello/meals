@@ -53,7 +53,7 @@ test.beforeEach(async () => {
   await db
     .from("products")
     .delete()
-    .not("import_id", "is", null)
+    .or('import_id.not.is.null,name.eq."Test yogurt"')
     .throwOnError();
   await db.from("product_aliases").delete().neq("alias", "none").throwOnError();
   await db.from("imports").delete().neq("id", randomUUID()).throwOnError();
@@ -741,6 +741,13 @@ test("somebody else's import is not there, and an address that is none", async (
     await expect(page.getByText("This is no longer here.")).toBeVisible();
   }
   await look(page, "gone");
+});
+
+test("a typed meal: the answer says that it is a sample", async ({ page }) => {
+  const response = await page.request.post("/api/meals/typed", {
+    data: { text: "two tacos" },
+  });
+  expect(await response.json()).toMatchObject({ ok: true, isSample: true });
 });
 
 emptyTest("an empty household", async ({ page }) => {

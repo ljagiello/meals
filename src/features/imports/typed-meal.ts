@@ -43,6 +43,14 @@ export async function readTypedMeal(text: string): Promise<TypedFood[]> {
   return splitMeal(text);
 }
 
+/** Under this name the numbers stand on the Nutrition page. The one place where a sample could be taken for the real meal. */
+export function guessName(text: string, foods: TypedFood[]): string {
+  const typed = text.trim().slice(0, 150);
+  return typed !== "" && foods.some((food) => food.isSample)
+    ? `${typed} (sample)`
+    : typed;
+}
+
 /** The most a guess can hold (MealGuess). More than that is a typo, not a meal. */
 const MOST = { kcal: 5000, proteinG: 400 };
 
@@ -81,11 +89,8 @@ export async function estimateTypedMeal({
   date: string;
   slot: Slot;
 }): Promise<MealGuess | null> {
-  const typed = text.trim().slice(0, 150);
-  if (typed === "") return null;
-  const name = foods.some((food) => food.isSample)
-    ? `${typed} (sample)`
-    : typed;
+  const name = guessName(text, foods);
+  if (name === "") return null;
   const supabase = createClient();
   const [dishes, target] = await Promise.all([
     supabase

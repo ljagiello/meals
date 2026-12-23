@@ -3,7 +3,12 @@ import { readdirSync, readFileSync } from "node:fs";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { guessMeal } from "@/domain/plan";
 import { Dish, findDish, KINDS, splitMeal } from "./match-dish";
-import { guessTyped, readTypedMeal, type TypedFood } from "./typed-meal";
+import {
+  guessName,
+  guessTyped,
+  readTypedMeal,
+  type TypedFood,
+} from "./typed-meal";
 
 /** The real table, so that a dish renamed there is noticed here. */
 const folder = "supabase/migrations";
@@ -66,12 +71,11 @@ describe("which dish is meant", () => {
     "cheese",
     "beef",
     "broccoli",
-    "cake",
-    "apple pie",
     "ice cream sandwich",
     "fried chicken",
     "fast food",
-    "pierogi",
+    "flumpkin", // no such dish: the table grows
+    "flumpkin pie",
     "constructor",
     "",
   ])("nothing rather than something else: %s", (typed) => {
@@ -97,18 +101,18 @@ describe("what counts", () => {
     );
   });
   test("an unknown food: the normal meal if that is more, otherwise at least what is known", () => {
-    expect(guess(food("pierogi"))).toEqual({
+    expect(guess(food("flumpkin"))).toEqual({
       ...normal,
       name: "What was typed",
     });
-    expect(guess(food("soft pretzel"), food("pierogi"))).toMatchObject({
+    expect(guess(food("soft pretzel"), food("flumpkin"))).toMatchObject({
       source: "size",
     });
-    expect(guess(food("cheeseburger", 2), food("pierogi"))).toMatchObject({
+    expect(guess(food("cheeseburger", 2), food("flumpkin"))).toMatchObject({
       source: "description",
       missingCount: 1,
     });
-    expect(guessTyped("x", [food("pierogi")], dishes, null)).toBeNull();
+    expect(guessTyped("x", [food("flumpkin")], dishes, null)).toBeNull();
   });
   test("a typo is not a meal of 20,000", () => {
     expect(guess(food("cheeseburger", 50))).toMatchObject({ source: "size" });
@@ -140,6 +144,15 @@ describe("words -> foods", () => {
       );
     answers(() => Response.json({ ok: true, foods: [food("taco", 2)] }));
     expect(await readTypedMeal("dos tacos")).toEqual([food("taco", 2)]);
+    // Fixed samples of the local stack are marked where their numbers stand.
+    answers(() =>
+      Response.json({ ok: true, foods: [food("taco", 2)], isSample: true }),
+    );
+    const samples = await readTypedMeal("soup");
+    expect(samples).toEqual([{ ...food("taco", 2), isSample: true }]);
+    expect(guessName(" soup ", samples)).toBe("soup (sample)");
+    expect(guessName(" soup ", [food("soup")])).toBe("soup");
+    expect(guessName("  ", samples)).toBe("");
     const bySplitting = [food("tacos", 2)];
     for (const wrong of [
       () => Response.json({ ok: false, code: "config" }),
