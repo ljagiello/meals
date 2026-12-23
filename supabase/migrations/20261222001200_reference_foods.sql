@@ -29,7 +29,7 @@ insert into public.reference_foods (fdc_id, name, kind, category, kcal, protein_
   (169994, 'Chives', 'generic', 'vegetable', 30, 3.27, 1.85, 0.73, 2.5, 0.15, 1.85, 3, '[{"unit":"tbsp","grams":3}]'),
   (169966, 'Cooked beets', 'generic', 'vegetable', 31, 0.91, 5.41, 0.14, 1.8, 0.02, 5.51, 194, '[]'),
   (170000, 'Onions, red onions', 'generic', 'vegetable', 40, 1.1, 7.64, 0.1, 1.7, 0.04, 4.24, 4, '[{"unit":"piece","grams":110},{"unit":"cup","grams":160}]'),
-  (169230, 'Garlic', 'generic', 'vegetable', 149, 6.36, 31, 0.5, 2.1, 0.09, 1, 17, '[{"unit":"clove","grams":3}]'),
+  (169230, 'Garlic', 'generic', 'vegetable', 149, 6.36, 31, 0.5, 2.1, 0.09, 1, 17, '[{"unit":"clove","grams":3},{"unit":"piece","grams":3}]'),
   (170457, 'Tomatoes, cherry tomatoes', 'generic', 'vegetable', 18, 0.88, 2.69, 0.2, 1.2, 0.03, 2.63, 5, '[{"unit":"piece","grams":123},{"unit":"cup","grams":180}]'),
   (170026, 'Potatoes', 'generic', 'vegetable', 77, 2.05, 15.4, 0.09, 2.1, 0.03, 0.82, 6, '[{"unit":"piece","grams":213}]'),
   (168482, 'Sweet potatoes', 'generic', 'vegetable', 86, 1.57, 17.1, 0.05, 3, 0.02, 4.18, 55, '[{"unit":"piece","grams":130}]'),

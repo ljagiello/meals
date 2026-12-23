@@ -69,7 +69,7 @@ export const FOODS = {
     asparagus: { name: "Asparagus", fdc: 168389, measures: { cup: 134 }, pack: 454, usable: 0.65, cooked: 0.9 },
     greenBeans: { name: "Green beans", fdc: 169961, measures: { cup: 100 }, pack: 340, usable: 0.9, cooked: 0.95 },
     radishes: { name: "Radishes", fdc: 169276, measures: { cup: 116 }, pack: 170, usable: 0.9 },
-    ginger: { name: "Ginger", fdc: 169231, measures: { tsp: 2 }, one: 60, usable: 0.9 },
+    ginger: { name: "Ginger", fdc: 169231, measures: { tsp: 2 }, guess: { piece: 10 }, one: 60, usable: 0.9 },
     parsley: { name: "Parsley", fdc: 170416, measures: { piece: 1, tbsp: 3.8, cup: 60 }, one: 60, usable: 0.9 },
     cilantro: { name: "Cilantro", fdc: 169997, measures: { piece: 2.2, cup: 16 }, one: 60, usable: 0.9 },
     dill: { name: "Dill", fdc: 172233, measures: { piece: 0.2, cup: 8.9 }, one: 20, usable: 0.9 },
@@ -80,7 +80,7 @@ export const FOODS = {
   ...shelf("produce", "vegetable", "cupboard", {
     onions: { name: "Onions", fdc: 170000, measures: { piece: 110, cup: 160 }, usable: 0.9, cooked: 0.8 },
     redOnion: { name: "Red onions", fdc: 170000, measures: { piece: 110, cup: 160 }, usable: 0.9, cooked: 0.8 },
-    garlic: { name: "Garlic", fdc: 169230, measures: { clove: 3 }, one: 50, usable: 0.87 },
+    garlic: { name: "Garlic", fdc: 169230, measures: { clove: 3, piece: 3 }, one: 50, usable: 0.87 },
     tomatoes: { name: "Tomatoes", fdc: 170457, measures: { piece: 123, cup: 180 }, usable: 0.95 },
     cherryTomatoes: { name: "Cherry tomatoes", fdc: 170457, measures: { cup: 149 }, pack: 283 },
     potatoes: { name: "Potatoes", fdc: 170026, measures: { piece: 213 }, usable: 0.85, cooked: 0.9 },
