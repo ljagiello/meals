@@ -430,8 +430,8 @@ for (let i = 0; i < 20000; i++) {
         C: gridSearch(cs, e, slot),
       })) {
         const tt = totalOf(cs, g),
-          chicken = (g["Chicken"] ?? 0) / cs[0]!.servingG,
-          riceX = (g["Rice"] ?? 0) / cs[1]!.servingG;
+          chicken = (g.Chicken ?? 0) / cs[0]!.servingG,
+          riceX = (g.Rice ?? 0) / cs[1]!.servingG;
         (short[k] ??= []).push(
           Math.max(0, p.target.proteinG - tt.proteinG) / p.target.proteinG,
         );
@@ -444,7 +444,7 @@ for (let i = 0; i < 20000; i++) {
   }
 }
 const mean = (a: number[]): string =>
-  ((100 * a.reduce((x, y) => x + y, 0)) / a.length).toFixed(1) + " %";
+  `${((100 * a.reduce((x, y) => x + y, 0)) / a.length).toFixed(1)} %`;
 console.log(
   `\n### Invariants: ${n} random portions, all passed. Teen floor met every time a side was available (${additions} needed one). Without any booster products: ${noBooster} flagged floorMet=false.`,
 );

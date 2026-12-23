@@ -707,7 +707,7 @@ const ate = async (m: PlannedMealInput) =>
         [m.id],
       )
     ).map((r) => [
-      ["A", "B", "C"][PEOPLE.findIndex((id) => id === r.eater_id)],
+      ["A", "B", "C"][PEOPLE.map(String).indexOf(String(r.eater_id))],
       r.g === null ? r.status : Number(r.g),
     ]),
   );

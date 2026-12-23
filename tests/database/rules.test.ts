@@ -143,7 +143,7 @@ for (const [d, density] of cases) {
     n = x.per100g;
   assert.ok(n);
   console.log(
-    `  ${d.name}: ${n.kcal} kcal ${n.proteinG}P ${n.carbsG}C ${n.fatG}F fiber ${n.fiberG} sodium ${n.sodiumMg} mg; label rounding +-${x.roundingError?.kcal} kcal +-${x.roundingError?.proteinG}P${x.warnings.length ? "; WARN " + x.warnings.join("; ") : ""}`,
+    `  ${d.name}: ${n.kcal} kcal ${n.proteinG}P ${n.carbsG}C ${n.fatG}F fiber ${n.fiberG} sodium ${n.sodiumMg} mg; label rounding +-${x.roundingError?.kcal} kcal +-${x.roundingError?.proteinG}P${x.warnings.length ? `; WARN ${x.warnings.join("; ")}` : ""}`,
   );
 }
 assert.equal(labelToPer100g(cases[0]![0], null).per100g?.carbsG, 15.63);

@@ -1503,9 +1503,7 @@ for (const [label, make] of [
       await cancel(src, "adult2");
       assert.equal(await grams("chicken"), home, "bought food stays in stock");
       assert.equal(viewOf(await line("chicken")), "done");
-      const factor = Number(
-        (alone.json["components"] as Row[])[0]?.["batch_factor"],
-      );
+      const factor = Number((alone.json.components as Row[])[0]?.batch_factor);
       near(
         Number((await check("chicken"))?.need_g),
         600 * factor,
@@ -1673,7 +1671,7 @@ for (const [label, make] of [
           "select grams from portions where planned_component_id = $1 and eater_id = $2",
           [c.id, E("teen")],
         ),
-        app.portionG["teen"],
+        app.portionG.teen,
       );
       const touched = (): Promise<number> =>
           num(
@@ -1839,7 +1837,7 @@ for (const [label, make] of [
         { amount: null, level: null, est_g: null, low: 453.5, is_stale: false },
         "half of a 907 g bag",
       );
-      assert.equal((await row("tomato"))["low"], 250, "no pack size known");
+      assert.equal((await row("tomato")).low, 250, "no pack size known");
       const m = await plan("chickenRice", today, "dinner", WHO),
         needs = Number((await check("rice"))?.need_g),
         before = [await row("rice"), await row("tomato")];
@@ -1848,10 +1846,10 @@ for (const [label, make] of [
       await eat(m);
       assert.equal(await grams("chicken"), 0);
       const r = await row("rice");
-      assert.equal(r["amount"], null);
-      near(Number(r["low"]), 453.5 - needs, 0.2, "lower bound");
+      assert.equal(r.amount, null);
+      near(Number(r.low), 453.5 - needs, 0.2, "lower bound");
       assert.equal(
-        r["is_stale"],
+        r.is_stale,
         false,
         "a small use changes nothing on the screen",
       );
@@ -1863,7 +1861,7 @@ for (const [label, make] of [
       );
       await eat(m);
       assert.deepEqual(
-        [(await row("rice"))["low"], (await row("rice"))["is_stale"]],
+        [(await row("rice")).low, (await row("rice")).is_stale],
         [0, true],
         "most of it is gone: look first",
       );
@@ -1873,7 +1871,7 @@ for (const [label, make] of [
       assert.equal((await check("rice"))?.state, "have", "seen again");
       await undo(m);
       assert.equal(
-        (await row("rice"))["low"],
+        (await row("rice")).low,
         453.5,
         "undoing an earlier meal adds nothing to what was seen since",
       );
@@ -2605,7 +2603,7 @@ for (const [label, make] of [
       };
       const other = async (m: Meal): Promise<Row> =>
         (
-          await mealJson("pasta", String(m.json["date"]), "dinner", WHO, {
+          await mealJson("pasta", String(m.json.date), "dinner", WHO, {
             id: m.id,
           })
         ).json;
@@ -2704,7 +2702,7 @@ for (const [label, make] of [
             json: { ...a.json, id: randomUUID() },
           }); // saving a meal that is gone creates it: nothing to protect
         ({ a, part } = await start());
-        const p = a.json["portions"] as Row[];
+        const p = a.json.portions as Row[];
         await call(
           "save_plan($1)",
           [
@@ -2713,7 +2711,7 @@ for (const [label, make] of [
                 ...a.json,
                 portions: p.map((x) => ({
                   ...x,
-                  grams: Number(x["grams"]) + 10,
+                  grams: Number(x.grams) + 10,
                 })),
               },
             ]),
@@ -2887,7 +2885,7 @@ for (const [label, make] of [
         "the open list follows: rough now, so have a look",
       );
       assert.equal(await num("select count(*) from intake_meals"), 0);
-      m.json["date"] = day(-1);
+      m.json.date = day(-1);
       await record(m, [{ eater_id: E("adult1"), status: "elsewhere" }]);
       near(await grams("chicken"), need, 1, "the others still ate it");
       near(await grams("yogurt"), 1000, 1, "but not that extra");
@@ -3624,7 +3622,7 @@ for (const [label, make] of [
           "select id, date::text, slot, recipe_id, title from planned_meals",
         )
       ).rows)
-        await cancel({ id: String(json["id"]), json });
+        await cancel({ id: String(json.id), json });
       l = await line("chicken");
       assert.equal(viewOf(l), "not_needed", "bought, not needed now");
       assert.equal(viewOf(await line("beef")), "not on the list");
@@ -3987,13 +3985,13 @@ for (const [label, make] of [
         );
       }
       assert.equal(
-        (await row("products", "id = $1", [P("rice")]))["is_staple"],
+        (await row("products", "id = $1", [P("rice")])).is_staple,
         true,
         "the switch on the scan row",
       );
       const oats = await row("products", "id = $1", [P("oats")]);
       assert.deepEqual(
-        [oats["protein_g"], oats["nutrition_source"], oats["label"]],
+        [oats.protein_g, oats.nutrition_source, oats.label],
         [21, "label", label],
       );
       await db.query("delete from recipes where id = $1", [rec]);
@@ -4391,11 +4389,16 @@ for (const [label, make] of [
 
       const hears = (who: keyof typeof U | "anon", household: string) =>
         as(who, async (tx) => {
+          const topic = `household:${household}`;
           await tx.query("select set_config('realtime.topic', $1, true)", [
-            `household:${household}`,
+            topic,
           ]);
-          const all = await tx.query("select 1 from realtime.messages");
-          return all.rows.length > 0;
+          const { rows } = await tx.query<{ topic: string }>(
+            "select topic from realtime.messages",
+          );
+          // Messages of both households are there. Whoever asks for one topic reads no other.
+          for (const row of rows) assert.equal(row.topic, topic, who);
+          return rows.length > 0;
         });
       assert.equal(await hears("adult1", H1), true);
       assert.equal(await hears("adult2", H1), true);
