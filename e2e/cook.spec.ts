@@ -1126,9 +1126,10 @@ recipesTest(
     const step = page.getByLabel("Add a step");
     await expect(saveButton(page)).toBeDisabled();
     // The only ingredient, and nobody pressed return.
-    await ingredient.fill("250 g adzuki beans");
+    await ingredient.pressSequentially("250 g adzuki beans");
+    await expect(ingredient).toHaveValue("250 g adzuki beans");
     await expect(saveButton(page)).toBeEnabled();
-    await step.fill("Boil everything for 20 minutes.");
+    await step.pressSequentially("Boil everything for 20 minutes.");
 
     // Cancel drops it, Undo puts it back into the fields.
     await page.getByRole("button", { name: "Cancel" }).click();
@@ -1232,7 +1233,7 @@ for (const [how, close] of [
     const sheet = page.getByRole("dialog");
     // The amount too: one does not overwrite the other.
     await sheet.getByLabel("How much").fill("300");
-    await sheet.getByLabel("Another food").fill("salsify");
+    await sheet.getByLabel("Another food").pressSequentially("salsify");
     await close(page);
     await expect(sheet).toBeHidden();
     await expect(list).toHaveText(["300 gSalsify"]);
