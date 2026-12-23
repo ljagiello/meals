@@ -223,6 +223,11 @@ test("tonight's dish stands with today's meals and shows the amounts that are co
   );
   expect([0, 1, 2]).toContain(place);
   await checkLook(page);
+  const field = page.getByRole("textbox");
+  await field.fill("rice coco");
+  await expect(list).toHaveText(["25 minCoconut peas", "rice cocoSearch"]);
+  await checkLook(page);
+  await field.fill("");
   await list.nth(place).click();
   await expect(step(page, TITLE)).toBeVisible();
   const needs = page.getByRole("region", { name: "Ingredients" });
