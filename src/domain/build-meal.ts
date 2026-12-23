@@ -147,13 +147,11 @@ export function buildMeal(input: {
           sides: kept,
         };
       const plate = withSide(parts, eater, slot, input.boosters);
-      // The same food can be added for the calories and again for the protein: one entry per food, the database keeps one row.
-      const sides = new Map<string, number>();
-      for (const { productId, grams } of [
-        ...plate.floorAdditions,
-        ...(plate.side ? [plate.side] : []),
-      ])
-        sides.set(productId, (sides.get(productId) ?? 0) + grams);
+      const sides = new Map(
+        [...plate.floorAdditions, ...(plate.side ? [plate.side] : [])].map(
+          ({ productId, grams }) => [productId, grams],
+        ),
+      );
       return { eaterId, grams: plate.grams, sides };
     });
 

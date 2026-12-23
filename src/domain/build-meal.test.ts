@@ -95,7 +95,7 @@ describe("buildMeal", () => {
     expect(plan.components[0]?.cookedGMeasured).toBe(false);
   });
 
-  it("lists a side once per person, also when it is added for the calories and for the protein", () => {
+  it("lists a side once per person, and adds none for protein where the calories needed some", () => {
     const plan = build(recipe(part(10, "mixed", 1200, 37, 0.8)), {
       diners: [
         {
@@ -110,9 +110,9 @@ describe("buildMeal", () => {
         },
       ],
     });
-    // Three rounds of yogurt for the calories, two more for the protein that is still short.
+    // Three rounds of yogurt for the calories. The protein is still short, and stays so.
     expect(plan.boosters).toEqual([
-      { eaterId: uuid(2), productId: uuid(800), grams: 5 * yogurt.servingG },
+      { eaterId: uuid(2), productId: uuid(800), grams: 3 * yogurt.servingG },
     ]);
   });
 

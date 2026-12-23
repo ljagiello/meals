@@ -12,7 +12,6 @@ import { buildMeal, type Diner, planParts } from "./build-meal";
 import type { Slot } from "./drafts";
 import {
   type Eater,
-  macrosOf,
   type OtherMeal,
   type PlanComponent,
   portionFor,
@@ -117,6 +116,39 @@ describe.each(Object.entries(DAYS))("after %s", (_, size) => {
         meal.portions.filter((p) => p.eaterId === who);
       expect(plateOf(together)).toEqual(plateOf(alone));
     }
+    // One side at most, a serving at most, and the dish beside it stays nearly as large as without.
+    for (const { eaterId, ...diner } of diners) {
+      const own = together.boosters.filter((b) => b.eaterId === eaterId);
+      const [side] = own;
+      if (!side || !diner.sizing || eaterId === "teen") continue;
+      expect(own, eaterId).toHaveLength(1);
+      const { servingG = 0 } =
+        sides.find((s) => s.productId === side.productId) ?? {};
+      expect([servingG / 2, servingG], eaterId).toContain(side.grams);
+      const { mode, day, otherMeals } = diner.sizing;
+      const without = portionFor(
+        parts,
+        { id: eaterId, mode, day: { ...day, proteinG: 0 }, otherMeals },
+        slot,
+        [],
+      ).grams;
+      const mainKcal = (gramsOf: (position: number) => number) =>
+        parts.reduce(
+          (sum, part, position) =>
+            part.role === "veg" || part.role === "sauce"
+              ? sum
+              : sum + (part.per100g.kcal * gramsOf(position)) / 100,
+          0,
+        );
+      const share =
+        mainKcal(
+          (position) =>
+            together.portions.find(
+              (p) => p.eaterId === eaterId && p.position === position,
+            )?.grams ?? 0,
+        ) / mainKcal((position) => without[parts[position]?.id ?? ""] ?? 0);
+      expect(share, eaterId).toBeGreaterThanOrEqual(0.9 - 1e-3);
+    }
     // Worked out again with the sides it has, a meal stays as it is.
     const again = mealOf(
       key,
@@ -206,6 +238,13 @@ describe("any dish, also an imported one", () => {
           message,
         ).toBeLessThanOrEqual(LIMIT + 1e-6);
       if (who === "teen") expect(plate.floorMet, message).toBe(true);
+      const serving = sides.find((s) => s.productId === plate.side?.productId);
+      if (plate.side)
+        expect(plate.side.grams, message).toBeLessThanOrEqual(
+          serving?.servingG ?? 0,
+        );
+      if (plate.floorAdditions.length > 0)
+        expect(plate.side, message).toBeNull();
     }
     expect(withSides).toBeGreaterThan(200);
   });
@@ -262,23 +301,67 @@ describe("any dish, also an imported one", () => {
     expect(much.proteinGapG).toBeGreaterThan(40);
   });
 
-  it("makes room for a side by a smaller dish, not by less of one part", () => {
+  it("gives a whole serving if the dish stays large beside it, else half of one, and leaves the rest of the protein missing", () => {
     const dish = [part("protein", 120, 250, 14), part("carb", 320, 183, 4.4)];
-    const eater = person(885, 45);
-    const plain = portionFor(dish, eater, "dinner", []);
-    const { grams, side, total } = withSide(dish, eater, "dinner", sides);
-    expect(side).not.toBeNull();
-    expect(grams.protein).toBeLessThan(plain.grams.protein ?? 0);
-    expect((grams.protein ?? 0) / 120).toBeCloseTo((grams.carb ?? 0) / 320, 1);
-    expect(total.kcal).toBeLessThanOrEqual(885 * 1.05 + 1e-6);
-    expect(total.proteinG).toBeGreaterThanOrEqual(40);
-    // The same as the sides alone say, so that new portions for a planned meal do not differ from the plan.
-    expect(total.kcal).toBeCloseTo(
-      dish.reduce(
-        (sum, p) => sum + macrosOf(p.per100g, grams[p.id] ?? 0).kcal,
-        side?.adds.kcal ?? 0,
-      ),
-      6,
+    const cheese = {
+      productId: "cheese",
+      name: "Cheese",
+      servingG: 150,
+      per100g: { kcal: 80, proteinG: 11, carbsG: 4, fatG: 2 },
+      isSupplement: false,
+    };
+    const at = (kcal: number, proteinG: number) =>
+      withSide(dish, person(kcal, proteinG), "dinner", [cheese]);
+    const large = at(885, 80);
+    expect(large.side?.grams).toBe(150);
+    expect(large.proteinGapG).toBeGreaterThan(20);
+    // The dish gets smaller as one, not by less of one part, and stays inside the calories.
+    expect(large.grams.protein).toBeLessThan(120);
+    expect((large.grams.protein ?? 0) / 120).toBeCloseTo(
+      (large.grams.carb ?? 0) / 320,
+      1,
     );
+    expect(large.total.kcal).toBeLessThanOrEqual(885 * 1.05 + 1e-6);
+    // 120 kcal are much of a small meal.
+    expect(at(600, 60).side?.grams).toBe(75);
+  });
+
+  it("adds what a floor needs, and then nothing more for protein", () => {
+    const side = (name: string, kcal: number, proteinG: number) => ({
+      productId: name,
+      name,
+      servingG: 100,
+      per100g: { kcal, proteinG, carbsG: 0, fatG: 0 },
+      isSupplement: false,
+    });
+    const soup = [part("mixed", 400, 60, 1)];
+    const { day } = person(700, 60);
+    const plate = withSide(
+      soup,
+      {
+        id: "somebody",
+        mode: "floor",
+        day: { ...day, kcalMax: null },
+        otherMeals: [],
+      },
+      "dinner",
+      [side("bread", 250, 9), side("cheese", 80, 25)],
+    );
+    // The soup grows as far as it can before anything is added.
+    expect(plate.grams.mixed).toBe(850);
+    expect(plate.floorAdditions.map((s) => [s.name, s.grams])).toEqual([
+      ["bread", 100],
+    ]);
+    expect(plate.floorMet).toBe(true);
+    expect(plate.proteinGapG).toBeGreaterThan(20);
+    expect(plate.side).toBeNull();
+  });
+
+  it("takes a little of the filling off a plate, not a whole tortilla", () => {
+    const dish = [part("protein", 250, 160, 10), part("carb", 98, 306, 8, 49)];
+    // 0.85 of the dish: two tortillas after rounding, a little too many calories.
+    const { grams } = portionFor(dish, person(595), "dinner", []);
+    expect(grams.carb).toBe(98);
+    expect(grams.protein).toBeLessThan(0.85 * 250);
   });
 });
