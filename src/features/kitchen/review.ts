@@ -1,0 +1,227 @@
+// The review of food photos: what is asked, and what the answers save. Pure.
+import {
+  type Location,
+  type ProductInput,
+  type SaveImportInput,
+  SOURCE_STRENGTH,
+  type StockAmount,
+  type StockReviewItem,
+} from "@/domain/drafts";
+import { aliasKey, scannedName } from "@/features/imports/alias";
+import { newFood } from "@/features/imports/food-facts";
+import { nameKey } from "@/features/imports/match-food";
+import { capital, exactFood, type SavedFood } from "./foods";
+import { THERE } from "./stock";
+
+export type Found = StockReviewItem & {
+  /** The count in each photo that shows this food. */
+  seenCounts?: (number | null)[];
+};
+
+/** What a found food is: a saved one, or a new one with this name. */
+export type Identity =
+  { kind: "saved"; id: string; name: string } | { kind: "new"; name: string };
+
+export type Answer = {
+  /** null = unsure and nobody said yet. Then it is not saved. */
+  what: Identity | null;
+  include: boolean;
+  /** Only what somebody tapped. Empty = it is there. */
+  amount: StockAmount;
+  /** "Same pack, or more than one?" */
+  packs: "same" | "more" | null;
+  /** Somebody looked at it here, so it need not start as "Still there?". */
+  looked: boolean;
+};
+
+export const foundName = (item: Found): string => capital(item.draft.name);
+
+export function firstAnswer(item: Found): Answer {
+  const what: Identity =
+    item.match.kind === "existing"
+      ? { kind: "saved", id: item.match.productId, name: item.match.name }
+      : { kind: "new", name: item.match.product.name };
+  return {
+    what: item.needsLook ? null : what,
+    include: item.needsLook || item.include,
+    amount: THERE,
+    packs: null,
+    looked: false,
+  };
+}
+
+/** One pack is what "it is there" says already. */
+const worthAsking = ({ amount, unit, level }: StockAmount): boolean =>
+  level === "half" ||
+  level === "low" ||
+  (amount !== null && amount > 0 && !(unit === "pack" && amount === 1));
+
+export type Question = "which" | "packs" | "amount";
+
+/** At most one question per food. Only "which" needs an answer. */
+export function questionOf(item: Found, answer: Answer): Question | null {
+  if (answer.what === null) return "which";
+  if (answer.looked || !answer.include) return null;
+  if (item.draft.doubt === "same_item_twice") return "packs";
+  return item.suggested && worthAsking(item.suggested) ? "amount" : null;
+}
+
+/** A tap on a row that is not a question. Food with a question comes back to it, so a wrong tap is mended by tapping again. */
+export function tapped(item: Found, answer: Answer): Answer {
+  const first = firstAnswer(item);
+  if (questionOf(item, first) === null)
+    return { ...answer, include: !answer.include };
+  return item.needsLook || !answer.include
+    ? first
+    : { ...answer, include: false };
+}
+
+const tidy = (n: number): string => String(Math.round(n * 10) / 10);
+
+/** "10", "half". */
+export const amountWord = ({ amount, level }: StockAmount): string =>
+  amount !== null
+    ? tidy(amount)
+    : level === "half" || level === "low"
+      ? level
+      : "";
+
+export function questionText(item: Found, question: Question): string {
+  if (question === "which") return "Which one?";
+  if (question === "packs") return "Seen twice";
+  const { suggested } = item;
+  if (suggested?.level === "low") return "Nearly empty?";
+  if (suggested?.level === "half") return "Half left?";
+  return `${suggested ? amountWord(suggested) : ""} left?`;
+}
+
+/** More than one pack: the counts of all photos together, if each photo gave one. */
+export function morePacks({ draft, seenCounts = [] }: Found): StockAmount {
+  let sum = 0;
+  for (const count of seenCounts) {
+    if (count === null) return THERE;
+    sum += count;
+  }
+  return sum > 1 ? { ...THERE, amount: sum, unit: draft.countOf } : THERE;
+}
+
+/** Unsure first, then the other questions, then new food, then known. The order never changes while answering. */
+export function reviewOrder(items: Found[]): number[] {
+  const rank = (item: Found) => {
+    const question = questionOf(item, firstAnswer(item));
+    if (question === "which") return 0;
+    if (question) return 1;
+    return item.match.kind === "new" ? 2 : 3;
+  };
+  return items
+    .map((item, index) => ({ index, rank: rank(item) }))
+    .sort((a, b) => a.rank - b.rank || a.index - b.index)
+    .map(({ index }) => index);
+}
+
+/** Typed words: a food that is saved already, or a new one. */
+export function named(text: string, foods: SavedFood[]): Identity {
+  const food = exactFood(text, foods);
+  return food
+    ? { kind: "saved", id: food.id, name: food.name }
+    : { kind: "new", name: capital(text.trim()).slice(0, 120) };
+}
+
+/** The food to create. Another name than the one that was read is another food, so numbers looked up by name or barcode no longer fit; a label in the photo does. */
+function foodToCreate(item: Found, name: string, id: string): ProductInput {
+  const read = item.match.kind === "new" ? item.match.product : null;
+  if (read && nameKey(read.name) === nameKey(name)) return { ...read, name };
+  const { draft, nutrition } = item;
+  return newFood({
+    id: read?.id ?? id,
+    name,
+    brand: draft.brand,
+    aisle: draft.aisle,
+    location: item.location,
+    packG: read?.packG ?? null,
+    barcode: read?.barcode ?? null,
+    nutrition:
+      nutrition.from === "label" && nutrition.per100g
+        ? { source: "label", ref: null, per100g: nutrition.per100g }
+        : null,
+  });
+}
+
+/**
+ * Everything Save writes. `newIds` are made once per review, one per item, so that a second try creates nothing twice.
+ * A name is learned only when the photo was read without doubt: "cheese" must not mean cream cheese for ever.
+ */
+export function reviewInput(
+  items: Found[],
+  answers: Answer[],
+  foods: SavedFood[],
+  newIds: string[],
+): SaveImportInput {
+  const input: SaveImportInput = {
+    products: [],
+    nutrition: [],
+    aliases: [],
+    recipes: [],
+    stock: [],
+  };
+  const created = new Map<string, string>();
+  items.forEach((item, i) => {
+    const answer = answers[i];
+    if (!answer?.include || !answer.what) return;
+    const { what } = answer;
+    const { draft, nutrition } = item;
+    let location: Location = item.location;
+    let productId: string;
+    if (what.kind === "saved") {
+      productId = what.id;
+      const saved = foods.find((food) => food.id === what.id);
+      if (saved && draft.location === "unknown") location = saved.location;
+      const label = draft.label[0];
+      if (
+        nutrition.from === "label" &&
+        nutrition.per100g &&
+        saved &&
+        SOURCE_STRENGTH[saved.source] < SOURCE_STRENGTH.label &&
+        !input.nutrition.some((update) => update.productId === productId)
+      )
+        input.nutrition.push({
+          productId,
+          source: "label",
+          per100g: nutrition.per100g,
+          ref: null,
+          labelAsPrinted: label ?? null,
+        });
+    } else {
+      const product = foodToCreate(item, what.name, newIds[i] ?? "");
+      // The other phone may have saved it since the photos were read. A barcode exists once.
+      const since =
+        product.barcode !== null &&
+        foods.find((food) => food.barcode === product.barcode);
+      if (since) product.id = since.id;
+      const key = `${nameKey(product.name) || product.name} ${nameKey(product.brand ?? "")}`;
+      const same = created.get(key);
+      productId = same ?? product.id;
+      if (!same) {
+        created.set(key, product.id);
+        if (!since) input.products.push(product);
+      }
+    }
+    const alias = aliasKey(scannedName(draft));
+    if (
+      item.needsLook &&
+      draft.doubt !== "identity" &&
+      alias !== "" &&
+      alias !== aliasKey(what.name) &&
+      !input.aliases.some((other) => other.alias === alias)
+    )
+      input.aliases.push({ alias, productId });
+    input.stock.push({
+      productId,
+      location,
+      amount: answer.amount,
+      needsCheck: item.needsCheck && !answer.looked,
+      isStaple: null,
+    });
+  });
+  return input;
+}

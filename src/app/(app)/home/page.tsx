@@ -1,9 +1,8 @@
-import { Page } from "@/ui/page";
+import type { Metadata } from "next";
+import { HomeScreen } from "@/features/kitchen/home-screen";
+
+export const metadata: Metadata = { title: "At home" };
 
 export default function HomePage() {
-  return (
-    <Page tabs>
-      <h1>Home</h1>
-    </Page>
-  );
+  return <HomeScreen />;
 }
