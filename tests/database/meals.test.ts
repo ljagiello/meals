@@ -1174,6 +1174,9 @@ describe("two phones change the same meal", () => {
       );
       assert.equal(await stock(), left);
     }
+    await one.load();
+    assert.equal(await one.change([], one.said(m, C, null)), "saved"); // Undo
+    assert.equal(await stock(), 5000 - 760);
   });
 
   test("a request that the app does not send leaves no gap", async () => {
