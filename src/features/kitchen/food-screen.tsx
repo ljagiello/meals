@@ -1,6 +1,7 @@
 "use client";
 
 import { FoodNutrition } from "@/features/nutrition/nutrition-section";
+import { NotLoaded } from "@/features/recipes/not-loaded";
 import { useHousehold } from "@/lib/household";
 import { useRefetchOnChange } from "@/lib/live-query";
 import { BackBar, Page } from "@/ui/page";
@@ -22,7 +23,7 @@ const TABLES = ["stock_items"] as const;
 
 /** One food: how much there is, where it is bought and kept, "Always keep", and its closed Nutrition section. */
 export function FoodScreen({ productId }: { productId: string }) {
-  const { data } = useFood(productId);
+  const { data, isError, isPaused, refetch } = useFood(productId);
   useRefetchOnChange("kitchen", TABLES);
   const rename = useSheet<string>();
   return (
@@ -38,6 +39,9 @@ export function FoodScreen({ productId }: { productId: string }) {
           </button>
         ) : null}
       </BackBar>
+      {data === undefined && (isError || isPaused) ? (
+        <NotLoaded retry={() => refetch()} />
+      ) : null}
       {data === null ? (
         <p className="pl-axis text-soft">This food is no longer here.</p>
       ) : null}

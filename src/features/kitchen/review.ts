@@ -5,17 +5,14 @@ import {
   type SaveImportInput,
   SOURCE_STRENGTH,
   type StockAmount,
-  type StockReviewItem,
 } from "@/domain/drafts";
 import { newFood } from "@/features/imports/food-facts";
 import { aliasKey, nameKey, scannedName } from "@/features/imports/match-food";
+import type { FoundItem } from "@/features/imports/stored-draft";
 import { capital, exactFood, type SavedFood } from "./foods";
 import { THERE } from "./stock";
 
-export type Found = StockReviewItem & {
-  /** The count in each photo that shows this food. */
-  seenCounts?: (number | null)[];
-};
+export type Found = FoundItem;
 
 /** What a found food is: a saved one, or a new one with this name. */
 export type Identity =
@@ -95,7 +92,7 @@ export function questionText(item: Found, question: Question): string {
 }
 
 /** More than one pack: the counts of all photos together, if each photo gave one. */
-export function morePacks({ draft, seenCounts = [] }: Found): StockAmount {
+export function morePacks({ draft, seenCounts }: Found): StockAmount {
   let sum = 0;
   for (const count of seenCounts) {
     if (count === null) return THERE;

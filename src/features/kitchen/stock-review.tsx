@@ -4,8 +4,9 @@ import { useMutation } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { CancelReview } from "@/features/imports/cancel-review";
-import { saveReview } from "@/features/imports/save-review";
+import { discardImport, saveReview } from "@/features/imports/save-review";
 import { useImport } from "@/features/imports/use-import";
+import { NotLoaded } from "@/features/recipes/not-loaded";
 import { useSettle } from "@/lib/live-query";
 import { failureText } from "@/lib/outcome";
 import { AddField } from "@/ui/field";
@@ -37,9 +38,17 @@ import { useSavedFoods } from "./use-stock";
 /** The review of food photos, shown by /imports/[id] once they are read. */
 export function StockReview({ importId }: { importId: string }) {
   const { data } = useImport(importId);
-  const { data: foods } = useSavedFoods();
-  if (data?.status !== "ready" || data.draft?.type !== "stock" || !foods)
-    return null;
+  const { data: foods, isError, isPaused, refetch } = useSavedFoods();
+  if (data?.status !== "ready" || data.draft?.type !== "stock") return null;
+  if (!foods)
+    return (
+      <Page>
+        <div className="bar">
+          <CancelReview importId={importId} backTo="/home" />
+        </div>
+        {isError || isPaused ? <NotLoaded retry={() => refetch()} /> : null}
+      </Page>
+    );
   return (
     <Review
       importId={importId}
@@ -79,6 +88,11 @@ function Review({
     onSuccess: () => router.replace("/home"),
     onError: (error) => toast({ text: failureText(error) }),
     onSettled: settle,
+  });
+  const startOver = useMutation({
+    mutationFn: () => discardImport(importId),
+    onSuccess: () => router.replace("/home/photos"),
+    onError: (error) => toast({ text: failureText(error) }),
   });
 
   const answer = (index: number, change: Partial<Answer>) =>
@@ -167,14 +181,25 @@ function Review({
         })}
       </section>
       <End>
-        <button
-          type="button"
-          className="main"
-          disabled={save.isPending || save.isSuccess}
-          onClick={() => save.mutate()}
-        >
-          {save.isPending ? "Saving" : "Save"}
-        </button>
+        {items.length === 0 ? (
+          <button
+            type="button"
+            className="main"
+            disabled={startOver.isPending || startOver.isSuccess}
+            onClick={() => startOver.mutate()}
+          >
+            New photos
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="main"
+            disabled={save.isPending || save.isSuccess}
+            onClick={() => save.mutate()}
+          >
+            {save.isPending ? "Saving" : "Save"}
+          </button>
+        )}
       </End>
 
       <Sheet
@@ -221,7 +246,7 @@ function Review({
           id={photoIds[looked.about ?? 0] ?? ""}
           size="full"
           alt=""
-          className="max-h-[70dvh] w-full rounded-[14px] object-contain"
+          className="mx-auto max-h-[70dvh] max-w-full rounded-[14px]"
         />
       </Sheet>
     </Page>
@@ -236,7 +261,7 @@ function PhotoOf({ item, photoIds }: { item: Found; photoIds: string[] }) {
       id={id}
       size="full"
       alt=""
-      className="mb-2 max-h-[34dvh] w-full rounded-[14px] object-contain"
+      className="mx-auto mb-2 max-h-[34dvh] max-w-full rounded-[14px]"
     />
   ) : null;
 }

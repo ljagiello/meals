@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { OpenImports } from "@/features/imports/open-imports";
+import { NotLoaded } from "@/features/recipes/not-loaded";
 import { useHousehold } from "@/lib/household";
 import { useRefetchOnChange } from "@/lib/live-query";
 import { Heading, Page } from "@/ui/page";
@@ -17,7 +18,7 @@ const TABLES = ["stock_items", "shopping_items", "planned_meals"] as const;
 /** What there is: food to use soon, then the fridge, the freezer and the cupboard. */
 export function HomeScreen() {
   const { today, timezone } = useHousehold();
-  const { data } = useKitchen();
+  const { data, isError, isPaused, refetch } = useKitchen();
   useRefetchOnChange("kitchen", TABLES);
   const level = useSheet<StockRow>();
   const sections = data
@@ -32,6 +33,11 @@ export function HomeScreen() {
       </div>
       <AddFood rows={data?.rows ?? []} />
       <OpenImports kind="stock" />
+      {!data && (isError || isPaused) ? (
+        <div className="pt-6">
+          <NotLoaded retry={() => refetch()} />
+        </div>
+      ) : null}
       {data && sections.length === 0 ? (
         <p className="pt-6 pl-axis text-soft">No food here yet.</p>
       ) : null}

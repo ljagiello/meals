@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
-import type { Aisle, Location } from "../src/domain/drafts";
+import type { Aisle, Location, StockItemDraft } from "../src/domain/drafts";
 import { productJson } from "../src/domain/rpc";
 import { newFood } from "../src/features/imports/food-facts";
+import { FoundItem } from "../src/features/imports/stored-draft";
 import { addDays, todayIn } from "../src/lib/dates";
 import { type Client, localStack, signIn } from "../tests/support/local";
 import { checkLook } from "./look";
@@ -21,6 +22,10 @@ const MADE = [
   "Kimchi",
   "Red kimchi",
   "Plum jam",
+  "Halloumi",
+  "Soft goat cheese",
+  "Duck eggs",
+  "Cheese",
 ];
 
 let db: Client;
@@ -250,6 +255,27 @@ test("offers similar foods, or makes a new one in the place that is tapped", asy
     ]);
   await page.getByRole("button", { name: "Undo" }).click();
   await expect.poll(async () => (await made()).data).toEqual([]);
+});
+
+test("when the first load fails, the page says so and tries again", async ({
+  page,
+}) => {
+  const id = await food("Kimchi");
+  const refuse = (route: import("@playwright/test").Route) =>
+    route.fulfill({ status: 500, json: { message: "down" } });
+  for (const path of ["/home", `/home/${id}`]) {
+    await page.route("**/rest/v1/stock_items*", refuse);
+    await page.goto(path);
+    await expect(page.getByText("No connection.")).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(page.getByText("No food here yet.")).toBeHidden();
+    await checkLook(page);
+    await page.unroute("**/rest/v1/stock_items*", refuse);
+    await page.getByRole("button", { name: "Try again" }).click();
+    await expect(page.getByText("No connection.")).toBeHidden();
+    await expect(page.getByText("Kimchi").first()).toBeVisible();
+  }
 });
 
 emptyTest("an empty kitchen has one line and its button", async ({ page }) => {
@@ -588,6 +614,30 @@ test("photos in a row: a failed one is sent again alone, the others survive a re
   await db.from("imports").delete().eq("id", importId).throwOnError();
 });
 
+test("a photo taken before a slow phone has loaded the page is not lost", async ({
+  page,
+}) => {
+  await page.goto("/home/photos");
+  const file = asFile(await photo(page));
+  let release = () => {};
+  const loaded = new Promise<void>((done) => {
+    release = done;
+  });
+  await page.route("**/_next/static/**/*.js*", async (route) => {
+    await loaded;
+    await route.continue();
+  });
+  await page.goto("/home/photos", { waitUntil: "commit" });
+  await page.setInputFiles(CAMERA, file);
+  await page.waitForTimeout(300);
+  await expect(page.getByText("Photo 1")).toBeHidden();
+  release();
+  await expect(page.getByRole("button", { name: "Read 1 photo" })).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect.poll(() => keptIds(page)).toHaveLength(1);
+});
+
 test("ten photos at once are opened one by one, and an eleventh is left out", async ({
   page,
 }) => {
@@ -617,4 +667,258 @@ test("ten photos at once are opened one by one, and an eleventh is left out", as
   ).toBeVisible();
   await expect(page.getByText("Next photo")).toBeHidden();
   await checkLook(page);
+});
+
+// ---- the review of the photos ---------------------------------------------------------------------------------------------
+
+/** Where the review is shown. */
+const reviewOf = (importId: string) =>
+  `${process.env.REVIEW_AT ?? "/imports"}/${importId}`;
+
+const SEEN: StockItemDraft = {
+  photoNumbers: [1],
+  name: "",
+  brand: null,
+  packaged: true,
+  aisle: "dairy_eggs",
+  location: "fridge",
+  count: null,
+  countOf: "pack",
+  level: "unknown",
+  packSize: null,
+  packUnit: "none",
+  barcode: null,
+  label: [],
+  doubt: "none",
+};
+const NOT_SAID = {
+  amount: null,
+  unit: null,
+  level: null,
+  packG: null,
+  isRough: false,
+};
+type Seen = Partial<Omit<FoundItem, "draft">> & {
+  draft: Partial<StockItemDraft> & { name: string };
+};
+const seenFood = ({ draft, ...over }: Seen): FoundItem =>
+  FoundItem.parse({
+    draft: { ...SEEN, ...draft },
+    match: {
+      kind: "new",
+      product: newFood({
+        id: randomUUID(),
+        name: draft.name.charAt(0).toUpperCase() + draft.name.slice(1),
+      }),
+    },
+    alternatives: [],
+    nutrition: { from: "missing", refName: null, per100g: null },
+    location: "fridge",
+    suggested: null,
+    amount: NOT_SAID,
+    needsCheck: false,
+    isStaple: false,
+    needsLook: false,
+    include: true,
+    seenCounts: [null],
+    ...over,
+  });
+
+/** An import whose photos were read already: real photos in Storage, and what was found in them. */
+async function readImport(
+  page: import("@playwright/test").Page,
+  items: FoundItem[],
+  { photos = 1, unusablePhotos = [] as number[] } = {},
+) {
+  const jpeg = await photo(page);
+  const photoIds = Array.from({ length: photos }, () => randomUUID());
+  for (const id of photoIds)
+    for (const size of ["full", "thumb"]) {
+      const { error } = await db.storage
+        .from("imports")
+        .upload(`${id}/${size}.jpg`, jpeg, { contentType: "image/jpeg" });
+      if (error) throw error;
+    }
+  const { admin } = localStack();
+  const own = await db.from("households").select("id").single().throwOnError();
+  const id = randomUUID();
+  await admin
+    .from("imports")
+    .insert({
+      id,
+      household_id: own.data.id,
+      kind: "stock",
+      status: "ready",
+      photo_ids: photoIds,
+      draft: { type: "stock", items, unusablePhotos },
+    })
+    .throwOnError();
+  return { id, photoIds };
+}
+const savedAs = async (name: string) =>
+  (
+    await db
+      .from("products")
+      .select(
+        "name, stock_items(location, amount, unit, level), product_aliases(alias)",
+      )
+      .eq("name", name)
+      .throwOnError()
+  ).data;
+
+test("the review asks first what it is unsure about, and saves food as there until a number is tapped", async ({
+  page,
+}) => {
+  const kimchi = await food("Kimchi", null);
+  const eggs = await food("Duck eggs", null);
+  const trout = await food("Smoked trout", null);
+  const known = (productId: string, name: string) =>
+    ({ kind: "existing", productId, name, how: "name" }) as const;
+  const { id, photoIds } = await readImport(
+    page,
+    [
+      seenFood({
+        draft: { name: "red cabbage", doubt: "identity" },
+        alternatives: [{ id: kimchi, name: "Kimchi" }],
+        needsLook: true,
+        include: false,
+      }),
+      seenFood({
+        draft: { name: "cheese", doubt: "identity", photoNumbers: [2] },
+        needsLook: true,
+        include: false,
+      }),
+      seenFood({ draft: { name: "plum jam" } }),
+      seenFood({ draft: { name: "apple juice" } }),
+      seenFood({
+        draft: { name: "duck eggs", count: 10, countOf: "piece" },
+        match: known(eggs, "Duck eggs"),
+        suggested: { ...NOT_SAID, amount: 10, unit: "piece" },
+      }),
+      seenFood({
+        draft: {
+          name: "smoked trout",
+          doubt: "same_item_twice",
+          photoNumbers: [1, 2],
+        },
+        match: known(trout, "Smoked trout"),
+        seenCounts: [1, 2],
+      }),
+    ],
+    { photos: 3, unusablePhotos: [3] },
+  );
+  await page.goto(reviewOf(id));
+  await expect(
+    page.getByRole("heading", { name: "In your photos" }),
+  ).toBeVisible();
+  await expect(page.getByText("Photo 3 is too blurry to read.")).toBeVisible();
+  await expect
+    .poll(() =>
+      page
+        .getByRole("img", { name: "Photo 1" })
+        .evaluate((img: HTMLImageElement) => img.naturalWidth),
+    )
+    .toBeGreaterThan(0);
+  const rows = page.locator("section .row, section .check");
+  await expect(rows.first()).toContainText("Red cabbage");
+  await expect(rows.nth(1)).toContainText("Cheese");
+  await checkLook(page);
+
+  await page.getByRole("button", { name: "Photo 2" }).click();
+  await checkLook(page);
+  await page.keyboard.press("Escape");
+
+  // One of the similar foods they have.
+  await page.getByRole("button", { name: /Red cabbage/ }).click();
+  await checkLook(page);
+  await page.getByRole("radio", { name: "Kimchi" }).click();
+  await expect(page.getByRole("checkbox", { name: "Kimchi" })).toBeChecked();
+  // A number counts once it is tapped.
+  await page.getByRole("button", { name: /10 left\?/ }).click();
+  await expect(page.getByRole("checkbox", { name: "Duck eggs" })).toBeChecked();
+  // Not wanted.
+  await page.getByRole("checkbox", { name: /Apple juice/ }).click();
+  // Two photos of it, and both packs are there.
+  await page.getByRole("button", { name: /Smoked trout/ }).click();
+  await checkLook(page);
+  await page.getByRole("radio", { name: "More than one" }).click();
+  // The cheese stays without an answer.
+  await checkLook(page);
+  await page.getByRole("button", { name: "Save" }).click();
+  await page.waitForURL("**/home");
+  await expect(page.getByRole("button", { name: "Plum jam" })).toBeVisible();
+
+  const there = { location: "fridge", amount: null, unit: null, level: null };
+  expect(await savedAs("Plum jam")).toMatchObject([{ stock_items: [there] }]);
+  // "red cabbage" was a guess, so it does not become another name of Kimchi.
+  expect(await savedAs("Kimchi")).toEqual([
+    { name: "Kimchi", stock_items: [there], product_aliases: [] },
+  ]);
+  expect(await savedAs("Duck eggs")).toMatchObject([
+    { stock_items: [{ amount: 10, unit: "piece" }] },
+  ]);
+  expect(await savedAs("Smoked trout")).toMatchObject([
+    { stock_items: [{ amount: 3, unit: "pack" }] },
+  ]);
+  expect(await savedAs("Cheese")).toEqual([]);
+  expect(await savedAs("Apple juice")).toEqual([]);
+  // The photos are deleted with the save.
+  await expect
+    .poll(async () => (await db.storage.from("imports").list(photoIds[0])).data)
+    .toEqual([]);
+});
+
+test("another name for an unsure food, a failed save keeps the answers", async ({
+  page,
+}) => {
+  const { id } = await readImport(page, [
+    seenFood({
+      draft: { name: "cheese", doubt: "identity" },
+      needsLook: true,
+      include: false,
+    }),
+  ]);
+  await page.goto(reviewOf(id));
+  await page.getByRole("button", { name: /Cheese/ }).click();
+  await page.getByRole("textbox", { name: "Another name" }).fill("halloumi");
+  await page.keyboard.press("Enter");
+  const row = page.getByRole("checkbox", { name: /Halloumi/ });
+  await expect(row).toBeChecked();
+
+  await page.route("**/rpc/save_import", (route) =>
+    route.fulfill({ status: 400, json: { code: "P0001", message: "refused" } }),
+  );
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Not saved. Try again.")).toBeVisible();
+  await expect(row).toBeChecked();
+  expect(await savedAs("Halloumi")).toEqual([]);
+
+  await page.unroute("**/rpc/save_import");
+  await page.getByRole("button", { name: "Save" }).click();
+  await page.waitForURL("**/home");
+  expect(await savedAs("Halloumi")).toHaveLength(1);
+});
+
+test("photos without food lead to new ones", async ({ page }) => {
+  const { id, photoIds } = await readImport(page, []);
+  await page.goto(reviewOf(id));
+  await page.getByRole("button", { name: "New photos" }).click();
+  await page.waitForURL("**/home/photos");
+  await expect
+    .poll(async () => (await db.storage.from("imports").list(photoIds[0])).data)
+    .toEqual([]);
+});
+
+test("photos without food say so, and Cancel drops them", async ({ page }) => {
+  const { id, photoIds } = await readImport(page, []);
+  await page.goto(reviewOf(id));
+  await expect(page.getByText("No food found.")).toBeVisible();
+  await checkLook(page);
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await checkLook(page);
+  await page.getByRole("button", { name: "Throw away" }).click();
+  await page.waitForURL("**/home");
+  await expect
+    .poll(async () => (await db.storage.from("imports").list(photoIds[0])).data)
+    .toEqual([]);
 });

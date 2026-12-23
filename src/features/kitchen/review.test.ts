@@ -3,9 +3,9 @@ import {
   type LabelDraft,
   type Per100g,
   SaveImportInput,
-  StockReviewItem,
 } from "@/domain/drafts";
 import { newFood } from "@/features/imports/food-facts";
+import { FoundItem } from "@/features/imports/stored-draft";
 import type { SavedFood } from "./foods";
 import {
   type Answer,
@@ -77,8 +77,8 @@ const DRAFT = {
 const found = (
   name: string,
   { draft, seenCounts = [null], ...over }: Over = {},
-): Found => ({
-  ...StockReviewItem.parse({
+): Found =>
+  FoundItem.parse({
     draft: { ...DRAFT, name, ...draft },
     match: { kind: "new", product: newFood({ id: uuid(100), name }) },
     alternatives: [],
@@ -92,9 +92,7 @@ const found = (
     include: true,
     seenCounts,
     ...over,
-  }),
-  seenCounts,
-});
+  });
 const known = (n: number, name: string): Over => ({
   match: { kind: "existing", productId: uuid(n), name, how: "name" },
 });
@@ -147,7 +145,7 @@ describe("what is asked", () => {
       amount: 3,
       unit: "pack",
     });
-    expect(morePacks({ ...twice, seenCounts: [1, null] })).toEqual(THERE);
+    expect(morePacks({ ...twice, seenCounts: [2, null] })).toEqual(THERE);
   });
   test("a wrong tap is mended by tapping again", () => {
     const spinach = found("spinach");
