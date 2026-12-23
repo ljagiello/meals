@@ -43,6 +43,8 @@ alter table public.shopping_items
   add column before_g     numeric(9,1) not null default 0 check (before_g >= 0),         -- bought_g before the last tick: an untick goes back to it
   add column frozen_g     numeric(9,1) not null default 0 check (frozen_g >= 0),         -- how much of bought_g went to the freezer
   add column stock_before jsonb;                                                         -- the stock before a tick without a known amount, for its untick
+-- "Buy" and "I already have this" may arrive twice as well, and Undo needs the stock as it was before the first time: {id of the tap: stock}, null once undone.
+alter table public.shopping_lists add column answers jsonb not null default '{}';
 create index shopping_items_suggested_store_id_idx on public.shopping_items (suggested_store_id);
 
 -- As before, with one more step: a suggestion stays what it was. Without it, one move or tick changed "where similar things are bought"
@@ -227,17 +229,20 @@ end $$;
 -- "Buy" and "I already have this", with undo
 -- ---------------------------------------------------------------------------------------------------------------------
 
--- As before; it now returns the stock as it was, for undo_answer(). Null = nothing changed.
+-- As before; it now returns the stock as it was, for undo_answer(). Null = nothing changed. p_id = the tap: sent again, it changes nothing.
 drop function public.answer_check(uuid, boolean);
-create function public.answer_check(p_item_id uuid, p_enough boolean) returns jsonb
+create function public.answer_check(p_item_id uuid, p_enough boolean, p_id uuid default null) returns jsonb
 language plpgsql security invoker set search_path = '' as $$
 declare i public.shopping_items; v_need numeric; v_loc text; v_est numeric; v_low boolean; v_before jsonb;
 begin
   perform private.lock_household();
+  select l.answers->p_id::text into v_before from public.shopping_lists l where l.answers ? p_id::text;
+  if found then return v_before; end if;
   perform public.settle_past_meals();
   select * into i from public.shopping_items where id = p_item_id for update;
   if not found or i.product_id is null or i.checked_at is not null then return null; end if;
   v_before := jsonb_build_object('product_id', i.product_id, 'stock', private.stock_rows(i.product_id));
+  if p_id is not null then update public.shopping_lists set answers = answers || jsonb_build_object(p_id::text, v_before) where id = i.list_id; end if;
   select s.location, s.est_g, s.is_low or s.est_g = 0 into v_loc, v_est, v_low from public.stock_amounts s where s.product_id = i.product_id order by s.est_g desc nulls last limit 1;
   if v_loc is null then select p.location into v_loc from public.products p where p.id = i.product_id; end if;
   insert into public.stock_items (product_id, location) values (i.product_id, v_loc) on conflict (product_id, location) do nothing;
@@ -259,18 +264,22 @@ begin
   return v_before;
 end $$;
 
--- p = what answer_check() returned. Refused if somebody bought it meanwhile: the stock then holds that purchase.
-create function public.undo_answer(p jsonb) returns void
+-- p_id = the tap that answered, or p = what answer_check() returned. Refused if somebody bought it meanwhile: the stock then holds that purchase.
+create function public.undo_answer(p jsonb default null, p_id uuid default null) returns void
 language plpgsql security invoker set search_path = '' as $$
-declare v_product uuid := (p->>'product_id')::uuid;
+declare v_product uuid;
 begin
   perform private.lock_household();
+  if p_id is not null then select nullif(l.answers->p_id::text, 'null') into p from public.shopping_lists l where l.answers ? p_id::text; end if;
+  if p is null then return; end if;                                                      -- the answer had changed nothing, or this is the second Undo
+  v_product := (p->>'product_id')::uuid;
   perform public.settle_past_meals();
   if not exists (select 1 from public.products x where x.id = v_product) then raise exception 'product not found' using errcode = 'P0002'; end if;
   if exists (select 1 from public.shopping_items i join public.shopping_lists l on l.id = i.list_id where l.closed_at is null and i.product_id = v_product and i.checked_at is not null) then
     raise exception 'already bought' using errcode = 'P0001';
   end if;
   perform private.put_stock_back(v_product, p->'stock');
+  update public.shopping_lists set answers = answers || jsonb_build_object(p_id::text, null) where answers ? p_id::text;
   perform public.sync_shopping_list();
 end $$;
 
@@ -331,8 +340,8 @@ end $$;
 revoke all on function private.keep_suggestions(uuid), private.stock_rows(uuid), private.put_stock_back(uuid, jsonb) from public;
 grant execute on function private.keep_suggestions(uuid), private.stock_rows(uuid), private.put_stock_back(uuid, jsonb) to authenticated, service_role;
 revoke all on function
-  public.check_item(uuid, boolean, numeric, uuid, numeric, numeric, timestamptz), public.freeze_item(uuid, numeric), public.answer_check(uuid, boolean), public.undo_answer(jsonb),
+  public.check_item(uuid, boolean, numeric, uuid, numeric, numeric, timestamptz), public.freeze_item(uuid, numeric), public.answer_check(uuid, boolean, uuid), public.undo_answer(jsonb, uuid),
   public.add_shopping_item(uuid, text, text, text, uuid), public.remove_shopping_item(uuid), public.reopen_shopping_list(uuid) from public, anon, authenticated;
 grant execute on function
-  public.check_item(uuid, boolean, numeric, uuid, numeric, numeric, timestamptz), public.freeze_item(uuid, numeric), public.answer_check(uuid, boolean), public.undo_answer(jsonb),
+  public.check_item(uuid, boolean, numeric, uuid, numeric, numeric, timestamptz), public.freeze_item(uuid, numeric), public.answer_check(uuid, boolean, uuid), public.undo_answer(jsonb, uuid),
   public.add_shopping_item(uuid, text, text, text, uuid), public.remove_shopping_item(uuid), public.reopen_shopping_list(uuid) to authenticated, service_role;

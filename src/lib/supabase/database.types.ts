@@ -713,14 +713,14 @@ isOneToOne: false
                   ]
                 },"shopping_lists": {
                   Row: {
-                    "closed_at": string | null,"created_at": string,"dates": (string)[],"household_id": string,"id": string
+                    "answers": NonNullable<Json>,"closed_at": string | null,"created_at": string,"dates": (string)[],"household_id": string,"id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "closed_at"?: string | null,"created_at"?: string,"dates"?: (string)[],"household_id"?: string,"id"?: string
+                    "answers"?: NonNullable<Json>,"closed_at"?: string | null,"created_at"?: string,"dates"?: (string)[],"household_id"?: string,"id"?: string
                   }
                   Update: {
-                    "closed_at"?: string | null,"created_at"?: string,"dates"?: (string)[],"household_id"?: string,"id"?: string
+                    "answers"?: NonNullable<Json>,"closed_at"?: string | null,"created_at"?: string,"dates"?: (string)[],"household_id"?: string,"id"?: string
                   }
                   Relationships: [
                     {
@@ -969,7 +969,7 @@ isOneToOne: false
 { Args: { "p_aisle"?: string,"p_id": string,"p_label": string,"p_note"?: string,"p_store_id"?: string }; Returns: string
                            },
 "answer_check":
-{ Args: { "p_enough": boolean,"p_item_id": string }; Returns: Json
+{ Args: { "p_enough": boolean,"p_id"?: string,"p_item_id": string }; Returns: Json
                            },
 "cancel_for_eater":
 { Args: { "p_eater_id": string,"p_estimate"?: Json,"p_expected": Json,"p_meal_id": string }; Returns: string
@@ -1109,7 +1109,7 @@ isOneToOne: false
 { Args: { "p_meal_id": string }; Returns: string
                            },
 "undo_answer":
-{ Args: { "p": Json }; Returns: undefined
+{ Args: { "p"?: Json,"p_id"?: string }; Returns: undefined
                            },
 "weigh_component":
 { Args: { "p_cooked_g": number,"p_planned_component_id": string,"p_remember"?: boolean }; Returns: undefined

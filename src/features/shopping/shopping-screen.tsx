@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   aisleOf,
   amountText,
@@ -25,9 +25,7 @@ import { dayName } from "./day-name";
 import { DaysSheet } from "./days-sheet";
 import { LineSheet } from "./line-sheet";
 import { usePlannedDays, useShopping } from "./use-shopping";
-
-/** A second tap this soon on the same row is the same tap. */
-const DOUBLE_TAP = 500;
+import { useSingleTaps } from "./use-single-taps";
 
 /** The time, for "is here", which ends after two hours. Null until the page runs on the phone. */
 function useMinute() {
@@ -51,7 +49,7 @@ export function ShoppingScreen() {
   const [edit, setEdit] = useState(false);
   const [lineId, setLineId] = useState<string | null>(null);
   const [daysOpen, setDaysOpen] = useState(false);
-  const lastTap = useRef({ item: "", at: 0 });
+  useSingleTaps();
 
   if (!shopping)
     return (
@@ -109,10 +107,6 @@ export function ShoppingScreen() {
     });
   };
   const tap = (line: ShopLine, storeId: string | null) => {
-    const at = performance.now();
-    const last = lastTap.current;
-    lastTap.current = { item: line.id, at };
-    if (last.item === line.id && at - last.at < DOUBLE_TAP) return;
     const { id: item, label } = line;
     if (lineView(line) === "done") {
       const boughtG = line.beforeG;

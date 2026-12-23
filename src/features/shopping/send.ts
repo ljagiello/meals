@@ -1,7 +1,7 @@
 import type { Change, ShopLine, Shopping } from "@/domain/shopping";
 import type { IsoDate } from "@/lib/dates";
 import { createClient } from "@/lib/supabase/client";
-import type { Database, Json } from "@/lib/supabase/database.types";
+import type { Database } from "@/lib/supabase/database.types";
 
 /** The database said no, so sending it again cannot help. Everything else is a matter of signal and is sent again. */
 export class Refused extends Error {
@@ -129,9 +129,6 @@ export async function fetchPlannedDays(today: IsoDate): Promise<PlannedDay[]> {
   });
 }
 
-/** What the kitchen held before an answer, by the id of that change. */
-const stockBefore = new Map<string, Json>();
-
 /** Sends one change. Every one of them may be sent twice. Returns the line that stands for a new one: another one if it was on the list already. */
 export async function send(change: Change): Promise<string | null> {
   const supabase = createClient();
@@ -173,27 +170,25 @@ export async function send(change: Change): Promise<string | null> {
           .abortSignal(signal),
       );
       return null;
-    case "answer": {
-      const before = answerOf(
+    // The database keeps what the kitchen held before an answer, by the id of the change.
+    case "answer":
+      answerOf(
         await supabase
           .rpc("answer_check", {
             p_item_id: change.item,
             p_enough: change.enough,
+            p_id: change.id,
           })
           .abortSignal(signal),
       );
-      if (before) stockBefore.set(change.id, before);
       return null;
-    }
-    case "takeBack": {
-      const before = stockBefore.get(change.answer);
-      // Answered before the page was loaded again: what the kitchen held then is no longer known.
-      if (before === undefined) throw new Refused("unknown");
+    case "takeBack":
       answerOf(
-        await supabase.rpc("undo_answer", { p: before }).abortSignal(signal),
+        await supabase
+          .rpc("undo_answer", { p_id: change.answer })
+          .abortSignal(signal),
       );
       return null;
-    }
     case "add":
       return answerOf(
         await supabase

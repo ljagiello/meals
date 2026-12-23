@@ -13,6 +13,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { applyChange, Change, type Shopping } from "@/domain/shopping";
 import { useHousehold } from "@/lib/household";
 import { useRefetchOnChange, useSettle } from "@/lib/live-query";
+import { failureText } from "@/lib/outcome";
 import { useToast } from "@/ui/toast";
 import {
   forgetChange,
@@ -34,7 +35,7 @@ const TABLES = [
 
 const refusal = (change: Change, error: Error): string => {
   const code = error instanceof Refused ? error.code : "";
-  if (!("label" in change)) return "Not saved. Try again.";
+  if (!("label" in change)) return failureText(error);
   if (code === "P0002") return `${change.label}: no longer on the list`;
   if (code === "P0001") return `${change.label}: already bought`;
   return `${change.label}: not saved`;

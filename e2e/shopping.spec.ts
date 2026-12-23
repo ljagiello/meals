@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import { todayIn } from "../src/lib/dates";
 import { type Client, signIn } from "../tests/support/local";
 import { checkLook as checkOneSize } from "./look";
 import { expect, signedInTest } from "./test";
@@ -72,15 +73,16 @@ async function knownShops() {
     .throwOnError();
 }
 
-const today = () =>
-  new Intl.DateTimeFormat("en-CA", {
-    timeZone: "America/Los_Angeles",
-  }).format();
 async function plannedDates() {
+  const home = await a
+    .from("households")
+    .select("timezone")
+    .single()
+    .throwOnError();
   const { data } = await a
     .from("planned_meals")
     .select("date")
-    .gte("date", today())
+    .gte("date", todayIn(home.data.timezone))
     .neq("status", "cancelled")
     .throwOnError();
   return [...new Set(data.map(({ date }) => date))].toSorted();
@@ -144,6 +146,16 @@ const under = (page: Page, heading: string) =>
 async function open(page: Page) {
   await page.goto("/shopping");
   await expect(page.getByRole("button", { name: "Edit" })).toBeVisible();
+}
+/** Twice at the same place, as slowly as a finger does it: the screen has changed in between. */
+async function doubleTap(page: Page, target: Locator) {
+  await target.scrollIntoViewIfNeeded();
+  const at = await target.boundingBox();
+  if (!at) throw new Error("Nothing to tap");
+  const [x, y] = [at.x + at.width / 2, at.y + at.height / 2];
+  await page.mouse.click(x, y);
+  await page.waitForTimeout(150);
+  await page.mouse.click(x, y);
 }
 /** Every amount fits its column. */
 async function checkAmounts(page: Page) {
@@ -342,13 +354,57 @@ test("a visit is over after two hours", async ({ page }) => {
 test("two quick taps on a row are one", async ({ page }) => {
   await makeList();
   await open(page);
-  await box(page, "Onions").dblclick();
+  await doubleTap(page, box(page, "Onions"));
   await expect(box(page, "Onions")).toBeChecked();
   await expect
     .poll(async () => (await lineOf("Onions"))?.checked_at)
     .toBeTruthy();
   await page.waitForTimeout(600);
   await expect(box(page, "Onions")).toBeChecked();
+});
+
+test("a double tap does nothing to what moves under the finger", async ({
+  page,
+}) => {
+  await a
+    .rpc("set_stock", {
+      p: ["Pasta, dry", "Kidney beans, canned"].map((name) => ({
+        product_id: foodId(name),
+        location: "cupboard",
+      })),
+    })
+    .throwOnError();
+  await makeList();
+  await open(page);
+  const maybe = under(page, "Maybe at home");
+  await expect(maybe).toHaveCount(3);
+  // The next row moves up to where the first one was.
+  await doubleTap(page, page.getByRole("button", { name: /Buy$/ }).first());
+  await expect(maybe).toHaveCount(2);
+  await page.waitForTimeout(600);
+  await expect(maybe).toHaveCount(2);
+
+  // The toast goes, and a row of the list lies where its button was.
+  await page.evaluate(() => scrollTo(0, 0));
+  await page.getByLabel("Add something").fill("Candles");
+  await page.getByLabel("Add something").press("Enter");
+  const undo = page.getByRole("button", { name: "Undo" });
+  const place = await undo.boundingBox();
+  await doubleTap(page, undo);
+  await expect(box(page, "Candles")).toHaveCount(0);
+  const beneath = await page.evaluate(
+    ([x = 0, y = 0]) =>
+      document.elementFromPoint(x, y)?.closest('[role="checkbox"]') !== null,
+    place ? [place.x + place.width / 2, place.y + place.height / 2] : [],
+  );
+  expect(beneath, "a row lies under the toast").toBe(true);
+  await page.waitForTimeout(600);
+  await expect(page.getByRole("checkbox", { checked: true })).toHaveCount(0);
+
+  // Two rows ticked quickly are two ticks.
+  await box(page, "Carrots").click();
+  await box(page, "Cucumber").click();
+  await expect(page.getByRole("checkbox", { checked: true })).toHaveCount(2);
 });
 
 test("Edit moves an item to another shop, and only that item", async ({
@@ -689,6 +745,124 @@ test("the answer got lost after the tick was written: it is sent again and count
   const line = await lineOf("Pasta, dry");
   expect(await stockOf(foodId("Pasta, dry"))).toBe(Number(line?.bought_g));
   expect(Number(line?.bought_g)).toBeLessThan(Number(line?.need_g) + 454);
+});
+
+test("every change whose answer got lost is sent again and happens once", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await knownShops();
+  await a
+    .from("product_stores")
+    .upsert({
+      product_id: foodId("Beef stew meat"),
+      store_id: shopId("Whole Foods"),
+      pack_g: 5000,
+    })
+    .throwOnError();
+  await makeList();
+  await open(page);
+  const seen = new Map<string, number>();
+  await page.route("**/rest/v1/rpc/*", async (route) => {
+    const key = `${route.request().url()} ${route.request().postData()}`;
+    const times = (seen.get(key) ?? 0) + 1;
+    seen.set(key, times);
+    if (times > 1) return route.continue();
+    await route.fetch(); // the database gets it
+    await route.abort(); // the phone never hears back
+  });
+  /** Everything has been sent, each change twice, and nothing was refused. */
+  const sent = async (changes: number) => {
+    await expect
+      .poll(() => [...seen.values()], { timeout: 15_000 })
+      .toEqual(Array(changes).fill(2));
+    await expect(page.getByText(/No signal/)).toHaveCount(0);
+    await expect(
+      page.locator(".toast", { hasText: /not saved|no longer|already/i }),
+    ).toHaveCount(0);
+    seen.clear();
+  };
+  const undo = page.getByRole("button", { name: "Undo" });
+  const rice = foodId("Basmati rice, dry");
+  const beef = foodId("Beef stew meat");
+
+  await page.getByRole("button", { name: /Basmati rice.*Buy/ }).click();
+  await sent(1);
+  expect((await lineOf("Basmati rice, dry"))?.state).toBe("buy");
+  expect(await stockOf(rice)).toBe(0);
+  await undo.click();
+  await sent(1);
+  expect((await lineOf("Basmati rice, dry"))?.state).toBe("check");
+  expect(await stockOf(rice)).toBe("some");
+
+  await page.getByRole("button", { name: "Edit" }).click();
+  await page.getByRole("button", { name: /Beef stew meat/ }).click();
+  await page.getByRole("radio", { name: "Costco" }).click();
+  await sent(1);
+  expect((await lineOf("Beef stew meat"))?.store_id).toBe(shopId("Costco"));
+  await page.getByRole("radio", { name: "Whole Foods" }).click();
+  await sent(1);
+  await page.getByRole("button", { name: "I already have this" }).click();
+  await sent(1);
+  expect(await lineOf("Beef stew meat")).toBeNull();
+  await undo.click();
+  await sent(1);
+  expect((await lineOf("Beef stew meat"))?.state).toBe("buy");
+  expect(await stockOf(beef)).toBe("none");
+  await page.getByRole("button", { name: "Done" }).click();
+
+  const need = Number((await lineOf("Beef stew meat"))?.need_g);
+  await box(page, "Beef stew meat").click();
+  await page.getByRole("button", { name: "Freeze", exact: true }).click();
+  await sent(2);
+  const { data: places } = await a
+    .from("stock_items")
+    .select("location, amount")
+    .eq("product_id", beef)
+    .throwOnError();
+  expect(
+    Object.fromEntries(places.map((p) => [p.location, Number(p.amount)])),
+  ).toEqual({ fridge: need, freezer: 5000 - need });
+
+  await page.getByLabel("Add something").fill("Candles");
+  await page.getByLabel("Add something").press("Enter");
+  await sent(1);
+  await expect(box(page, "Candles")).toHaveCount(1);
+  await undo.click();
+  await sent(1);
+  expect(await lineOf("Candles")).toBeNull();
+
+  await page.getByRole("button", { name: "Finish this list" }).click();
+  await sent(1);
+  await expect(page.getByText("No shopping list")).toBeVisible();
+  await undo.click();
+  await sent(1);
+  await expect(box(page, "Beef stew meat")).toBeChecked();
+  expect(await stockOf(beef)).toBe(5000);
+  const { data: lists } = await a
+    .from("shopping_lists")
+    .select("closed_at")
+    .throwOnError();
+  expect(lists).toEqual([{ closed_at: null }]);
+});
+
+test("Undo still works after the page was loaded again before it was sent", async ({
+  page,
+}) => {
+  await makeList();
+  await open(page);
+  const rice = foodId("Basmati rice, dry");
+  await page.getByRole("button", { name: /Basmati rice.*Buy/ }).click();
+  await expect.poll(() => stockOf(rice)).toBe(0);
+  await page.route("**/rest/v1/**", (route) => route.abort());
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByText("No signal. 1 change waiting.")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("No signal. 1 change waiting.")).toBeVisible();
+  await expect(under(page, "Maybe at home")).toHaveText(["Basmati rice, dry"]);
+  await page.unroute("**/rest/v1/**");
+  await expect.poll(() => stockOf(rice), { timeout: 15_000 }).toBe("some");
+  expect((await lineOf("Basmati rice, dry"))?.state).toBe("check");
 });
 
 test("a refused tick reopens the row and says so", async ({ page }) => {
