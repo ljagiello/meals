@@ -406,6 +406,7 @@ test.describe("every change can be taken back, to the gram", () => {
   });
 
   test("less, more, nothing, something else, out", async () => {
+    test.slow(); // every record after every other one, each taken back: about 30 seconds
     const id = one(ids()[2]);
     const guess = sizedMeal(planning, id, day(-1), "dinner", "big", "Else");
     const all: Ate[] = [
