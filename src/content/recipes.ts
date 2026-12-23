@@ -1,7 +1,9 @@
 // The recipes a new household starts with, in our own words. Every recipe is written for 3 people.
 // Safe temperatures: 165 °F poultry and leftovers, 160 °F ground meat and egg dishes, 145 °F fish and whole cuts of pork, which
-// then rest 3 minutes. Read on 2026-12-22 at https://www.cdc.gov/food-safety/prevention/index.html and
-// https://www.fda.gov/food/buy-store-serve-safe-food/safe-food-handling (the egg dishes).
+// then rest 3 minutes. Eggs: yolk and white firm. Read on 2026-12-22 at
+// https://www.foodsafety.gov/food-safety-charts/safe-minimum-internal-temperatures (reviewed 2024-11-21),
+// https://www.fsis.usda.gov/food-safety/safe-food-handling-and-preparation/food-safety-basics/safe-temperature-chart (updated 2025-04-14),
+// https://www.cdc.gov/food-safety/prevention/index.html and https://www.fda.gov/food/buy-store-serve-safe-food/safe-food-handling
 import type { ComponentRole, Slot, Unit } from "../domain/drafts.ts";
 import type { FoodKey } from "./foods.ts";
 
@@ -155,13 +157,13 @@ export const RECIPES = {
       {
         name: "Tomatoes",
         role: "veg",
-        needs: [["cherryTomatoes", 300, "g", "halved"]],
+        needs: [["cherryTomatoes", 280, "g", "halved"]],
       },
     ],
     steps: [
       {
         title: "Get everything ready",
-        text: "Halve 300 g cherry tomatoes. Cut 150 g ham into strips. Chop 2 tbsp chives.",
+        text: "Halve 280 g cherry tomatoes. Cut 150 g ham into strips. Chop 2 tbsp chives.",
       },
       {
         title: "Beat the eggs",
@@ -355,7 +357,7 @@ export const RECIPES = {
         needs: [
           ["eggs", 8, "piece"],
           ["dicedTomatoes", 1, "can"],
-          ["spinach", 150, "g"],
+          ["spinach", 140, "g"],
           ["onions", 1, "piece", "diced"],
           ["garlic", 2, "clove", "sliced"],
           ["feta", 100, "g", "crumbled"],
@@ -384,7 +386,7 @@ export const RECIPES = {
       },
       {
         title: "Wilt the spinach",
-        text: "Stir in 150 g baby spinach by the handful until it collapses.",
+        text: "Stir in 140 g baby spinach by the handful until it collapses.",
         minutes: 2,
       },
       {
@@ -407,7 +409,7 @@ export const RECIPES = {
       {
         name: "Smoked salmon",
         role: "protein",
-        needs: [["smokedSalmon", 270, "g"]],
+        needs: [["smokedSalmon", 225, "g"]],
       },
       {
         name: "Bagels",
@@ -444,7 +446,7 @@ export const RECIPES = {
       },
       {
         title: "Fill the bagels",
-        text: "Spread 90 g cream cheese on the bagels. Top with 270 g smoked salmon and some of the cucumber. Serve with the rest of the lemon wedges.",
+        text: "Spread 90 g cream cheese on the bagels. Top with 225 g smoked salmon and some of the cucumber. Serve with the rest of the lemon wedges.",
       },
     ],
   },
@@ -849,7 +851,8 @@ export const RECIPES = {
         role: "mixed",
         needs: [
           ["chickpeas", 2, "can", "drained and rinsed"],
-          ["cherryTomatoes", 300, "g", "halved"],
+          ["eggs", 6, "piece", "boiled and halved"],
+          ["cherryTomatoes", 280, "g", "halved"],
           ["cucumber", 1, "piece", "diced"],
           ["feta", 120, "g", "crumbled"],
           ["olives", 60, "g"],
@@ -859,11 +862,6 @@ export const RECIPES = {
           ["oregano", 1, "tsp"],
           ["blackPepper"],
         ],
-      },
-      {
-        name: "Boiled eggs",
-        role: "protein",
-        needs: [["eggs", 6, "piece"]],
       },
       {
         name: "Pita",
@@ -883,7 +881,7 @@ export const RECIPES = {
       },
       {
         title: "Cut the vegetables",
-        text: "Halve 300 g cherry tomatoes and dice 1 cucumber. Add them to the bowl with 60 g olives and 4 tbsp chopped parsley.",
+        text: "Halve 280 g cherry tomatoes and dice 1 cucumber. Add them to the bowl with 60 g olives and 4 tbsp chopped parsley.",
       },
       {
         title: "Add the chickpeas",
@@ -905,7 +903,7 @@ export const RECIPES = {
         name: "Baguettes",
         role: "mixed",
         needs: [
-          ["baguette", 330, "g"],
+          ["baguette", 1, "piece"],
           ["mushrooms", 400, "g", "chopped"],
           ["onions", 1, "piece", "finely diced"],
           ["ham", 200, "g", "diced"],
@@ -939,7 +937,7 @@ export const RECIPES = {
       },
       {
         title: "Fill the baguettes",
-        text: "Cut 330 g baguette lengthwise into open halves and lay them on a sheet pan. Spread the mushrooms on top, then 200 g diced ham and 170 g shredded mozzarella.",
+        text: "Cut 1 baguette lengthwise into open halves and lay them on a sheet pan. Spread the mushrooms on top, then 200 g diced ham and 170 g shredded mozzarella.",
       },
       {
         title: "Bake",
@@ -1216,13 +1214,13 @@ export const RECIPES = {
     parts: [
       {
         name: "Curry",
-        role: "protein",
+        role: "mixed",
         needs: [
           ["chickenThighs", 600, "g", "in bite-size pieces"],
           ["chickpeas", 1, "can", "drained and rinsed"],
           ["coconutMilk", 1, "can"],
           ["dicedTomatoes", 1, "can"],
-          ["spinach", 150, "g"],
+          ["spinach", 140, "g"],
           ["onions", 1, "piece", "diced"],
           ["garlic", 3, "clove", "chopped"],
           ["ginger", 1, "tbsp", "grated"],
@@ -1260,7 +1258,7 @@ export const RECIPES = {
       },
       {
         title: "Add the spinach",
-        text: "Stir in 150 g baby spinach until it wilts. Season with salt and serve over the rice.",
+        text: "Stir in 140 g baby spinach until it wilts. Season with salt and serve over the rice.",
         minutes: 2,
       },
     ],
@@ -1273,7 +1271,7 @@ export const RECIPES = {
     parts: [
       {
         name: "Chili",
-        role: "protein",
+        role: "mixed",
         needs: [
           ["groundTurkey", 450, "g"],
           ["kidneyBeans", 1, "can", "drained and rinsed"],
@@ -1338,7 +1336,7 @@ export const RECIPES = {
       {
         name: "Kielbasa",
         role: "protein",
-        needs: [["turkeyKielbasa", 400, "g", "sliced"]],
+        needs: [["turkeyKielbasa", 370, "g", "sliced"]],
       },
       {
         name: "Pierogi",
@@ -1379,7 +1377,7 @@ export const RECIPES = {
       },
       {
         title: "Brown the kielbasa",
-        text: "Slice 400 g turkey kielbasa. Fry the slices in a second pan until both sides are browned and hot all the way through.",
+        text: "Slice 370 g turkey kielbasa. Fry the slices in a second pan until both sides are browned and hot all the way through.",
         minutes: 6,
       },
       {
@@ -1401,7 +1399,7 @@ export const RECIPES = {
     parts: [
       {
         name: "Meat sauce",
-        role: "protein",
+        role: "mixed",
         needs: [
           ["groundBeef", 500, "g"],
           ["crushedTomatoes", 1, "can"],
@@ -1630,8 +1628,8 @@ export const RECIPES = {
         role: "veg",
         needs: [
           ["whiteBeans", 2, "can", "drained and rinsed"],
-          ["cherryTomatoes", 300, "g"],
-          ["spinach", 150, "g"],
+          ["cherryTomatoes", 280, "g"],
+          ["spinach", 140, "g"],
           ["garlic", 3, "clove", "sliced"],
           ["oliveOil", 3, "tbsp"],
           ["oregano", 1, "tsp"],
@@ -1647,7 +1645,7 @@ export const RECIPES = {
     steps: [
       {
         title: "Cook the tomatoes",
-        text: "Slice 3 cloves garlic. Warm in 3 tbsp olive oil in a wide pan with a lid. Add 300 g cherry tomatoes and 1 tsp oregano and cook until the tomatoes burst.",
+        text: "Slice 3 cloves garlic. Warm in 3 tbsp olive oil in a wide pan with a lid. Add 280 g cherry tomatoes and 1 tsp oregano and cook until the tomatoes burst.",
         minutes: 7,
       },
       {
@@ -1661,7 +1659,7 @@ export const RECIPES = {
       },
       {
         title: "Steam the cod",
-        text: "Stir 150 g baby spinach into the beans. Lay the cod on top, cover and cook over medium heat until it flakes and is 145°F inside.",
+        text: "Stir 140 g baby spinach into the beans. Lay the cod on top, cover and cook over medium heat until it flakes and is 145°F inside.",
         minutes: 9,
       },
       {
