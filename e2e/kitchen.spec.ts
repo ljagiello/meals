@@ -224,6 +224,56 @@ test("adds a saved food by name, and Undo takes it out again", async ({
   await expect.poll(() => stockOf(id)).toEqual([]);
 });
 
+test("a food typed in before the saved ones are loaded is not made twice", async ({
+  page,
+}) => {
+  const id = await food("Apple juice", null);
+  let release = () => {};
+  const loaded = new Promise<void>((done) => {
+    release = done;
+  });
+  await page.route("**/rest/v1/products?*", async (route) => {
+    await loaded;
+    await route.continue();
+  });
+  await page.goto("/home");
+  await expect(page.getByRole("region", { name: "Fridge" })).toBeVisible();
+  await page.getByRole("textbox", { name: "Add food" }).fill("apple juice");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(500);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  release();
+  await expect(page.getByText("Apple juice, in the fridge")).toBeVisible();
+  await expect.poll(() => stockOf(id)).toMatchObject([{ location: "fridge" }]);
+});
+
+test("Undo never removes food that was at home before, also when it was typed in too early", async ({
+  page,
+}) => {
+  const id = await food("Apple juice");
+  let release = () => {};
+  const loaded = new Promise<void>((done) => {
+    release = done;
+  });
+  await page.route("**/rest/v1/stock_items?*", async (route) => {
+    await loaded;
+    await route.continue();
+  });
+  const asked = page.waitForRequest("**/rest/v1/stock_items?*");
+  await page.goto("/home");
+  await asked;
+  await page.getByRole("textbox", { name: "Add food" }).fill("apple juice");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(500);
+  release();
+  await expect(page.getByText("Apple juice, in the fridge")).toBeVisible();
+  const undone = page.waitForResponse("**/rpc/restore_stock");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await undone;
+  expect(await stockOf(id)).toMatchObject([{ location: "fridge" }]);
+  await expect(page.getByRole("button", { name: "Apple juice" })).toBeVisible();
+});
+
 test("offers similar foods, or makes a new one in the place that is tapped", async ({
   page,
 }) => {

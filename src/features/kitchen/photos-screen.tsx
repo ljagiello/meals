@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { MAX_PHOTOS } from "@/features/imports/new-import";
 import { useStartImport } from "@/features/imports/start-import";
 import { PhotoButton } from "@/ui/field";
@@ -63,19 +63,6 @@ export function PhotosScreen() {
         text: `${count(MAX_PHOTOS)} at most.`,
       });
   };
-  // On a slow phone somebody can take a photo before this page listens. It waits in its button, so it is picked up here.
-  const page = useRef<HTMLDivElement>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the page starts to listen
-  useEffect(() => {
-    const inputs =
-      page.current?.querySelectorAll<HTMLInputElement>("input[type=file]") ??
-      [];
-    for (const input of inputs) {
-      const files = [...(input.files ?? [])];
-      input.value = "";
-      if (files.length > 0) add(files);
-    }
-  }, []);
   const readButton = (className: "main" | "link") => (
     <button
       type="button"
@@ -89,99 +76,97 @@ export function PhotosScreen() {
 
   return (
     <Page>
-      <div className="contents" ref={page}>
-        <BackBar href="/home" />
-        <div className="pl-axis">
-          <h1>Photograph food</h1>
-          <p className="small pt-1.5">
-            A few items per photo, fronts visible. No people, letters or
-            medicine in the picture.
-          </p>
-        </div>
-        <section className="section">
-          {photos.map((photo, i) => {
-            const name = `Photo ${i + 1}`;
-            if (photo.status === "sent")
-              return (
-                <Row
-                  key={photo.key}
-                  left={
-                    <ImportPhoto
-                      id={photo.id}
-                      size="thumb"
-                      alt=""
-                      className="ml-auto size-10 rounded-md object-cover"
-                    />
-                  }
-                  onClick={() => look.show({ photo, name })}
-                >
-                  {name}
-                </Row>
-              );
-            if (photo.status === "failed")
-              return (
-                <Row
-                  key={photo.key}
-                  note="not sent"
-                  action="Try again"
-                  onClick={() => tryAgain(photo)}
-                >
-                  {name}
-                </Row>
-              );
+      <BackBar href="/home" />
+      <div className="pl-axis">
+        <h1>Photograph food</h1>
+        <p className="small pt-1.5">
+          A few items per photo, fronts visible. No people, letters or medicine
+          in the picture.
+        </p>
+      </div>
+      <section className="section">
+        {photos.map((photo, i) => {
+          const name = `Photo ${i + 1}`;
+          if (photo.status === "sent")
             return (
-              <Row key={photo.key} note="sending">
+              <Row
+                key={photo.key}
+                left={
+                  <ImportPhoto
+                    id={photo.id}
+                    size="thumb"
+                    alt=""
+                    className="ml-auto size-10 rounded-md object-cover"
+                  />
+                }
+                onClick={() => look.show({ photo, name })}
+              >
                 {name}
               </Row>
             );
-          })}
-          {isFull || isBusy ? null : (
-            <div className="pl-axis">
-              <PhotoButton multiple onPhotos={add}>
-                Choose from your photos
-              </PhotoButton>
-            </div>
-          )}
-        </section>
-        <End>
-          {isFull ? (
-            readButton("main")
-          ) : (
-            <>
-              <PhotoButton camera className="main" onPhotos={add}>
-                {photos.length === 0 ? "Take a photo" : "Next photo"}
-              </PhotoButton>
-              {readButton("link")}
-            </>
-          )}
-        </End>
-        <Sheet
-          open={look.open}
-          onClose={look.close}
-          title={look.about?.name ?? ""}
-        >
-          {look.about?.photo.status === "sent" ? (
-            <ImportPhoto
-              id={look.about.photo.id}
-              size="full"
-              alt={look.about.name}
-              className="mx-auto max-h-[60dvh] max-w-full rounded-[14px]"
-            />
-          ) : null}
+          if (photo.status === "failed")
+            return (
+              <Row
+                key={photo.key}
+                note="not sent"
+                action="Try again"
+                onClick={() => tryAgain(photo)}
+              >
+                {name}
+              </Row>
+            );
+          return (
+            <Row key={photo.key} note="sending">
+              {name}
+            </Row>
+          );
+        })}
+        {isFull || isBusy ? null : (
           <div className="pl-axis">
-            <button
-              type="button"
-              className="link"
-              onClick={() => {
-                if (look.about) removePhoto(look.about.photo);
-                look.close();
-              }}
-            >
-              Remove
-            </button>
+            <PhotoButton multiple onPhotos={add}>
+              Choose from your photos
+            </PhotoButton>
           </div>
-        </Sheet>
-      </div>
+        )}
+      </section>
+      <End>
+        {isFull ? (
+          readButton("main")
+        ) : (
+          <>
+            <PhotoButton camera className="main" onPhotos={add}>
+              {photos.length === 0 ? "Take a photo" : "Next photo"}
+            </PhotoButton>
+            {readButton("link")}
+          </>
+        )}
+      </End>
+      <Sheet
+        open={look.open}
+        onClose={look.close}
+        title={look.about?.name ?? ""}
+      >
+        {look.about?.photo.status === "sent" ? (
+          <ImportPhoto
+            id={look.about.photo.id}
+            size="full"
+            alt={look.about.name}
+            className="mx-auto max-h-[60dvh] max-w-full rounded-[14px]"
+          />
+        ) : null}
+        <div className="pl-axis">
+          <button
+            type="button"
+            className="link"
+            onClick={() => {
+              if (look.about) removePhoto(look.about.photo);
+              look.close();
+            }}
+          >
+            Remove
+          </button>
+        </div>
+      </Sheet>
     </Page>
   );
 }

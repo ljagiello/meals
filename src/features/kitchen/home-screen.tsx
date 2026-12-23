@@ -31,7 +31,7 @@ export function HomeScreen() {
           Photograph food
         </Link>
       </div>
-      <AddFood rows={data?.rows ?? []} />
+      <AddFood />
       <OpenImports kind="stock" />
       {!data && (isError || isPaused) ? (
         <div className="pt-6">
