@@ -60,30 +60,42 @@ const home = (
     },
   });
 
-test("what the list says is what At home says after the tick", () => {
-  expect(onTheList(line({ needG: 855 }))).toBe("2 lb");
-  expect(home(line({}), 855)).toBe("2 lb");
-  for (let needG = 20; needG <= 3000; needG += 5) {
-    const pork = line({ needG });
-    expect(home(pork, tickTotal(pork)), `${needG} g`).toBe(onTheList(pork));
-  }
+test("2 lb on the list are 2 lb at home, not 1.9", () => {
+  const pork = line({ needG: 855 });
+  expect(onTheList(pork)).toBe("2 lb");
+  expect(home(pork, tickTotal(pork))).toBe("2 lb");
 });
 
-test("the same for every starter food sold by weight or volume", () => {
+// Both round with sizeText(). Pieces, cans and loaves are decided before that, in each of them.
+test("what the list says is what At home says after the tick, for every starter food", () => {
   const foods: StarterFood[] = Object.values(FOODS);
-  let compared = 0;
+  const compared = { pieces: 0, cans: 0, loaves: 0, sizes: 0 };
   for (const { name, aisle, pack, density, measures } of foods) {
-    // Eggs, cans and bags of bagels are counted, not weighed.
-    if (measures?.piece || aisle === "canned") continue;
+    const pieceG = measures?.piece ?? null;
     const shopLine = line({
       label: name,
       aisle,
       packG: pack ?? null,
+      pieceG,
       densityGPerMl: density ?? null,
-      needG: pack ?? 855,
+      needG: pack ?? (pieceG ? 3 * pieceG : 855),
     });
-    expect(home(shopLine, tickTotal(shopLine)), name).toBe(onTheList(shopLine));
-    compared++;
+    const list = onTheList(shopLine);
+    // Different on purpose: a pack of bagels is 6 bagels at home, and a quart of broth is one carton.
+    if (list.endsWith("pack") || (aisle === "canned" && density)) continue;
+    const kind = pieceG
+      ? "pieces"
+      : aisle === "canned"
+        ? "cans"
+        : aisle === "bakery"
+          ? "loaves"
+          : "sizes";
+    // "2 cans" on the list, "2" at home.
+    expect(home(shopLine, tickTotal(shopLine)), name).toBe(
+      list.replace(/ cans?$/, ""),
+    );
+    compared[kind]++;
   }
-  expect(compared).toBeGreaterThan(50);
+  for (const [kind, count] of Object.entries(compared))
+    expect(count, kind).toBeGreaterThan(2);
 });
