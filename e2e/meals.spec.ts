@@ -1347,6 +1347,21 @@ test("the name of a dish is never cut: beside a long remark it goes on in a seco
   await page.goto("/earlier");
   await isWhole(day(-2), `${one(first).name} and ${one(third).name} nothing`);
   await looksRight(page);
+
+  // The remark is only a name when somebody ate another dish; the sheet says all of it.
+  const other = { how: "other", title: LONG, guess: null } as const;
+  await run(recordEaten(await mealOn(day(-3)), one(second).id, other, ""));
+  await page.reload();
+  await page.setViewportSize(SMALL);
+  await page
+    .getByRole("button", { name: `${shortDay(day(-3))}, dinner` })
+    .click();
+  const said = sheet(page).getByText(LONG).and(page.locator(".do *"));
+  await expect(said).toBeVisible();
+  expect(
+    await said.evaluate((e) => e.scrollWidth - e.clientWidth),
+  ).toBeLessThanOrEqual(0);
+  await looksRight(page);
 });
 
 test.describe("Earlier meals", () => {

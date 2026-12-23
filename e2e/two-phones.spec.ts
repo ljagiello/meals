@@ -495,7 +495,8 @@ test.describe("live updates", () => {
       .limit(1)
       .single()
       .throwOnError();
-    const summary = page.getByText(/^\d+ meals: /);
+    // "21 meals, all as planned." or "21 meals: 20 as planned, 1 changed."
+    const summary = page.getByText(/^\d+ meals[:,] /);
 
     await page.goto("/nutrition");
     const before = await summary.innerText();
