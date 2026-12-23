@@ -369,6 +369,7 @@ export const RecipeIngredientDraft = z.object({
   unit: Unit.describe(
     "Use 'piece' for bare counts ('2 onions') and 'to_taste' if no amount is given.",
   ),
+  aisle: Aisle,
   state: z
     .enum(["raw", "cooked", "drained", "unspecified"])
     .describe("Only what the recipe says: 'cooked' for '200 g cooked rice'."),
@@ -626,12 +627,13 @@ export const StockReviewItem = z.object({
     z.object({
       kind: z.literal("existing"),
       productId: z.uuid(),
-      how: z.enum(["alias", "barcode", "name", "similar"]),
+      name: z.string(),
+      how: z.enum(["alias", "barcode", "name"]),
     }),
     z.object({ kind: z.literal("new"), product: ProductInput }),
   ]),
-  /** Other products it could be, best first. */
-  alternatives: z.array(z.uuid()),
+  /** Foods of this household it could be, best first. Never chosen without a tap. */
+  alternatives: z.array(z.object({ id: z.uuid(), name: z.string() })),
   /** What the row shows. "known" = reused from the matched product. */
   nutrition: z.object({
     from: z.enum(["known", "label", "database", "generic", "missing"]),
@@ -647,9 +649,7 @@ export const StockReviewItem = z.object({
   needsCheck: z.boolean(),
   /** The "always keep" switch on the row. Starts with the matched product's value, false for a new one. Only a person changes it. */
   isStaple: z.boolean(),
-  /** home_check() before this scan. null = neither planned nor a staple, or a new product. */
-  homeState: z.enum(["have", "check", "missing"]).nullable(),
-  /** Highlighted and not ticked until someone looks at it: doubt is not "none", or the match is only "similar". */
+  /** Highlighted and not ticked until someone looks at it: doubt about what it is, or a similar food is at home already. */
   needsLook: z.boolean(),
   include: z.boolean(),
 });
@@ -680,7 +680,7 @@ export const SaveImportInput = z.object({
   products: z.array(ProductInput),
   nutrition: z.array(NutritionUpdate),
   aliases: z.array(
-    z.object({ alias: z.string().trim().min(1).max(160), productId: z.uuid() }),
+    z.object({ alias: z.string().trim().min(1).max(120), productId: z.uuid() }),
   ),
   recipes: z.array(RecipeInput),
   stock: z.array(StockItemInput),

@@ -87,14 +87,14 @@ isOneToOne: false
                   ]
                 },"imports": {
                   Row: {
-                    "created_at": string,"created_by": string | null,"draft": Json | null,"error_code": string | null,"household_id": string,"id": string,"input_tokens": number | null,"kind": string | null,"model": string | null,"output_tokens": number | null,"photo_ids": (string)[],"photos_deleted_at": string | null,"prompt_version": string | null,"source_text": string | null,"source_url": string | null,"started_at": string | null,"status": string,"updated_at": string
+                    "created_at": string,"created_by": string | null,"draft": Json | null,"error_code": string | null,"high_protein": boolean,"household_id": string,"id": string,"input_tokens": number | null,"kind": string | null,"model": string | null,"output_tokens": number | null,"photo_ids": (string)[],"photos_deleted_at": string | null,"product_id": string | null,"prompt_version": string | null,"source_text": string | null,"source_type": string,"source_url": string | null,"started_at": string | null,"status": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"created_by"?: string | null,"draft"?: Json | null,"error_code"?: string | null,"household_id"?: string,"id"?: string,"input_tokens"?: number | null,"kind"?: string | null,"model"?: string | null,"output_tokens"?: number | null,"photo_ids"?: (string)[],"photos_deleted_at"?: string | null,"prompt_version"?: string | null,"source_text"?: string | null,"source_url"?: string | null,"started_at"?: string | null,"status"?: string,"updated_at"?: string
+                    "created_at"?: string,"created_by"?: string | null,"draft"?: Json | null,"error_code"?: string | null,"high_protein"?: boolean,"household_id"?: string,"id"?: string,"input_tokens"?: number | null,"kind"?: string | null,"model"?: string | null,"output_tokens"?: number | null,"photo_ids"?: (string)[],"photos_deleted_at"?: string | null,"product_id"?: string | null,"prompt_version"?: string | null,"source_text"?: string | null,"source_type"?: string,"source_url"?: string | null,"started_at"?: string | null,"status"?: string,"updated_at"?: string
                   }
                   Update: {
-                    "created_at"?: string,"created_by"?: string | null,"draft"?: Json | null,"error_code"?: string | null,"household_id"?: string,"id"?: string,"input_tokens"?: number | null,"kind"?: string | null,"model"?: string | null,"output_tokens"?: number | null,"photo_ids"?: (string)[],"photos_deleted_at"?: string | null,"prompt_version"?: string | null,"source_text"?: string | null,"source_url"?: string | null,"started_at"?: string | null,"status"?: string,"updated_at"?: string
+                    "created_at"?: string,"created_by"?: string | null,"draft"?: Json | null,"error_code"?: string | null,"high_protein"?: boolean,"household_id"?: string,"id"?: string,"input_tokens"?: number | null,"kind"?: string | null,"model"?: string | null,"output_tokens"?: number | null,"photo_ids"?: (string)[],"photos_deleted_at"?: string | null,"product_id"?: string | null,"prompt_version"?: string | null,"source_text"?: string | null,"source_type"?: string,"source_url"?: string | null,"started_at"?: string | null,"status"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -102,6 +102,12 @@ isOneToOne: false
       columns: ["household_id"]
 isOneToOne: false
       referencedRelation: "households"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "imports_product_id_fkey"
+      columns: ["product_id"]
+isOneToOne: false
+      referencedRelation: "products"
       referencedColumns: ["id"]
     }
                   ]
@@ -799,14 +805,14 @@ isOneToOne: false
                   ]
                 },"usual_meals": {
                   Row: {
-                    "eater_id": string,"effective_from": string,"estimate": Json | null,"household_id": string,"is_away": boolean,"slot": string,"weekday": number
+                    "eater_id": string,"effective_from": string,"estimate": Json | null,"household_id": string,"is_away": boolean,"size": string | null,"slot": string,"weekday": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "eater_id": string,"effective_from": string,"estimate"?: Json | null,"household_id"?: string,"is_away": boolean,"slot": string,"weekday": number
+                    "eater_id": string,"effective_from": string,"estimate"?: Json | null,"household_id"?: string,"is_away": boolean,"size"?: string | null,"slot": string,"weekday": number
                   }
                   Update: {
-                    "eater_id"?: string,"effective_from"?: string,"estimate"?: Json | null,"household_id"?: string,"is_away"?: boolean,"slot"?: string,"weekday"?: number
+                    "eater_id"?: string,"effective_from"?: string,"estimate"?: Json | null,"household_id"?: string,"is_away"?: boolean,"size"?: string | null,"slot"?: string,"weekday"?: number
                   }
                   Relationships: [
                     {
@@ -965,11 +971,17 @@ isOneToOne: false
               "aisle": string,"have_g": number,"last_seen_at": string,"name": string,"need_g": number,"product_id": string,"reserved_g": number,"short_g": number,"source": string,"state": string
             }[]
                            },
+"link_me":
+{ Args: { "p_eater_id": string }; Returns: string
+                           },
 "mark_photos_deleted":
 { Args: Record<PropertyKey, never>; Returns: undefined
                            },
 "move_item":
 { Args: { "p_item_id": string,"p_store_id": string }; Returns: undefined
+                           },
+"order_stores":
+{ Args: { "p_ids": (string)[] }; Returns: undefined
                            },
 "photos_to_delete":
 { Args: { "p_cutoff"?: string }; Returns: {
@@ -990,6 +1002,9 @@ isOneToOne: false
 "replace_meal":
 { Args: { "p_expected": Json,"p_meal": Json,"p_reaction"?: Json }; Returns: string
                            },
+"restore_stock":
+{ Args: { "p_location": string,"p_product_id": string,"p_set": Json,"p_was"?: Json }; Returns: boolean
+                           },
 "save_import":
 { Args: { "p": Json,"p_import_id": string }; Returns: boolean
                            },
@@ -1001,6 +1016,9 @@ isOneToOne: false
                            },
 "save_recipe":
 { Args: { "p": Json,"p_recipe_id"?: string }; Returns: string
+                           },
+"set_food":
+{ Args: { "p": Json,"p_product_id": string }; Returns: undefined
                            },
 "set_product_nutrition":
 { Args: { "p": Json,"p_force"?: boolean,"p_product_id": string,"p_ref"?: string,"p_source": string }; Returns: boolean
