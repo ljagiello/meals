@@ -2,6 +2,8 @@ import { createClient } from "@/lib/supabase/client";
 
 /** The bucket refuses anything larger. */
 const MAX_BYTES = 3_145_728;
+/** Ten photos go to the model in one request. As base64 they must stay under 20 MB, the limit of Amazon Bedrock; Claude's own is 128 MB. */
+const GOOD_BYTES = 1_400_000;
 
 let last: Promise<unknown> = Promise.resolve();
 
@@ -36,13 +38,16 @@ async function toJpeg(
   canvas: HTMLCanvasElement,
   qualities: number[],
 ): Promise<Blob> {
+  let smallest: Blob | null = null;
   for (const quality of qualities) {
     const blob = await new Promise<Blob | null>((done) => {
       canvas.toBlob(done, "image/jpeg", quality);
     });
     if (!blob) throw new Error("Could not encode photo");
-    if (blob.size <= MAX_BYTES) return blob;
+    if (blob.size <= GOOD_BYTES) return blob;
+    smallest = blob;
   }
+  if (smallest && smallest.size <= MAX_BYTES) return smallest;
   throw new Error("Photo is too large");
 }
 

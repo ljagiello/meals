@@ -91,11 +91,26 @@ test("a photo that cannot be read fails alone, the next one still works", async 
   expect(good.status).toBe("fulfilled");
 });
 
-test("a photo over the limit of the bucket is stored with a lower quality", async () => {
-  bytes = (quality) => (quality > 0.8 ? 4_000_000 : 2_000_000);
+const fullSize = () =>
+  upload.mock.calls.find(([path]) => path.endsWith("full.jpg"))?.[1].size;
+
+test("ten photos fit into one request to any provider of the model", async () => {
+  bytes = (quality) => (quality > 0.8 ? 2_000_000 : 1_300_000);
   await uploadPhoto(photo(), "imports");
-  const full = upload.mock.calls.find(([path]) => path.endsWith("full.jpg"));
-  expect(full?.[1].size).toBe(2_000_000);
+  // Base64 makes them a third larger. The smallest limit is 20 MB for the whole request.
+  expect((fullSize() * 10 * 4) / 3).toBeLessThan(20_000_000);
+});
+
+test("a very detailed photo is stored larger rather than refused", async () => {
+  bytes = (quality) => (quality > 0.6 ? 4_000_000 : 2_000_000);
+  await uploadPhoto(photo(), "imports");
+  expect(fullSize()).toBe(2_000_000);
+});
+
+test("a photo over the limit of the bucket is refused", async () => {
+  bytes = () => 4_000_000;
+  await expect(uploadPhoto(photo(), "imports")).rejects.toThrow("too large");
+  expect(upload).not.toHaveBeenCalled();
 });
 
 test("a refused upload is an error, and a second try gets a new id", async () => {
