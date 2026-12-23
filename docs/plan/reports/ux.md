@@ -68,7 +68,7 @@ Three tabs: Meals, Shopping, At home. Tonight and the next days share the Meals 
 **Cook and Plates**
 - It works like Claude's own recipe view (owner). "Cook" opens the recipe: ingredients, then all steps in one text size. "Start cooking" then shows one step per screen with a thin progress line, Back and Next.
 - Every step looks the same; none is bigger than another (owner). Several timers can run. Timers of other steps stay visible above the buttons, each with its name; a tap opens that step.
-- The screen stays on while cooking (mine). The first timer says once: "Rings only while this page is open".
+- The screen stays on while cooking (mine). The first timer says once: "Rings only while the app is on the screen".
 - Plates is the last step, and "Serve" on the recipe page goes there directly. Amounts are rounded to 5 g or whole pieces.
 - "Weighed it?" is optional. The cooked weight of one part changes everyone's grams in proportion. It starts at the left edge, like the table above it. Large weights have a comma: "1,910 g".
 - "40 g left over" shows only after someone changed a portion by hand or canceled after cooking.

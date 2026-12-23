@@ -458,7 +458,7 @@ test("a timer rings once on any page, and an old one stays quiet", async ({
     await page.goto(`/cook/${dish.meal}`);
     await page.getByRole("button", { name: "Start timer, 12:00" }).click();
     await expect(
-      page.getByText("Rings only while this page is open"),
+      page.getByText("Rings only while the app is on the screen"),
     ).toBeVisible();
     await page.goto("/shopping");
     await expect(page.getByRole("navigation")).toBeVisible();
