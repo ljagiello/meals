@@ -191,6 +191,10 @@ test("every function answers a member", async () => {
     .rpc("protein_sources", { p_from: addDays(today, -3), p_to: today })
     .throwOnError();
   expect(sources.length).toBeGreaterThan(0);
+  const { data: missing } = await client
+    .rpc("missing_food", { p_from: addDays(today, -3), p_to: today })
+    .throwOnError();
+  expect(Array.isArray(missing)).toBe(true);
   const { data: pot } = await client
     .from("planned_components")
     .select("id, cooked_g")
