@@ -98,7 +98,6 @@ Each step depends on the one before it. A step is done when its gate passes. **Y
 - Exact versions, Node 26, `dependabot.yml` and the CI `check` job in the first commit.
 - `vercel.json`: region `sfo1`, previews off. `next.config.ts`: `allowedDevOrigins: ['127.0.0.1']`.
 - Repo settings: push protection on, approval for outside contributors, `main` protected with 0 approvals.
-- Rerun the checks with the three packages that were less than a day old during planning: `ai` 7.1.17, `@ai-sdk/react` 4.0.213 and `@supabase/supabase-js` 2.121.0.
 
 **Gate:** `check` passes on GitHub, and the first Dependabot run succeeds. A known bug with pnpm 12 could stop it; the fallback is in `stack.md` section 7.
 
@@ -167,16 +166,23 @@ Each step depends on the one before it. A step is done when its gate passes. **Y
 
 ## 7. What has been tested
 
-| Claim | Status |
-|---|---|
-| Stack: install, lint, types, 22 tests, production build | Run by the stack agent on a clean copy. All 18 planted mistakes caught |
-| Two phones at the same moment: both confirm, or one confirms and one replaces, 25 rounds each | Run by the stack agent on the final database files, with real Postgres 17 and Supabase's API and login servers. That is a stand-in, not the full Supabase stack, and it isn't in the repo. Both tests fail without the database locks, as they should. Two phones on the shopping list at the same moment were not tested; the gate of step 6 covers that |
-| Login: 40 checks, plus the setup order | Run by the infra agent on Supabase's real login server with a **fake Google** |
-| Database rules and functions | 35 tests, all passing on Postgres 17 and on Postgres 19. Written by the data agent, and I ran them myself on the final files. The data agent also planted 91 mistakes, and the tests caught all of them. I repeated 90 of those on the version just before the last one-line change |
-| AI code: 38 tests | Run by the AI agent with a **simulated model**. No real AI call was made |
-| Layout | Clickable with made-up data, checked in Chrome at two phone sizes: three text sizes, six colors, no sideways scrolling, no errors. Some screens are only described (`ux.md` lists them). Not tried on a real iPhone. The scripts that checked it are not in the repo |
+This is the state of the first version, on one Mac with a local Supabase and sample people. Everything here runs again with the commands in the [README](../README.md).
 
-**Never tested:** a hosted Supabase project, real Google accounts, Vercel, live updates between phones, a real iPhone or its camera, VoiceOver, and how well any AI model reads your labels or your fridge. Steps 1 to 5 test these where they first matter.
+| What | Result |
+|---|---|
+| Built from nothing: a copy of the committed files, no database, then `pnpm install` and `pnpm demo` | Works, and Ctrl+C leaves nothing running |
+| Lint, types, production build | Clean. No secret key in the files that go to the browser |
+| Logic and components | 1,407 tests pass |
+| Database functions and access rules, on Postgres 17 and 19 | 186 tests pass. For the changes of a meal, every rule was broken on purpose once, and the tests noticed each |
+| Screens on a phone-sized Chrome, two phones at once, who gets in; against the production build | All 267 tests pass in one run |
+| Attacks on access, live updates and changes of a meal, in three rounds | Nobody gets in without an invited account, and another household can read or change nothing. The mistakes found are fixed, except for the limits in the README |
+| One whole day through all areas, calculated again from the raw recipes: buy, cook, serve, look at the numbers | Everything the planned days need is at home after shopping, a past day takes exactly its 25 foods out of the kitchen, and the calories match to the rounding |
+| Portions, with the starter recipes and made-up targets, 300 random weeks | Calories in range on every day. Protein within 5 g on 97.7, 99.6 and 100 % of the days (adult 1, adult 2, teen) |
+| Look and wording, by a reviewer who had not built it | Three rounds with 15, 14 and 1 findings, all fixed |
+
+**Only tested with fixed sample answers:** everything the AI does, that is reading photos of food, labels and recipes, searching recipes online, writing one, and typed meals. A pasted recipe link is read for real. How well a real model reads your labels and your fridge, nobody knows yet.
+
+**Never tested:** a hosted Supabase project, real Google accounts, Vercel, Safari, a real iPhone with its camera and its photo format, VoiceOver, and the checks on GitHub. Nothing has been pushed. The steps in [`setup/README.md`](setup/README.md) say where each of these is looked at first.
 
 ## 8. Cost
 
