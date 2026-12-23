@@ -375,7 +375,7 @@
     color: var(--color-white);
   }
   /* Over an open sheet it would cover rows, so it moves to the top. */
-  body:has(.sheet) .toast {
+  body:has(.sheet:not([data-ending-style])) .toast {
     inset: calc(env(safe-area-inset-top) + 8px) 0 auto;
   }
   .toast .link {
