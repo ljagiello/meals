@@ -1305,7 +1305,7 @@ export const RECIPES = {
       },
       {
         title: "Brown the turkey",
-        text: "Heat 1 tbsp olive oil in a large pot over medium-high heat. Fry 450 g ground turkey, breaking it up, until nothing is pink.",
+        text: "Heat 1 tbsp olive oil in a large pot over medium-high heat. Fry 450 g ground turkey, breaking it up, until nothing is pink and it is 165°F inside.",
         minutes: 7,
       },
       {
@@ -1440,7 +1440,7 @@ export const RECIPES = {
       },
       {
         title: "Brown the beef",
-        text: "Turn up the heat. Add 500 g ground beef and 2 cloves garlic, chopped. Break up the meat and fry until nothing is pink.",
+        text: "Turn up the heat. Add 500 g ground beef and 2 cloves garlic, chopped. Break up the meat and fry until nothing is pink and it is 160°F inside.",
         minutes: 7,
       },
       {
@@ -1777,7 +1777,7 @@ export const RECIPES = {
       },
       {
         title: "Brown the pork",
-        text: "Fry 500 g ground pork and the onion in a wide, deep pan with a lid over medium-high heat, breaking up the meat, until nothing is pink.",
+        text: "Fry 500 g ground pork and the onion in a wide, deep pan with a lid over medium-high heat, breaking up the meat, until nothing is pink and it is 160°F inside.",
         minutes: 8,
       },
       {

@@ -1,7 +1,7 @@
 -- Foods from USDA FoodData Central (public domain, https://fdc.nal.usda.gov), read through its public API and its website on 2026-12-22. Values per 100 g.
 -- Carbohydrate is USDA's "by difference" minus fiber. Generated: change src/content/foods.ts and write a new migration, not this file.
 
--- generic: the everyday foods of src/content/foods.ts, as bought. Foods that share a USDA entry (onions and red onion) have one row.
+-- generic: the everyday foods of src/content/foods.ts, as bought. Foods that share a USDA entry have one row: "Onions, red onion".
 -- measures: USDA's household portions of the part that is eaten.
 insert into public.reference_foods (fdc_id, name, kind, category, kcal, protein_g, carbs_g, fat_g, fiber_g, sat_fat_g, sugars_g, sodium_mg, measures) values
   (170379, 'Broccoli', 'generic', 'vegetable', 34, 2.82, 4.04, 0.37, 2.6, 0.11, 1.7, 33, '[{"unit":"cup","grams":91}]'),
@@ -27,9 +27,9 @@ insert into public.reference_foods (fdc_id, name, kind, category, kcal, protein_
   (172233, 'Dill', 'generic', 'vegetable', 43, 3.46, 4.92, 1.12, 2.1, 0.06, null, 61, '[{"unit":"cup","grams":8.9}]'),
   (172232, 'Basil', 'generic', 'vegetable', 23, 3.15, 1.05, 0.64, 1.6, 0.04, 0.3, 4, '[{"unit":"tbsp","grams":2.6}]'),
   (169994, 'Chives', 'generic', 'vegetable', 30, 3.27, 1.85, 0.73, 2.5, 0.15, 1.85, 3, '[{"unit":"tbsp","grams":3}]'),
-  (170000, 'Onions', 'generic', 'vegetable', 40, 1.1, 7.64, 0.1, 1.7, 0.04, 4.24, 4, '[{"unit":"piece","grams":110},{"unit":"cup","grams":160}]'),
+  (170000, 'Onions, red onion', 'generic', 'vegetable', 40, 1.1, 7.64, 0.1, 1.7, 0.04, 4.24, 4, '[{"unit":"piece","grams":110},{"unit":"cup","grams":160}]'),
   (169230, 'Garlic', 'generic', 'vegetable', 149, 6.36, 31, 0.5, 2.1, 0.09, 1, 17, '[{"unit":"clove","grams":3}]'),
-  (170457, 'Tomatoes', 'generic', 'vegetable', 18, 0.88, 2.69, 0.2, 1.2, 0.03, 2.63, 5, '[{"unit":"piece","grams":123},{"unit":"cup","grams":180}]'),
+  (170457, 'Tomatoes, cherry tomatoes', 'generic', 'vegetable', 18, 0.88, 2.69, 0.2, 1.2, 0.03, 2.63, 5, '[{"unit":"piece","grams":123},{"unit":"cup","grams":180}]'),
   (170026, 'Potatoes', 'generic', 'vegetable', 77, 2.05, 15.4, 0.09, 2.1, 0.03, 0.82, 6, '[{"unit":"piece","grams":213}]'),
   (168482, 'Sweet potatoes', 'generic', 'vegetable', 86, 1.57, 17.1, 0.05, 3, 0.02, 4.18, 55, '[{"unit":"piece","grams":130}]'),
   (171705, 'Avocado', 'generic', 'fruit', 160, 2, 1.83, 14.7, 6.7, 2.13, 0.66, 7, '[{"unit":"piece","grams":201}]'),
@@ -80,7 +80,7 @@ insert into public.reference_foods (fdc_id, name, kind, category, kcal, protein_
   (172688, 'Whole wheat bread', 'generic', 'grain', 252, 12.4, 36.7, 3.5, 6, 0.72, 4.34, 455, '[{"unit":"slice","grams":32}]'),
   (174924, 'White bread', 'generic', 'grain', 266, 8.85, 46.7, 3.33, 2.7, 0.7, 5.67, 490, '[{"unit":"slice","grams":29}]'),
   (172684, 'Rye bread', 'generic', 'grain', 259, 8.5, 42.5, 3.3, 5.8, 0.63, 3.85, 603, '[{"unit":"slice","grams":32}]'),
-  (172675, 'Sourdough bread', 'generic', 'grain', 272, 10.8, 49.7, 2.42, 2.2, 0.53, 4.62, 602, '[]'),
+  (172675, 'Sourdough bread, baguette', 'generic', 'grain', 272, 10.8, 49.7, 2.42, 2.2, 0.53, 4.62, 602, '[]'),
   (174899, 'Bagels', 'generic', 'grain', 264, 10.6, 50.8, 1.32, 1.6, 0.36, 8.43, 422, '[{"unit":"piece","grams":99}]'),
   (172796, 'Burger buns', 'generic', 'grain', 279, 9.77, 48.3, 3.91, 1.8, 0.84, 7.28, 494, '[{"unit":"piece","grams":44}]'),
   (175037, 'Flour tortillas', 'generic', 'grain', 306, 8.2, 45.9, 7.99, 3.5, 2.92, 3.71, 736, '[{"unit":"piece","grams":49}]'),
@@ -88,7 +88,7 @@ insert into public.reference_foods (fdc_id, name, kind, category, kcal, protein_
   (174916, 'Whole wheat pitas', 'generic', 'grain', 262, 9.8, 49.8, 1.71, 6.1, 0.21, 2.87, 421, '[{"unit":"piece","grams":64}]'),
   (168877, 'Jasmine rice', 'generic', 'grain', 365, 7.13, 78.7, 0.66, 1.3, 0.18, 0.12, 5, '[{"unit":"cup","grams":185}]'),
   (169703, 'Brown rice', 'generic', 'grain', 367, 7.54, 72.6, 3.2, 3.6, 0.59, 0.66, 5, '[{"unit":"cup","grams":185}]'),
-  (169736, 'Pasta', 'generic', 'grain', 371, 13, 71.5, 1.51, 3.2, 0.28, 2.67, 6, '[]'),
+  (169736, 'Pasta, spaghetti', 'generic', 'grain', 371, 13, 71.5, 1.51, 3.2, 0.28, 2.67, 6, '[]'),
   (169738, 'Whole wheat spaghetti', 'generic', 'grain', 352, 13.9, 64.2, 2.93, 9.2, 0.43, 2.74, 6, '[]'),
   (169731, 'Egg noodles', 'generic', 'grain', 384, 14.2, 68, 4.44, 3.3, 1.18, 1.88, 21, '[]'),
   (169742, 'Rice noodles', 'generic', 'grain', 364, 5.95, 78.6, 0.56, 1.6, 0.15, 0.12, 182, '[]'),
