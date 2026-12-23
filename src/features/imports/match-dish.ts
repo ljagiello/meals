@@ -186,15 +186,17 @@ function isHowManyOpen({ name, count, size }: TypedFood, dish: Dish) {
   const [what = ""] = name.toLowerCase().split(/,| \(| with | on | in | from /);
   const many = /[a-z]+s$/.exec(what.trim())?.[0];
   const [one] = nameWords(many ?? "");
-  const start = startOf(dish)?.toLowerCase() ?? "";
+  const start =
+    startOf(dish)
+      ?.toLowerCase()
+      .split(/[^a-z]+/) ?? [];
   return (
     count === 1 &&
     size === "not_said" &&
     many !== undefined &&
     one !== undefined &&
     one !== many &&
-    !start.includes(many) &&
-    start.includes(one)
+    start.some((word) => word.endsWith(one))
   );
 }
 
@@ -218,7 +220,7 @@ export function portionOf(dishes: Dish[], food: TypedFood): Portion | null {
   const isEggs =
     /^Omelet or scrambled/.test(dish.name) &&
     !/\bom[ea]?l[ea]?t/i.test(food.name) &&
-    (food.count > 1 || /\begg\b/i.test(food.name));
+    (food.count > 1 ? /\beggs?\b/i : /\bscrambled egg\b/i).test(food.name);
   if (isEggs && usual)
     return {
       small: null,

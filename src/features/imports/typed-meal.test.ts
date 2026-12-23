@@ -123,6 +123,8 @@ describe("what counts", () => {
     ["3 scrambled eggs", 200, 350],
     ["1 scrambled egg", 60, 130],
     ["2 omelets", 350, 600],
+    ["scrambled eggs", 150, 300],
+    ["1 egg scramble", 150, 300],
     ["2 breadsticks", 200, 450],
     ["10 wings", 450, 900],
     ["10 buffalo wings", 600, 1200],
@@ -143,6 +145,7 @@ describe("what counts", () => {
       "a taco",
       "nachos",
       "fries",
+      "mashed potatos",
       "wings",
     ])
       expect(portionOf(dishes, food(typed)), typed).not.toBeNull();
