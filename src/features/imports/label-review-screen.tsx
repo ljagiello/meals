@@ -27,7 +27,6 @@ import {
   addLabel,
   confirmField,
   type LabelForm,
-  labelForm,
   missingInLabel,
   NUTRIENT_NAMES,
   openFields,
@@ -37,7 +36,6 @@ import {
   tableOf,
 } from "./label-form";
 import { discardImport, SAVED_BEFORE, saveReview } from "./save-review";
-import type { LabelReview } from "./stored-draft";
 import type { ImportState } from "./use-import";
 import { useOneByOne } from "./use-one-by-one";
 
@@ -51,7 +49,7 @@ export function LabelReviewScreen({
   typed = false,
 }: {
   about: ImportState;
-  labels: LabelReview[];
+  labels: LabelForm[];
   typed?: boolean;
 }) {
   const router = useRouter();
@@ -117,14 +115,14 @@ function OneLabel({
   onSkip,
 }: {
   about: ImportState;
-  label: LabelReview;
+  label: LabelForm;
   place: string | null;
   button: string;
   isSaving: boolean;
   onDone: (form: LabelForm) => void;
   onSkip?: () => void;
 }) {
-  const [form, setForm] = useState(() => labelForm(label));
+  const [form, setForm] = useState(label);
   // They keep their place while they are answered.
   const [first] = useState(form.toCheck);
   const open = openFields(form);
@@ -458,7 +456,10 @@ const LabelText = ({
   </label>
 );
 
-/** A number as printed: "0" and "<0.5" are answers too. Empty = cannot be read. */
+/**
+ * A number as printed: "0" is an answer too. Like every number in the app, a tap empties the field and shows the old number behind
+ * it, so a new number never lands next to the old one. Leaving it empty changes nothing.
+ */
 function LabelNumber({
   label,
   value,
@@ -474,27 +475,33 @@ function LabelNumber({
 }) {
   /** null = nobody is typing. */
   const [text, setText] = useState<string | null>(null);
-  const shown =
-    value === null ? "" : `${isLess ? "<" : ""}${value} ${unit}`.trim();
+  const [before, setBefore] = useState(value);
+  const shown = (number: number | null) =>
+    number === null
+      ? ""
+      : `${isLess && number === value ? "<" : ""}${number} ${unit}`.trim();
   return (
     <input
-      className="h-11 w-15 flex-none text-right text-accent tabular-nums placeholder:text-accent"
+      className="h-11 w-15 flex-none text-right text-accent tabular-nums"
       inputMode="decimal"
       enterKeyHint="done"
       autoComplete="off"
       aria-label={label}
-      placeholder="–"
-      value={text ?? shown}
-      onFocus={(event) => {
-        setText(value === null ? "" : String(value));
-        const input = event.currentTarget;
-        requestAnimationFrame(() => input.select());
+      placeholder={shown(before) || "–"}
+      value={text ?? shown(value)}
+      onFocus={() => {
+        setBefore(value);
+        setText("");
       }}
       onBlur={() => setText(null)}
       onChange={(event) => {
         const next = event.currentTarget.value;
         setText(next);
-        onChange(parsePrintedNumber(next.replace(/^,/, "0,")));
+        onChange(
+          next.trim()
+            ? parsePrintedNumber(next.replace(/^\s*[.,]/, "0."))
+            : before,
+        );
       }}
       onKeyDown={(event) => {
         if (event.key === "Enter") event.currentTarget.blur();

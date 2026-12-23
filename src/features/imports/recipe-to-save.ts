@@ -12,7 +12,8 @@ import type { RecipeReview, ReviewLine } from "./stored-draft";
 import type { ImportState } from "./use-import";
 
 const COUNTED = new Set<Aisle>(["produce", "bakery", "dairy_eggs", "canned"]);
-function questionText({ question, newFood, unit }: ReviewLine): string | null {
+function questionText(line: ReviewLine): string | null {
+  const { question, food, newFood, unit } = line;
   switch (question) {
     case "none":
       return null;
@@ -21,7 +22,9 @@ function questionText({ question, newFood, unit }: ReviewLine): string | null {
     case "which":
       return "Which one?";
     case "amount":
-      return unit === "piece" || (newFood && COUNTED.has(newFood.aisle))
+      return unit === "piece" ||
+        food.measures.some((measure) => measure.unit === "piece") ||
+        (newFood && COUNTED.has(newFood.aisle))
         ? "How many?"
         : "How much?";
   }
@@ -56,6 +59,8 @@ export function formOf(
             preparation: line.preparation,
             optional: line.optional,
             question: questionText(line),
+            source: line.question === "none" ? null : line.text,
+            similar: line.similar.map((food) => ({ ...food, isNew: false })),
           }),
           key: keyOf(part, i),
         }),

@@ -11,7 +11,7 @@ import { BackBar, End, Heading, Page } from "@/ui/page";
 import { Row } from "@/ui/row";
 import { useToast } from "@/ui/toast";
 import { CancelReview } from "./cancel-review";
-import { emptyLabel } from "./label-form";
+import { emptyLabel, type LabelForm, labelForm } from "./label-form";
 import { LabelReviewScreen } from "./label-review-screen";
 import { importMessage } from "./messages";
 import { MAX_PHOTOS, MAX_TEXT } from "./new-import";
@@ -50,7 +50,12 @@ export function ImportScreen({ id }: { id: string }) {
       if (data.draft?.type === "recipe")
         return <RecipeReviewScreen about={data} recipes={data.draft.recipes} />;
       if (data.draft?.type === "product")
-        return <LabelReviewScreen about={data} labels={data.draft.labels} />;
+        return (
+          <LabelReviewScreen
+            about={data}
+            labels={data.draft.labels.map(labelForm)}
+          />
+        );
       return <StockReview importId={id} />;
   }
 }
@@ -125,7 +130,7 @@ function Failed({ about }: { about: ImportState }) {
   const toast = useToast();
   const { refetch } = useImport(id);
   const { start, isStarting } = useStartImport();
-  const [typing, setTyping] = useState(false);
+  const [typed, setTyped] = useState<LabelForm | null>(null);
   const again = useMutation({
     mutationFn: async () => {
       const response = await fetch(`/api/imports/${id}`, { method: "POST" });
@@ -137,11 +142,10 @@ function Failed({ about }: { about: ImportState }) {
       toast({ text: "Nothing was sent. Check the connection and try again." }),
   });
 
-  if (typing && kind === "product")
-    return <LabelReviewScreen about={about} labels={[emptyLabel()]} typed />;
+  if (typed) return <LabelReviewScreen about={about} labels={[typed]} typed />;
 
   const byHand = () => {
-    if (kind === "product" && !productId) return setTyping(true);
+    if (kind === "product" && !productId) return setTyped(emptyLabel());
     // What failed is not needed any more. If this fails, it only stays in the list of open imports.
     discardImport(id).catch(() => {});
     router.push(

@@ -12,13 +12,22 @@ import type { Home, ImportRow } from "./read-import.ts";
 type Db = SupabaseClient<Database>;
 const Measures = z.array(Measure);
 
+/** The weight of a whole onion as it is bought also says how much "1 onion" is in a recipe. */
+const withPiece = (measures: Measure[], grams: number | null): Measure[] =>
+  grams && !measures.some(({ unit }) => unit === "piece")
+    ? [
+        ...measures,
+        { unit: "piece", grams: Math.round(grams), source: "estimate" },
+      ]
+    : measures;
+
 /** Everything the matching needs. */
 async function loadFoods(db: Db): Promise<FoodIndex> {
   const [products, aliases] = await Promise.all([
     db
       .from("products")
       .select(
-        "id, name, brand, barcode, density_g_per_ml, protein_g, is_staple, location, archived_at, product_measures (unit, grams, source)",
+        "id, name, brand, barcode, density_g_per_ml, protein_g, piece_g, usable_fraction, is_staple, location, archived_at, product_measures (unit, grams, source)",
       )
       .order("name"),
     db.from("product_aliases").select("alias, product_id"),
@@ -33,7 +42,10 @@ async function loadFoods(db: Db): Promise<FoodIndex> {
         name: row.name,
         brand: row.brand,
         barcode: row.barcode,
-        measures: Measures.parse(row.product_measures),
+        measures: withPiece(
+          Measures.parse(row.product_measures),
+          row.piece_g && row.piece_g * row.usable_fraction,
+        ),
         densityGPerMl: row.density_g_per_ml,
         proteinPer100g: row.protein_g,
         isStaple: row.is_staple,

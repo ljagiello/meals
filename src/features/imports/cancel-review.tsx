@@ -3,7 +3,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useSheet } from "@/features/kitchen/use-sheet";
 import { failureText } from "@/lib/outcome";
 import { Sheet } from "@/ui/sheet";
 import { useToast } from "@/ui/toast";
@@ -17,7 +17,7 @@ export function CancelReview({
   importId: string;
   backTo: Route;
 }) {
-  const [asking, setAsking] = useState(false);
+  const sheet = useSheet<true>();
   const router = useRouter();
   const toast = useToast();
   const client = useQueryClient();
@@ -31,12 +31,12 @@ export function CancelReview({
   });
   return (
     <>
-      <button type="button" className="link" onClick={() => setAsking(true)}>
+      <button type="button" className="link" onClick={() => sheet.show(true)}>
         Cancel
       </button>
       <Sheet
-        open={asking}
-        onClose={() => setAsking(false)}
+        open={sheet.open}
+        onClose={sheet.close}
         title="Throw this away?"
         closeLabel="Keep it"
       >

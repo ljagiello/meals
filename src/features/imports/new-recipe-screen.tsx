@@ -5,6 +5,7 @@ import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { z } from "zod";
+import { useSheet } from "@/features/kitchen/use-sheet";
 import { NotLoaded } from "@/features/recipes/not-loaded";
 import { useRecipeList } from "@/features/recipes/use-recipe-list";
 import { createClient } from "@/lib/supabase/client";
@@ -99,7 +100,7 @@ const Found = z.discriminatedUnion("ok", [
 function ForWords({ words }: { words: string }) {
   const { rows } = useRecipeList(words);
   const { start, isStarting } = useStartImport();
-  const [wishing, setWishing] = useState(false);
+  const wish = useSheet<true>();
   const [highProtein, setHighProtein] = useState(false);
   const search = useMutation({
     mutationFn: async () => {
@@ -159,13 +160,13 @@ function ForWords({ words }: { words: string }) {
           Search the web
         </Row>
       )}
-      <Row action="Write" onClick={() => setWishing(true)}>
+      <Row action="Write" onClick={() => wish.show(true)}>
         Write one with AI
       </Row>
       <TypeIn title={words} />
       <Sheet
-        open={wishing}
-        onClose={() => setWishing(false)}
+        open={wish.open}
+        onClose={wish.close}
         title={words}
         closeLabel="Cancel"
       >
