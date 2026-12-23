@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useEffect, useEffectEvent, useRef } from "react";
+import type { ReactNode } from "react";
 
 /** The "+" line for adding or looking for something. `after` sits on its right, such as a photo button. */
 export function AddField({
@@ -63,26 +63,20 @@ export function PhotoButton({
   multiple?: boolean;
   onPhotos: (files: File[]) => void;
 }) {
-  const input = useRef<HTMLInputElement>(null);
-  const take = () => {
-    const files = [...(input.current?.files ?? [])];
-    if (input.current) input.current.value = "";
-    if (files.length > 0) onPhotos(files);
-  };
-  const takeEarly = useEffectEvent(take);
-  // A photo can be chosen before the page listens, on a slow connection for example. It is waiting in the input.
-  useEffect(() => takeEarly(), []);
   return (
     <label className={`${className} relative focus-within:outline-2`}>
       {children}
       <input
-        ref={input}
         type="file"
         className="absolute size-px opacity-0"
         accept="image/jpeg,image/png,image/webp"
         capture={camera ? "environment" : undefined}
         multiple={multiple}
-        onChange={take}
+        onChange={(event) => {
+          const files = [...(event.currentTarget.files ?? [])];
+          event.currentTarget.value = "";
+          if (files.length > 0) onPhotos(files);
+        }}
       />
     </label>
   );
