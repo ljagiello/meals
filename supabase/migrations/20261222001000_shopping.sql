@@ -47,37 +47,9 @@ alter table public.shopping_items
 alter table public.shopping_lists add column answers jsonb not null default '{}';
 create index shopping_items_suggested_store_id_idx on public.shopping_items (suggested_store_id);
 
--- As before, with one more step: a suggestion stays what it was. Without it, one move or tick changed "where similar things are bought"
--- and with it the shop of other lines, while somebody was reading them. New at the end: before_g, frozen_g, location, closed_at.
-create or replace view public.shopping_lines with (security_invoker = true) as
-with own as (
-  select i.id, i.list_id, coalesce(i.store_id,
-           (select u.store_id from public.product_stores u where u.product_id = i.product_id order by u.last_used_at desc, u.store_id limit 1),
-           (select o.store_id from public.shopping_items o where i.product_id is null and o.product_id is null and lower(o.label) = lower(i.label) and o.store_id is not null order by o.updated_at desc, o.id limit 1)) as store_id,
-         (select u.store_id from public.product_stores u join public.products q on q.id = u.product_id where q.aisle = i.aisle and i.aisle <> 'other'
-          group by u.store_id order by count(*) desc, max(u.last_used_at) desc, u.store_id limit 1) as similar_id
-  from public.shopping_items i
-), longest as (
-  select distinct on (o.list_id) o.list_id, coalesce(o.store_id, o.similar_id) as store_id from own o where coalesce(o.store_id, o.similar_id) is not null
-  group by o.list_id, coalesce(o.store_id, o.similar_id) order by o.list_id, count(*) desc, coalesce(o.store_id, o.similar_id)
-)
-select i.id, i.household_id, i.list_id, i.source, i.state, i.product_id, i.label, i.aisle, st.id as store_id, i.need_g, i.bought_g, i.note, i.checked_at, i.checked_by, i.updated_at,
-       st.name as store_name, st.position as store_position, o.store_id is null as is_suggested_store, coalesce(ps.pack_g, p.pack_g) as pack_g, p.piece_g, p.density_g_per_ml,
-       -- false on a ticked line = "bought, not needed now": every meal that wanted it was cancelled or replaced
-       i.source <> 'plan' or exists (
-         select 1 from public.planned_meals m
-         left join public.planned_components c on c.planned_meal_id = m.id left join public.recipe_ingredients ri on ri.component_id = c.recipe_component_id
-         left join public.planned_boosters b on b.planned_meal_id = m.id
-         where m.status <> 'cancelled' and m.date = any (l.dates) and i.product_id in (ri.product_id, b.product_id)) as is_needed,
-       i.before_g, i.frozen_g, p.location, l.closed_at
-from public.shopping_items i
-join public.shopping_lists l on l.id = i.list_id
-join own o on o.id = i.id
-left join longest lo on lo.list_id = i.list_id
-left join public.products p on p.id = i.product_id
-left join public.stores st on st.id = coalesce(o.store_id, i.suggested_store_id, o.similar_id, lo.store_id, (select f.id from public.stores f where f.household_id = i.household_id order by f.position, f.name limit 1))
-left join public.product_stores ps on ps.product_id = i.product_id and ps.store_id = st.id;
+-- The view shopping_lines and sync_shopping_list(), which use all this, are in 20261222002000_open_amounts.sql.
 
+-- New lines keep the shop suggested for them now.
 create function private.keep_suggestions(p_list_id uuid) returns void
 language sql volatile security invoker set search_path = '' as $$
   with l as materialized (       -- once for the whole list, not once for every line
@@ -87,35 +59,6 @@ language sql volatile security invoker set search_path = '' as $$
   from l
   where l.id = i.id and i.list_id = p_list_id and i.suggested_store_id is null
 $$;
-
--- As before; new lines keep the shop suggested for them now.
-create or replace function public.sync_shopping_list() returns void
-language plpgsql security invoker set search_path = '' as $$
-declare v_list public.shopping_lists;
-begin
-  perform private.lock_household();
-  perform private.settle();
-  select * into v_list from public.shopping_lists where closed_at is null for update;
-  if not found then return; end if;
-  with h as materialized (
-    select * from private.home_check(v_list.dates) x where x.state <> 'have'
-  ), gone as (       -- no longer needed and nothing bought
-    delete from public.shopping_items i where i.list_id = v_list.id and i.source <> 'manual' and i.checked_at is null
-      and not exists (select 1 from h where h.product_id = i.product_id)
-  ), settled as (    -- bought or typed in by hand, and nothing more is needed
-    update public.shopping_items i set need_g = i.bought_g where i.list_id = v_list.id and (i.source = 'manual' or i.checked_at is not null)
-      and i.product_id is not null and i.need_g <> i.bought_g and not exists (select 1 from h where h.product_id = i.product_id)
-  )
-  insert into public.shopping_items as si (list_id, source, state, product_id, label, aisle, need_g)
-    select v_list.id, h.source, case h.state when 'missing' then 'buy' else 'check' end, h.product_id, h.name, h.aisle, ceil(h.short_g / 5) * 5 from h
-  on conflict (list_id, product_id) do update
-    -- what is short now, on top of what this list already brought home (that is part of the stock by now)
-    set need_g = si.bought_g + case when si.checked_at is not null and excluded.state = 'check' then 0 else excluded.need_g end,
-        label = excluded.label, aisle = excluded.aisle,
-        state = case when si.checked_at is null then excluded.state else si.state end,
-        source = case when si.source = 'manual' then 'manual' else excluded.source end;
-  perform private.keep_suggestions(v_list.id);
-end $$;
 
 -- ---------------------------------------------------------------------------------------------------------------------
 -- Stock as it was, for undo

@@ -67,7 +67,9 @@ language sql stable security invoker set search_path = '' as $$
   from judged
 $$;
 
--- As before. New at the end: amount_open. need_g is then only what is known, often 0.
+-- As in the first file, with one more step: a suggestion stays what it was. Without it, one move or tick changed "where similar things are bought"
+-- and with it the shop of other lines, while somebody was reading them. New at the end: before_g, frozen_g, location, closed_at, amount_open.
+-- With amount_open, need_g is only what is known, often 0.
 create or replace view public.shopping_lines with (security_invoker = true) as
 with own as (
   select i.id, i.list_id, coalesce(i.store_id,
@@ -99,7 +101,7 @@ left join public.products p on p.id = i.product_id
 left join public.stores st on st.id = coalesce(o.store_id, i.suggested_store_id, o.similar_id, lo.store_id, (select f.id from public.stores f where f.household_id = i.household_id order by f.position, f.name limit 1))
 left join public.product_stores ps on ps.product_id = i.product_id and ps.store_id = st.id;
 
--- As before; food that is at home and has an open amount is asked for once: "maybe at home".
+-- As in the first file; new lines keep the shop suggested for them now, and food that is at home and has an open amount is asked for once: "maybe at home".
 create or replace function public.sync_shopping_list() returns void
 language plpgsql security invoker set search_path = '' as $$
 declare v_list public.shopping_lists;
