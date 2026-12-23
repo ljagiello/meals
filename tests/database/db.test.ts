@@ -3870,6 +3870,7 @@ for (const [label, make] of [
                     gramsSource: "measure",
                     preparation: "chopped",
                     optional: true,
+                    amountOpen: false,
                   },
                 ],
               },
