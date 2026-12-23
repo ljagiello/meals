@@ -5,7 +5,7 @@ import type { Eater } from "@/lib/household";
 import { createClient } from "@/lib/supabase/server";
 import { isDate, type Period, periodOf } from "./period";
 import type { Day, Slot, Source } from "./summary";
-import { USUAL_DAYS } from "./summary";
+import { daysMissingFood, USUAL_DAYS } from "./summary";
 import type { TargetVersion } from "./targets";
 
 type Query = { [key: string]: string | string[] | undefined };
@@ -54,41 +54,51 @@ const toTarget = (row: {
 export async function loadNutrition(person: Eater, { from, to }: Period) {
   const supabase = await createClient();
   const whose = { p_eater_id: person.id };
-  const [totals, slots, sources, targets, missing, planned, eaten] =
-    await Promise.all([
-      supabase
-        .rpc("day_totals", {
-          p_from: addDays(to, 1 - USUAL_DAYS),
-          p_to: to,
-          ...whose,
-        })
-        .order("date"),
-      supabase.rpc("day_slots", { p_from: from, p_to: to, ...whose }),
-      supabase.rpc("protein_sources", { p_from: from, p_to: to, ...whose }),
-      supabase.from("eater_targets").select().eq("eater_id", person.id),
-      supabase
-        .from("products")
-        .select("id, name, recipe_ingredients(count)")
-        .eq("nutrition_source", "missing")
-        .is("archived_at", null)
-        .order("name"),
-      supabase
-        .from("planned_meal_eaters")
-        .select("date")
-        .eq("eater_id", person.id)
-        .order("date")
-        .limit(1),
-      supabase
-        .from("intake_meals")
-        .select("date")
-        .eq("eater_id", person.id)
-        .order("date")
-        .limit(1),
-    ]);
+  const [
+    totals,
+    slots,
+    sources,
+    missingFood,
+    targets,
+    missing,
+    planned,
+    eaten,
+  ] = await Promise.all([
+    supabase
+      .rpc("day_totals", {
+        p_from: addDays(to, 1 - USUAL_DAYS),
+        p_to: to,
+        ...whose,
+      })
+      .order("date"),
+    supabase.rpc("day_slots", { p_from: from, p_to: to, ...whose }),
+    supabase.rpc("protein_sources", { p_from: from, p_to: to, ...whose }),
+    supabase.rpc("missing_food", { p_from: from, p_to: to, ...whose }),
+    supabase.from("eater_targets").select().eq("eater_id", person.id),
+    supabase
+      .from("products")
+      .select("id, name, recipe_ingredients(count)")
+      .eq("nutrition_source", "missing")
+      .is("archived_at", null)
+      .order("name"),
+    supabase
+      .from("planned_meal_eaters")
+      .select("date")
+      .eq("eater_id", person.id)
+      .order("date")
+      .limit(1),
+    supabase
+      .from("intake_meals")
+      .select("date")
+      .eq("eater_id", person.id)
+      .order("date")
+      .limit(1),
+  ]);
   for (const { error } of [
     totals,
     slots,
     sources,
+    missingFood,
     targets,
     missing,
     planned,
@@ -96,6 +106,8 @@ export async function loadNutrition(person: Eater, { from, to }: Period) {
   ])
     if (error) throw error;
 
+  // Only for the days that are shown: the usual range does not ask.
+  const heavy = daysMissingFood(missingFood.data ?? []);
   const days = (totals.data ?? []).map(
     (row): Day => ({
       date: row.date,
@@ -106,7 +118,7 @@ export async function loadNutrition(person: Eater, { from, to }: Period) {
       proteinLow: row.protein_low,
       proteinHigh: row.protein_high,
       estimated: row.estimated > 0,
-      atLeast: row.label === "at_least",
+      atLeast: row.unknown > 0 || heavy.has(row.date),
       fiberPartial: row.fiber_partial,
     }),
   );
@@ -132,7 +144,7 @@ export async function loadNutrition(person: Eater, { from, to }: Period) {
       }),
     ),
     targets: (targets.data ?? []).map(toTarget),
-    /** Foods the recipes use come first: they are the ones that make a day "at least". */
+    /** Foods the recipes use come first: they are the ones that can make a day "at least". */
     foodsWithoutNutrition: (missing.data ?? [])
       .map(({ id, name, recipe_ingredients: used }) => ({
         id,
@@ -190,13 +202,16 @@ export async function loadDay(
   if (!isDate(date) || date >= today) return null;
   const supabase = await createClient();
   const range = { p_from: date, p_to: date, p_eater_id: person.id };
-  const [slots, totals, dishes] = await Promise.all([
+  const [slots, totals, missingFood, dishes] = await Promise.all([
     supabase.rpc("day_slots", range),
     supabase.rpc("day_totals", range).single(),
+    supabase.rpc("missing_food", range),
     supabase.from("planned_meals").select("id, title").eq("date", date),
   ]);
-  for (const { error } of [slots, totals, dishes]) if (error) throw error;
+  for (const { error } of [slots, totals, missingFood, dishes])
+    if (error) throw error;
   if (!totals.data) return null;
+  const canMatter = daysMissingFood(missingFood.data ?? []).size > 0;
   const dishOf = new Map(dishes.data?.map(({ id, title }) => [id, title]));
   const order = ["breakfast", "lunch", "dinner"];
   const meals = (slots.data ?? [])
@@ -217,7 +232,7 @@ export async function loadDay(
         state: row.state,
         title,
         estimated: row.is_estimate,
-        atLeast: row.missing_count > 0,
+        atLeast: canMatter && row.missing_count > 0,
         kcal: row.kcal,
         proteinG: row.protein_g,
         carbsG: row.total_carbs_g,
@@ -239,7 +254,7 @@ export async function loadDay(
       proteinLow: total.protein_low,
       proteinHigh: total.protein_high,
       estimated: total.estimated > 0,
-      atLeast: total.label === "at_least",
+      atLeast: total.unknown > 0 || canMatter,
       fiberPartial: total.fiber_partial,
     },
   };

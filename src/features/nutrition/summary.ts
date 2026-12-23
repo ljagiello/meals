@@ -12,7 +12,7 @@ export type Day = {
   proteinLow: number | null;
   proteinHigh: number | null;
   estimated: boolean;
-  /** Some food has no nutrition yet, or nobody knows what one of the meals was. */
+  /** So much food has no nutrition yet that it can matter, or nobody knows what one of the meals was. */
   atLeast: boolean;
   fiberPartial: boolean;
 };
@@ -24,9 +24,27 @@ export type Slot = {
   kcal: number | null;
 };
 
-export const PAST_DAYS_NEEDED = 14;
+const PAST_DAYS_NEEDED = 14;
 export const USUAL_DAYS = 56;
 const MACRO_DAYS_NEEDED = 4;
+
+/** Less food without nutrition than this, for one person on one day, cannot matter: a few leaves of basil. */
+const SMALL_G = 15;
+
+/**
+ * The days on which food without nutrition can matter, all of it added up. Rows of one person from missing_food().
+ * A weight nobody can tell (null) counts too.
+ */
+export function daysMissingFood(
+  rows: { date: IsoDate; grams: number | null }[],
+): Set<IsoDate> {
+  const perDay = new Map<IsoDate, number>();
+  for (const { date, grams } of rows)
+    perDay.set(date, (perDay.get(date) ?? 0) + (grams ?? SMALL_G));
+  return new Set(
+    [...perDay].filter(([, grams]) => grams >= SMALL_G).map(([date]) => date),
+  );
+}
 
 const mean = (list: number[]): number | null =>
   list.length === 0 ? null : list.reduce((sum, n) => sum + n, 0) / list.length;

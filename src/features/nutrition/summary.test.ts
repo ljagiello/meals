@@ -3,6 +3,7 @@ import {
   averages,
   coverage,
   type Day,
+  daysMissingFood,
   type Slot,
   type Source,
   shares,
@@ -59,6 +60,25 @@ test("one day with food without nutrition makes the average at least", () => {
   expect(averages([day(), day({ atLeast: true })]).atLeast).toBe(true);
   expect(averages([day(), day()]).atLeast).toBe(false);
   expect(averages([day(), { ...EMPTY, atLeast: true }]).atLeast).toBe(false);
+});
+
+test("food without nutrition counts from 15 g a day, all of it together", () => {
+  const rows = (...grams: (number | null)[]) =>
+    grams.map((g) => ({ date: "2026-12-01", grams: g }));
+  const counts = (...grams: (number | null)[]) =>
+    daysMissingFood(rows(...grams)).has("2026-12-01");
+  expect(counts()).toBe(false);
+  expect(counts(14.9)).toBe(false);
+  expect(counts(15)).toBe(true);
+  expect(counts(200)).toBe(true);
+  // Several small ones: every one is under the limit, together they are not.
+  expect(counts(5, 5, 4.9)).toBe(false);
+  expect(counts(5, 5, 5)).toBe(true);
+  expect(counts(null)).toBe(true);
+  // Two days are not added up.
+  expect(
+    daysMissingFood([...rows(10), { date: "2026-12-02", grams: 10 }]).size,
+  ).toBe(0);
 });
 
 test("no usual range with fewer than 14 past days", () => {

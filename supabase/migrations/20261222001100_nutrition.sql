@@ -61,6 +61,71 @@ language sql stable security invoker set search_path = '' as $$
   order by f.eater_id, sum(f.protein_g) desc, 4
 $$;
 
+-- How much food without nutrition was in what a person ate: what the numbers of day_slots() leave out. One row per meal that had some.
+-- grams: raw, as in the recipe. null = nobody can tell: a typed meal with an unknown word, or a recipe that changed since.
+-- A plate keeps how many ingredients had no nutrition, not which. They are the ones without nutrition now, then the heaviest of those
+-- that changed since that day: a label added later does not reach the numbers of past days, so its food is still missing there.
+create function public.missing_food(p_from date, p_to date, p_eater_id uuid default null)
+returns table (eater_id uuid, date date, slot text, grams numeric)
+language sql stable security invoker set search_path = '' as $$
+  with counted as (
+    select s.eater_id, s.date, s.slot, s.planned_meal_id, s.intake_meal_id, s.is_estimate,
+           exists (select 1 from public.intake_items x where x.intake_meal_id = s.intake_meal_id and x.kcal is not null) as has_items
+    from public.day_slots(p_from, p_to, p_eater_id) s
+    where s.kcal is not null and s.missing_count > 0
+  ), parts as (
+    -- recorded, then as planned. of_recipe: how much of the whole recipe one gram on the plate is
+    select c.eater_id, c.date, c.slot, x.grams, x.missing_count, part.recipe_component_id, part.of_recipe
+    from counted c
+    join public.intake_items x on x.intake_meal_id = c.intake_meal_id and x.kind = 'part' and x.missing_count > 0
+    left join lateral (
+      select pc.recipe_component_id, pc.batch_factor / pc.cooked_g as of_recipe
+      from public.intake_meals i join public.planned_components pc on pc.planned_meal_id = i.planned_meal_id
+      where i.id = x.intake_meal_id and pc.name = x.name order by pc.position limit 1
+    ) part on true
+    where c.has_items
+    union all
+    select c.eater_id, c.date, c.slot, o.grams, pc.missing_count, pc.recipe_component_id, pc.batch_factor / pc.cooked_g
+    from counted c
+    join public.portions o on o.planned_meal_id = c.planned_meal_id and o.eater_id = c.eater_id
+    join public.planned_components pc on pc.id = o.planned_component_id and pc.missing_count > 0
+    where c.intake_meal_id is null and not c.is_estimate
+  ), pieces as (
+    select p.eater_id, p.date, p.slot, case when i.found = p.missing_count then i.grams * p.of_recipe * p.grams end as grams
+    from parts p
+    cross join lateral (
+      select count(*) as found, coalesce(sum(x.grams), 0) as grams
+      from (select ri.grams
+            from public.recipe_ingredients ri join public.products pr on pr.id = ri.product_id
+            where ri.component_id = p.recipe_component_id and (pr.nutrition_source = 'missing' or private.local_date(pr.updated_at) >= p.date)
+            order by pr.nutrition_source = 'missing' desc, ri.grams desc nulls last
+            limit p.missing_count) x
+    ) i
+    union all
+    -- food on top, and sides
+    select c.eater_id, c.date, c.slot, x.grams
+    from counted c
+    join public.intake_items x on x.intake_meal_id = c.intake_meal_id and x.kind = 'extra' and (x.kcal is null or x.protein_g is null or x.missing_count > 0)
+    where c.has_items
+    union all
+    select c.eater_id, c.date, c.slot, b.grams
+    from counted c
+    join public.planned_boosters b on b.planned_meal_id = c.planned_meal_id and b.eater_id = c.eater_id
+    join public.products pr on pr.id = b.product_id and pr.kcal is null
+    where c.intake_meal_id is null and not c.is_estimate
+    union all
+    -- guesses with words that no table knows
+    select c.eater_id, c.date, c.slot, null
+    from counted c
+    where case when c.has_items then exists (select 1 from public.intake_items x where x.intake_meal_id = c.intake_meal_id and x.kind = 'estimate'
+                                             and (x.kcal is null or x.protein_g is null or x.missing_count > 0))
+               else c.is_estimate end
+  )
+  select p.eater_id, p.date, p.slot, case when count(p.grams) = count(*) then sum(p.grams) end
+  from pieces p
+  group by p.eater_id, p.date, p.slot
+$$;
+
 -- New targets from p_from on, for one or more people: all or nothing. They replace what was set for later days; earlier days keep theirs.
 -- p: [{eater_id, kcal_min, kcal_target, kcal_max, protein_g, carbs_g, fat_g, fiber_g, review_on}]
 create function public.set_targets(p_from date, p jsonb) returns void
@@ -80,5 +145,5 @@ begin
     where u.effective_from > p_from and u.is_away and u.size in ('small', 'big') and u.eater_id in (select (x->>'eater_id')::uuid from jsonb_array_elements(p) x);
 end $$;
 
-revoke all on function public.protein_sources(date, date, uuid), public.set_targets(date, jsonb) from public, anon, authenticated;
-grant execute on function public.protein_sources(date, date, uuid), public.set_targets(date, jsonb) to authenticated, service_role;
+revoke all on function public.protein_sources(date, date, uuid), public.missing_food(date, date, uuid), public.set_targets(date, jsonb) from public, anon, authenticated;
+grant execute on function public.protein_sources(date, date, uuid), public.missing_food(date, date, uuid), public.set_targets(date, jsonb) to authenticated, service_role;

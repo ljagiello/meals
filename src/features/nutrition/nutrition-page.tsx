@@ -8,14 +8,7 @@ import { KeepFresh } from "./keep-fresh";
 import { loadNutrition, readAddress } from "./load-nutrition";
 import { Fact, People } from "./parts";
 import { around, nutritionHref, type Period, periodOf } from "./period";
-import {
-  averages,
-  coverage,
-  isKnown,
-  PAST_DAYS_NEEDED,
-  shares,
-  usualRange,
-} from "./summary";
+import { averages, coverage, isKnown, shares, usualRange } from "./summary";
 import { inEffect, isStartingValue } from "./targets";
 
 /** What was collected quietly, for one person and one week or month. Everything is an address, so the page is drawn on the server. */
@@ -45,7 +38,7 @@ export async function Nutrition({
       : [
           usual
             ? `Usually ${usual.low} to ${usual.high} g.`
-            : `${pastDays} past ${pastDays === 1 ? "day" : "days"} so far. A usual range needs ${PAST_DAYS_NEEDED}.`,
+            : `${pastDays} ${pastDays === 1 ? "day" : "days"} so far.`,
           goal ? `${person.name}’s own goal is ${grams(goal.proteinG)}.` : null,
         ]
           .filter(Boolean)

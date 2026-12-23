@@ -361,6 +361,104 @@ describe("protein per food", () => {
   });
 });
 
+/** Grams of food without nutrition, per day and meal. null = nobody can tell. */
+const missing = async (date: string, who = adult) =>
+  Object.fromEntries(
+    (
+      await as(
+        ME,
+        "select slot, grams::float8 as g from missing_food($1, $1, $2)",
+        [date, who],
+      )
+    ).map(({ slot, g }) => [
+      slot,
+      g === null ? null : Math.round(Number(g) * 1e6) / 1e6,
+    ]),
+  );
+
+describe("how much food without nutrition was eaten", () => {
+  /** No product changed since long ago. The trigger would write today's date again. */
+  const longAgo = () =>
+    db.exec(`alter table products disable trigger products_touch;
+      update products set updated_at = '2020-01-01', nutrition_source = 'missing', kcal = null, protein_g = null, carbs_g = null, fat_g = null where id = '${basil}';
+      update products set updated_at = '2020-01-01';
+      alter table products enable trigger products_touch`);
+  beforeEach(longAgo);
+
+  test("a planned plate has its part of the pot: 5 g of basil in 100 g of sauce, 50 g on the plate", async () => {
+    await plan(meal(day(-3)));
+    assert.deepEqual(await missing(day(-3)), { dinner: 2.5 });
+    assert.deepEqual(await missing(day(-3), teen), {}); // no sauce
+  });
+
+  test("confirmed, changed, weighed, skipped", async () => {
+    const [confirmed, changed, weighed, skipped] = [-6, -5, -4, -3].map((n) =>
+      meal(day(n)),
+    ) as [Meal, Meal, Meal, Meal];
+    await plan(confirmed, changed, weighed, skipped);
+    await call("confirm_meal($1, $2)", confirmed.id, JSON.stringify(confirmed));
+    // Three times the sauce, and basil on top.
+    await eat(changed, "changed", [
+      { planned_component_id: await partOf(changed, "Sauce"), grams: 150 },
+      { product_id: basil, grams: 4 },
+    ]);
+    await call(
+      "weigh_component($1, 40, false)",
+      await partOf(weighed, "Sauce"),
+    );
+    await eat(skipped, "skipped");
+    assert.deepEqual(await missing(day(-6)), { dinner: 2.5 });
+    assert.deepEqual(await missing(day(-5)), { dinner: 11.5 });
+    assert.deepEqual(await missing(day(-4)), { dinner: 2.5 });
+    assert.deepEqual(await missing(day(-3)), {});
+  });
+
+  test("a label added later leaves past days as they were, small or large", async () => {
+    await plan(meal(day(-3)));
+    await call(
+      "set_product_nutrition($1, 'label', $2)",
+      basil,
+      JSON.stringify({ kcal: 20, protein_g: 3, carbs_g: 1, fat_g: 1 }),
+    );
+    // The day has the same 41 g as before, still without the basil. Only their division follows the new label.
+    const now = Object.values(await sources(day(-3))).map(Number);
+    assert.ok(Math.abs(now.reduce((a, b) => a + b, 0) - 41) < 1e-5);
+    assert.deepEqual(await missing(day(-3)), { dinner: 2.5 });
+    // If more than one food changed since, it is the heavier one: rather "at least" once too often.
+    await db.query("update products set name = name where id = $1", [yogurt]);
+    assert.deepEqual(await missing(day(-3)), { dinner: 50 });
+  });
+
+  test("a recipe that lost the ingredient, and words nobody knows: not even a weight", async () => {
+    const typed = meal(day(-4));
+    await plan(meal(day(-3)), typed);
+    await recipe(USUAL, false);
+    await eat(typed, "elsewhere", [
+      {
+        name: "Burrito and something",
+        source: "description",
+        kcal_low: 400,
+        kcal: 500,
+        kcal_high: 600,
+        protein_low: 10,
+        protein_g: 20,
+        protein_high: 30,
+        missing_count: 1,
+      },
+    ]);
+    assert.deepEqual(await missing(day(-3)), { dinner: null });
+    assert.deepEqual(await missing(day(-4)), { dinner: null });
+  });
+
+  test("a stranger reads nothing", async () => {
+    await plan(meal(day(-3)));
+    assert.deepEqual(
+      await as(STRANGER, "select * from missing_food($1, $1)", [day(-3)]),
+      [],
+    );
+  });
+});
+
 describe("new targets", () => {
   const target = (kcal: number, protein: number, eater = adult) => ({
     eater_id: eater,

@@ -1027,6 +1027,11 @@ isOneToOne: false
 "mark_photos_deleted":
 { Args: Record<PropertyKey, never>; Returns: undefined
                            },
+"missing_food":
+{ Args: { "p_eater_id"?: string,"p_from": string,"p_to": string }; Returns: {
+              "date": string,"eater_id": string,"grams": number,"slot": string
+            }[]
+                           },
 "move_item":
 { Args: { "p_item_id": string,"p_store_id": string }; Returns: undefined
                            },

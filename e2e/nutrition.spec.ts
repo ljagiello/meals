@@ -108,7 +108,8 @@ type Meal = {
   sum: Sum;
   foods: Map<string, number>;
   estimate: boolean;
-  atLeast: boolean;
+  /** Grams of food without nutrition. */
+  missing: number;
   changed?: boolean;
 };
 /** A teen's normal lunch: 35% of 2,500 kcal, 15% of it from protein. The same numbers as in data-model.md, section 5. */
@@ -116,7 +117,7 @@ const LUNCH_ELSEWHERE: Meal = {
   sum: { kcal: 880, protein: 33, carbs: Number.NaN, fat: Number.NaN },
   foods: new Map([["Meals elsewhere", 33]]),
   estimate: true,
-  atLeast: false,
+  missing: 0,
 };
 
 /** Every past planned meal of one person, by "date slot". */
@@ -143,14 +144,14 @@ async function pastMeals(who: Who): Promise<Map<string, Meal>> {
       sum: ZERO,
       foods: new Map(),
       estimate: false,
-      atLeast: false,
+      missing: 0,
     };
     const eat = (key: ProductKey, grams: number) => {
       const sum = food(key, grams);
       const { name } = PRODUCTS[key];
       meal.sum = plus(meal.sum, sum);
       meal.foods.set(name, (meal.foods.get(name) ?? 0) + sum.protein);
-      if (key === "basil") meal.atLeast = true;
+      if (!sample(key).per100) meal.missing += grams;
     };
     for (const { grams, planned_components: part } of row.portions) {
       const component = recipe?.components.find(
@@ -179,6 +180,8 @@ async function pastMeals(who: Who): Promise<Map<string, Meal>> {
 }
 
 type DaySum = Omit<Meal, "foods"> & { date: string };
+/** From 15 g on, food without nutrition can matter. */
+const isAtLeast = (day: DaySum) => day.missing >= 15;
 function perDay(meals: Map<string, Meal>, from: string, to: string): DaySum[] {
   const days = new Map<string, DaySum>();
   for (const [at, meal] of meals) {
@@ -189,7 +192,7 @@ function perDay(meals: Map<string, Meal>, from: string, to: string): DaySum[] {
       date,
       sum: plus(day?.sum ?? ZERO, meal.sum),
       estimate: (day?.estimate ?? false) || meal.estimate,
-      atLeast: (day?.atLeast ?? false) || meal.atLeast,
+      missing: (day?.missing ?? 0) + meal.missing,
     });
   }
   return [...days.values()].sort((a, b) => a.date.localeCompare(b.date));
@@ -222,7 +225,7 @@ async function checkNumbers(
   to: string,
 ) {
   const days = perDay(meals, from, to);
-  const plusSign = days.some((day) => day.atLeast) ? "+" : "";
+  const plusSign = days.some(isAtLeast) ? "+" : "";
   await expect(page.getByRole("heading", { level: 2 }).first()).toHaveText(
     `${plusSign ? "At least " : ""}${Math.round(mean(days.map((d) => d.sum.protein)))} g of protein a day`,
   );
@@ -303,7 +306,9 @@ for (const who of WHO)
     const week = perDay(meals, WEEK, yesterday);
     const bars = shown(page).locator("ol").getByRole("link");
     await expect(bars).toHaveCount(week.length);
-    for (const [i, { date, sum, estimate, atLeast }] of week.entries()) {
+    for (const [i, day] of week.entries()) {
+      const { date, sum, estimate } = day;
+      const atLeast = isAtLeast(day);
       const protein = Math.round(sum.protein);
       await expect(bars.nth(i)).toHaveAccessibleName(
         `${longDay(date)}: ${atLeast ? "at least " : ""}${protein} g of protein${estimate ? ", estimate" : ""}`,
@@ -352,7 +357,7 @@ test("an adult has a goal and, from 14 past days on, a usual range", async ({
   if (days.length < 14)
     await expect(
       page.getByText(
-        `${days.length} past days so far. A usual range needs 14.`,
+        `${days.length} days so far. Adult 1’s own goal is 150 g.`,
       ),
     ).toBeVisible();
 
@@ -486,14 +491,14 @@ test("a day opens into its meals: skipped, changed and guessed", async ({
     sum: ZERO,
     foods: new Map(),
     estimate: false,
-    atLeast: false,
+    missing: 0,
     changed: true,
   });
   meals.set(`${yesterday} lunch`, {
     sum: lunch,
     foods: new Map([[PRODUCTS.egg.name, lunch.protein]]),
     estimate: false,
-    atLeast: false,
+    missing: 0,
     changed: true,
   });
   // A normal dinner: 40% of 2,400 kcal, 15% of it from protein.
@@ -501,7 +506,7 @@ test("a day opens into its meals: skipped, changed and guessed", async ({
     sum: { kcal: 960, protein: 36, carbs: Number.NaN, fat: Number.NaN },
     foods: new Map([["Meals elsewhere", 36]]),
     estimate: true,
-    atLeast: false,
+    missing: 0,
   });
   await open(page, "adult1");
   await checkNumbers(page, meals, WEEK, yesterday);
@@ -564,6 +569,71 @@ test("a day opens into its meals: skipped, changed and guessed", async ({
     "aria-current",
     "page",
   );
+});
+
+test("a little food without nutrition changes nothing; from 15 g a day, all together, the day is at least", async ({
+  page,
+}) => {
+  const { data: basil } = await db
+    .from("products")
+    .select("id")
+    .eq("name", PRODUCTS.basil.name)
+    .single()
+    .throwOnError();
+  const days = perDay(await pastMeals("adult1"), WEEK, yesterday);
+  const day = days.find(({ missing }) => missing === 0);
+  if (!day) throw new Error("No day without basil in the last week");
+  const eat = async (slot: string, grams: number) => {
+    const { data: planned } = await db
+      .from("planned_components")
+      .select("id, portions!inner(eater_id, grams), planned_meals!inner(date)")
+      .eq("planned_meals.date", day.date)
+      .eq("planned_meals.slot", slot)
+      .eq("portions.eater_id", ids.adult1)
+      .throwOnError();
+    await record("adult1", day.date, slot, "changed", [
+      ...planned.map(({ id, portions }) => ({
+        planned_component_id: id,
+        grams: portions[0]?.grams ?? 0,
+      })),
+      { product_id: basil.id, grams },
+    ]);
+  };
+  const sentence = page.getByRole("heading", { level: 2 }).first();
+  const bar = shown(page)
+    .locator("ol")
+    .getByRole("link", { name: longDay(day.date) });
+
+  // 5 + 5 + 4.9 g
+  await eat("breakfast", 5);
+  await eat("lunch", 5);
+  await eat("dinner", 4.9);
+  await open(page, "adult1");
+  await expect(sentence).toHaveText(/^\d+ g of protein a day$/);
+  await expect(shown(page)).not.toContainText(/at least|\d\+/i);
+  // It is still on the list.
+  await expect(shown(page).getByText(PRODUCTS.basil.name)).toBeVisible();
+  await bar.click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    longDay(day.date),
+  );
+  await expect(shown(page)).not.toContainText(/at least|\d\+/i);
+
+  // 5 + 5 + 5 g: each of them is small.
+  await eat("dinner", 5);
+  await open(page, "adult1");
+  await expect(sentence).toHaveText(/^At least \d+ g of protein a day$/);
+  await expect(bar).toHaveAccessibleName(/: at least \d+ g of protein$/);
+  await expect(
+    shown(page)
+      .locator("ol")
+      .getByRole("link", { name: /at least/ }),
+  ).toHaveCount(1);
+  await bar.click();
+  await expect(
+    page.getByText("+ At least: some food has no nutrition yet"),
+  ).toBeVisible();
+  await checkLook(page, { nutrition: true });
 });
 
 test("the page follows the other phone", async ({ page, secondPhone }) => {
