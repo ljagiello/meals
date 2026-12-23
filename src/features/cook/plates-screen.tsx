@@ -140,7 +140,11 @@ function WeighedIt({ meal }: { meal: PlannedMeal }) {
               autoComplete="off"
               aria-label={`${part.name}, cooked, in grams`}
               defaultValue={`${Math.round(part.cookedG)} g`}
-              onFocus={(event) => event.currentTarget.select()}
+              // Empty, so that a new weight never lands behind the old one.
+              placeholder={`${Math.round(part.cookedG)} g`}
+              onFocus={(event) => {
+                event.currentTarget.value = "";
+              }}
               onBlur={(event) => {
                 const input = event.currentTarget;
                 const grams = Number.parseInt(input.value, 10);

@@ -3,43 +3,44 @@
 import { useState } from "react";
 import { amountText, parseNumber } from "./amounts";
 
-/** A number in the left column. It takes "1,5" and "1/2", and gives null while it is empty. */
+/**
+ * A number in the left column. It takes "1,5" and "1/2"; 0 means none (null). A tap empties the field and shows the old number
+ * as its placeholder, so that a new number never lands behind the old one. Leaving it empty changes nothing.
+ */
 export function NumberInput({
   label,
   value,
-  unit = "",
   onChange,
 }: {
   label: string;
   value: number | null;
-  /** Stands behind the number. */
-  unit?: string;
   onChange: (value: number | null) => void;
 }) {
   /** null = nobody is typing. */
-  const [text, setText] = useState<string | null>(null);
-  const shown =
-    value === null ? "" : `${amountText(value, "piece")} ${unit}`.trim();
+  const [typing, setTyping] = useState<{
+    text: string;
+    before: number | null;
+  } | null>(null);
+  const textOf = (number: number | null) =>
+    number === null ? "" : amountText(number, "piece");
   return (
     <input
-      className="h-11 w-15 flex-none text-right text-accent tabular-nums placeholder:text-accent"
+      className="h-11 w-15 flex-none text-right text-accent tabular-nums"
       inputMode="decimal"
       enterKeyHint="done"
       autoComplete="off"
       aria-label={label}
-      placeholder="–"
-      value={text ?? shown}
-      onFocus={(event) => {
-        setText(shown);
-        const input = event.currentTarget;
-        requestAnimationFrame(() => input.select());
-      }}
-      onBlur={() => setText(null)}
+      placeholder={textOf(typing?.before ?? null) || "–"}
+      value={typing?.text ?? textOf(value)}
+      onFocus={() => setTyping({ text: "", before: value })}
+      onBlur={() => setTyping(null)}
       onChange={(event) => {
-        const next = event.currentTarget.value;
-        setText(next);
-        const number = parseNumber(next.replace(/\p{L}/gu, ""));
-        onChange(Number.isFinite(number) && number > 0 ? number : null);
+        const text = event.currentTarget.value;
+        const before = typing ? typing.before : value;
+        setTyping({ text, before });
+        const number = parseNumber(text);
+        if (!text.trim()) onChange(before);
+        else onChange(Number.isFinite(number) && number > 0 ? number : null);
       }}
       onKeyDown={(event) => {
         if (event.key === "Enter") event.currentTarget.blur();

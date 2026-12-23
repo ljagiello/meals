@@ -20,6 +20,7 @@ import {
   type FormFood,
   type FormIngredient,
   type FormPart,
+  foodsFor,
   foodsLike,
   type RecipeForm,
 } from "./recipe-form";
@@ -46,7 +47,8 @@ export function RecipeEditor({
   /** A small line under the title, such as "From a link, not saved yet". */
   note?: ReactNode;
 }) {
-  const { data: foods = [] } = useQuery(foodsQuery);
+  const { data: saved = [] } = useQuery(foodsQuery);
+  const foods = foodsFor(saved, form);
   // What the sheet is about stays while it slides away.
   const [open, setAbout] = useState<Open | null>(null);
   const [isOpen, setIsOpen] = useWhileShown(false);
@@ -65,7 +67,14 @@ export function RecipeEditor({
       ...form,
       components: [
         ...form.components,
-        { id, name: "", role: "mixed", cookedWeightG: null, ingredients: [] },
+        {
+          id,
+          name: "",
+          role: "mixed",
+          cookedWeightG: null,
+          ingredients: [],
+          isAdded: true,
+        },
       ],
     });
     setOpen({ what: "part", id });
@@ -78,7 +87,7 @@ export function RecipeEditor({
         {
           key: crypto.randomUUID(),
           title: null,
-          text,
+          text: text.slice(0, 2000),
           minutes: minutesIn(text),
         },
       ],

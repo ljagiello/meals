@@ -252,6 +252,45 @@ test("tonight's dish stands with today's meals and shows the amounts that are co
   await expect(step(page, "Cook the rice")).toBeVisible();
 });
 
+test("another day's dish: its own amounts, where it is from, and Plan it", async ({
+  page,
+}) => {
+  await db.from("planned_meals").delete().eq("id", dish.meal).throwOnError();
+  await db
+    .from("recipes")
+    .update({
+      source_type: "link",
+      source_url: "https://example.com/peas",
+      source_site: "example.com",
+    })
+    .eq("id", dish.recipe)
+    .throwOnError();
+  const { data: foods } = await db
+    .from("products")
+    .select("id")
+    .in("name", ["Jasmine rice", "Coconut milk", "Snap peas"])
+    .throwOnError();
+  await db
+    .rpc("set_stock", {
+      p: foods.map(({ id }) => ({
+        product_id: id,
+        location: "cupboard",
+        amount: 2000,
+        unit: "g",
+      })),
+    })
+    .throwOnError();
+  await page.goto("/recipes");
+  const row = page.locator("main a.row", { hasText: "Coconut peas" });
+  await expect(row).toContainText("all at home");
+  await row.click();
+  await expect(page.getByText("25 minutes, for 3")).toBeVisible();
+  await expect(page.getByText("300 g", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "example.com" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Plan it" })).toBeVisible();
+  await checkLook(page);
+});
+
 test("a recipe can rest or leave the list, and both can be undone", async ({
   page,
 }) => {
@@ -381,6 +420,36 @@ test("the other phone cancels the meal while this one cooks it", async ({
   await checkLook(page);
 });
 
+test("the other phone changes the dish while this one cooks", async ({
+  page,
+}) => {
+  await page.goto(`/cook/${dish.meal}`);
+  await expect(step(page, "Cook the rice")).toBeVisible();
+  const { data: other } = await db
+    .from("recipes")
+    .select("id")
+    .eq("title", "Tomato pasta")
+    .single()
+    .throwOnError();
+  // The page listens a moment after it is shown, so the change is made until it was heard.
+  await expect
+    .poll(
+      async () => {
+        await db
+          .from("planned_meals")
+          .update({ recipe_id: other.id, title: "Tomato pasta" })
+          .eq("id", dish.meal)
+          .throwOnError();
+        return page
+          .getByText("This meal was just changed on the other phone.")
+          .isVisible();
+      },
+      { timeout: 15_000 },
+    )
+    .toBe(true);
+  await expect(page.getByText("Tomato pasta").first()).toBeVisible();
+});
+
 // ---- plates -------------------------------------------------------------------------------------------------------------
 
 const table = (page: Page) => page.locator("table tr");
@@ -412,7 +481,8 @@ test("a weighed pot changes every plate, on both phones, and can be undone", asy
   const field = page.getByLabel("Rice, cooked, in grams");
   await expect(field).toHaveValue("450 g");
   await checkLook(page);
-  await field.fill("600");
+  await field.click();
+  await field.pressSequentially("600");
   await field.press("Enter");
   await expect(rice(page)).toHaveText("Rice200 g400 g");
   await expect(page.getByText("Rice: 600 g")).toBeVisible();
@@ -494,9 +564,20 @@ recipesTest(
 
     await rows(page, "Ingredients").nth(1).click();
     await checkLook(page);
-    await page.getByLabel("How much").fill("3");
-    await page.getByLabel("Weight of one piece in grams").fill("200");
+    const type = async (label: string, text: string) => {
+      await page.getByLabel(label).click();
+      await page.getByLabel(label).pressSequentially(text, { delay: 60 });
+    };
+    await type("How much", "3");
+    await type("Weight of one piece in grams", "200");
     await done(page);
+    await rows(page, "Ingredients").first().click();
+    await page.getByLabel("Unit").selectOption("kg");
+    await type("How much", "0.25");
+    await done(page);
+    await expect(rows(page, "Ingredients").first()).toHaveText(
+      "0.25 kgBrown lentils",
+    );
     await rows(page, "Steps").first().click();
     await expect(page.getByLabel("Minutes of the timer")).toHaveValue("25");
     await checkLook(page);
@@ -504,9 +585,25 @@ recipesTest(
     await done(page);
     await page.getByRole("button", { name: /^Minutes, for 3/ }).click();
     await checkLook(page);
-    await page.getByLabel("Minutes").fill("40");
+    await type("Minutes", "40");
     await page.getByRole("checkbox", { name: "Lunch" }).click();
     await done(page);
+    await page.getByRole("button", { name: "Something served beside" }).click();
+    await page.getByLabel("Name of this part").fill("Toast");
+    await checkLook(page);
+    await done(page);
+    await page.getByLabel("Add an ingredient").nth(1).fill("3 slices bread");
+    await page.getByLabel("Add an ingredient").nth(1).press("Enter");
+    await expect(rows(page, "Ingredients")).toHaveText([
+      "One partChange",
+      "0.25 kgBrown lentils",
+      "3Leeks, sliced",
+      "Salt",
+      "150 gCarrots",
+      "ToastChange",
+      "3 slicesBread",
+    ]);
+    await checkLook(page);
     await page.getByRole("button", { name: "Save" }).click();
 
     await expect(page).toHaveURL(new RegExp(`/recipes/${id}$`));
@@ -517,7 +614,7 @@ recipesTest(
     const { data: saved } = await client
       .from("recipes")
       .select(
-        "slots, steps, recipe_components (name, recipe_ingredients (grams, grams_source, products (name, nutrition_source)))",
+        "slots, steps, recipe_components (name, role, recipe_ingredients (grams, grams_source, products (name, nutrition_source)))",
       )
       .eq("id", id)
       .single()
@@ -530,8 +627,11 @@ recipesTest(
         minutes: 25,
       },
     ]);
-    expect(saved.recipe_components[0]?.name).toBe(title);
-    expect(saved.recipe_components[0]?.recipe_ingredients).toContainEqual({
+    const partNamed = (name: string) =>
+      saved.recipe_components.find((part) => part.name === name);
+    expect(partNamed(title)?.role).toBe("mixed");
+    expect(partNamed("Toast")?.role).toBe("carb");
+    expect(partNamed(title)?.recipe_ingredients).toContainEqual({
       grams: 600,
       grams_source: "estimate",
       products: { name: "Leeks", nutrition_source: "missing" },
@@ -594,6 +694,20 @@ emptyTest("no recipes yet", async ({ page }) => {
 
 test("everything fits on a small phone", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 640 });
+  await page.goto("/recipes");
+  const pasta = page.locator("main a.row", { hasText: "Tomato pasta" });
+  await expect(pasta).toBeVisible();
+  await checkLook(page);
+  await page.goto(`/recipes/${dish.recipe}/edit`);
+  await expect(page.getByLabel("Title")).toHaveValue(TITLE);
+  await checkLook(page);
+  for (const name of ["Rice", "300 g", "1 Rinse", "25 minutes"]) {
+    await page.getByRole("button", { name }).first().click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await checkLook(page);
+    await done(page);
+    await expect(page.getByRole("dialog")).toBeHidden();
+  }
   await page.goto(`/recipes/${dish.recipe}`);
   await expect(step(page, TITLE)).toBeVisible();
   await checkLook(page);

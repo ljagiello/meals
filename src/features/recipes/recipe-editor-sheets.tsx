@@ -251,7 +251,6 @@ export function Ingredient({
       {isGuess && item.grams ? (
         <NumberRow
           label={`Weight of one ${unitName(item.unit, 1)} in grams`}
-          unit="g"
           value={
             Math.round((item.gramsPerUnit ?? item.grams / quantity) * 10) / 10
           }
@@ -259,7 +258,7 @@ export function Ingredient({
             if (gramsPerUnit) change({ gramsPerUnit });
           }}
         >
-          per {unitName(item.unit, 1)}, roughly
+          g per {unitName(item.unit, 1)}, roughly
         </NumberRow>
       ) : null}
       <TextLine

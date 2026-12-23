@@ -6,6 +6,7 @@ import {
   changePart,
   emptyRecipe,
   type FormFood,
+  foodsFor,
   foodsLike,
   formIngredient,
   gramsOf,
@@ -135,26 +136,69 @@ test("saving keeps everything the editor does not show", () => {
   expect(recipe).toMatchObject(shown);
 });
 
-test("typed parts get their place on the plate; an import keeps what it said", () => {
-  const form = withLines("Dinner");
+test("a part added by hand gets its role from its name; every other part keeps its own", () => {
+  const form = withLines("Chicken curry with rice");
+  const [main] = form.components;
+  if (!main) throw new Error("no part");
+  const { isAdded: _, ...saved } = main;
+  const roles = (...components: RecipeForm["components"]) =>
+    toRecipe({ ...form, components }).recipe.components.map(({ role }) => role);
+  const side = { ...main, id: crypto.randomUUID(), name: "Rice" };
+  expect(roles(main, side)).toEqual(["mixed", "carb"]);
+  expect(
+    roles(
+      { ...saved, name: "Chickpea salad" },
+      { ...saved, id: side.id, name: "Yogurt", role: "protein" },
+    ),
+  ).toEqual(["mixed", "protein"]);
+});
+
+test.each([
+  ["veg", "Green salad, Cucumber sticks, Berries, Avocado, Beans"],
+  ["sauce", "Garlic yogurt sauce, Sour cream, Salsa"],
+  ["carb", "Mashed potatoes, Rice noodles, Toasted oats, Pierogi, Tortillas"],
+  ["protein", "Meat sauce, Goat cheese, Boiled eggs, Cod, Kielbasa"],
+  ["mixed", "Beef and bean stew, Pork and rice, Soup, Something else"],
+])("the role %s", (role, names) => {
+  for (const name of names.split(", "))
+    expect(`${name}: ${roleOf(name)}`).toBe(`${name}: ${role}`);
+});
+
+test("the same new food in two parts is one food", () => {
+  const form = withLines("Noodles");
   const [part] = form.components;
   if (!part) throw new Error("no part");
-  const parts = [
-    { ...part, name: "Rice" },
-    { ...part, id: crypto.randomUUID(), name: "Chicken" },
-  ];
-  const roles = (one: RecipeForm) =>
-    toRecipe(one).recipe.components.map(({ role }) => role);
-  expect(roles({ ...form, components: parts })).toEqual(["carb", "protein"]);
-  expect(roles({ ...form, sourceType: "text", components: parts })).toEqual([
-    "mixed",
-    "mixed",
-  ]);
-  expect(["Green salad", "Garlic yogurt sauce", "Stew"].map(roleOf)).toEqual([
-    "veg",
-    "sauce",
-    "mixed",
-  ]);
+  const add = (to: RecipeForm, id: string) =>
+    changePart(to, id, (old) =>
+      addLine(old, parseLine("1 tbsp sesame oil"), foodsFor([], to)),
+    );
+  const side = { ...part, id: crypto.randomUUID(), ingredients: [] };
+  const both = add(
+    add({ ...form, components: [...form.components, side] }, part.id),
+    side.id,
+  );
+  const names = toRecipe(both).newFoods.map(({ name }) => name);
+  expect(names).toEqual(["Onions", "Sesame oil"]);
+});
+
+test("too much text or too large a number can still be saved", () => {
+  const form = emptyRecipe(crypto.randomUUID(), "x".repeat(500));
+  const [part] = form.components;
+  if (!part) throw new Error("no part");
+  const { recipe } = toRecipe(
+    changePart(form, part.id, (old) =>
+      addLine(
+        old,
+        parseLine(`999999999 g ${"y".repeat(300)}, ${"z".repeat(300)}`),
+        [],
+      ),
+    ),
+  );
+  expect(recipe.components[0]?.ingredients[0]).toMatchObject({
+    quantity: 20000,
+    grams: 20000,
+    preparation: "z".repeat(120),
+  });
 });
 
 test("a weighed part forgets its weight when its food changes, not when its name does", () => {

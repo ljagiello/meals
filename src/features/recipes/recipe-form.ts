@@ -36,6 +36,8 @@ export type FormPart = {
   role: ComponentRole;
   cookedWeightG: number | null;
   ingredients: FormIngredient[];
+  /** Added in the editor and not saved yet: its role follows its name. A saved or imported part keeps its role. */
+  isAdded?: boolean;
 };
 export type FormStep = RecipeStep & { key: string };
 export type RecipeForm = Omit<RecipeInput, "components" | "steps"> & {
@@ -81,6 +83,10 @@ export function gramsOf(
   };
 }
 
+/** What the database can hold. */
+const withinReach = (quantity: number | null) =>
+  quantity && Math.min(20000, Math.max(0.01, quantity));
+
 /** One line of the recipe. `gramsPerUnit` = the AI's or a person's guess of what one unit weighs. */
 export function formIngredient(line: {
   food: FormFood;
@@ -91,15 +97,16 @@ export function formIngredient(line: {
   optional?: boolean;
   question?: string | null;
 }): FormIngredient {
-  const unit = line.quantity === null ? "to_taste" : line.unit;
+  const quantity = withinReach(line.quantity);
+  const unit = quantity === null ? "to_taste" : line.unit;
   return {
     key: crypto.randomUUID(),
     food: line.food,
-    quantity: line.quantity,
+    quantity,
     unit,
     gramsPerUnit: line.gramsPerUnit ?? null,
-    ...gramsOf(line.food, line.quantity, unit, line.gramsPerUnit ?? null),
-    preparation: line.preparation || null,
+    ...gramsOf(line.food, quantity, unit, line.gramsPerUnit ?? null),
+    preparation: line.preparation?.slice(0, 120) || null,
     optional: line.optional ?? false,
     question: line.question ?? null,
   };
@@ -116,6 +123,7 @@ export function changeLine(
   >,
 ): FormIngredient {
   const next = { ...line, ...change, question: null };
+  next.quantity = withinReach(next.quantity);
   if (Object.keys(change).every((key) => key === "preparation")) return next;
   // A guess is about one unit of one food.
   if (next.unit !== line.unit || next.food.id !== line.food.id)
@@ -129,7 +137,7 @@ export function changeLine(
 export function emptyRecipe(id: string, title = ""): RecipeForm {
   return {
     id,
-    title,
+    title: title.slice(0, 160),
     shortTitle: null,
     servings: 3,
     totalMinutes: null,
@@ -142,6 +150,7 @@ export function emptyRecipe(id: string, title = ""): RecipeForm {
         role: "mixed",
         cookedWeightG: null,
         ingredients: [],
+        isAdded: true,
       },
     ],
     steps: [],
@@ -154,24 +163,41 @@ export function emptyRecipe(id: string, title = ""): RecipeForm {
   };
 }
 
+const words = (list: string) => new RegExp(`\\b(?:${list})(?:e?s)?\\b`, "i");
+const DISH = words("stew|soup|curry|curries|chili|casserole");
+const SAUCE = words(
+  "sauce|dip|dressing|gravy|salsa|pesto|ketchup|yogurt|sour cream|mustard|mayonnaise",
+);
+const CARB = words(
+  "rice|pasta|spaghetti|noodle|potato|mash|bread|toast|tortilla|pita|couscous|quinoa|bulgur|oat|fries|bun|bagel|baguette|gnocchi|dumpling|pierogi|pancake|polenta",
+);
+const PROTEIN = words(
+  "chicken|turkey|beef|pork|ham|bacon|sausage|kielbasa|meat|meatball|steak|cutlet|fish|salmon|cod|tuna|shrimp|egg|tofu|tempeh|cheese|lentil",
+);
+const VEG = words(
+  "salad|slaw|vegetable|veggie|broccoli|cauliflower|carrot|bean|pea|spinach|cabbage|tomato|cucumber|pepper|zucchini|eggplant|asparagus|beet|mushroom|avocado|corn|fruit|apple|banana|\\w*berry|\\w*berries",
+);
 /** What a part is on the plate, from its name. The planner needs it to give one person more rice and another more chicken. */
-const ROLES: [ComponentRole, RegExp][] = [
-  ["sauce", /sauce|dip|dressing|gravy|salsa|pesto|ketchup|yogurt/i],
-  [
-    "veg",
-    /salad|slaw|vegetable|broccoli|carrot|bean|pea|spinach|cabbage|tomato|cucumber|pepper|zucchini|asparagus|beet|fruit|berries|apple/i,
-  ],
-  [
-    "carb",
-    /rice|pasta|spaghetti|noodle|potato|bread|toast|tortilla|couscous|quinoa|bulgur|oat|fries|bun|bagel|gnocchi|dumpling|pierogi|pancake|polenta/i,
-  ],
-  [
-    "protein",
-    /chicken|turkey|beef|pork|ham|sausage|kielbasa|meat|steak|cutlet|fish|salmon|cod|tuna|shrimp|egg|tofu|tempeh|cheese/i,
-  ],
+export function roleOf(name: string): ComponentRole {
+  if (DISH.test(name)) return "mixed";
+  const isProtein = PROTEIN.test(name);
+  if (SAUCE.test(name)) return isProtein ? "protein" : "sauce";
+  if (CARB.test(name)) return isProtein ? "mixed" : "carb";
+  if (isProtein) return "protein";
+  return VEG.test(name) ? "veg" : "mixed";
+}
+
+/** Everything a name can mean while this recipe is edited: the saved foods, and the new ones that already stand in it. */
+export const foodsFor = (saved: FormFood[], form: RecipeForm): FormFood[] => [
+  ...saved,
+  ...new Map(
+    form.components.flatMap((part) =>
+      part.ingredients.flatMap(({ food }) =>
+        food.isNew ? [[food.id, food] as const] : [],
+      ),
+    ),
+  ).values(),
 ];
-export const roleOf = (name: string): ComponentRole =>
-  ROLES.find(([, words]) => words.test(name))?.[0] ?? "mixed";
 
 /** A part whose ingredients changed no longer weighs what somebody once measured. */
 export function changePart(
@@ -257,31 +283,18 @@ export function toRecipe(form: RecipeForm): {
   newFoods: ProductInput[];
 } {
   const parts = form.components.filter((part) => part.ingredients.length > 0);
-  const foods = new Map(
-    parts.flatMap((part) =>
-      part.ingredients.flatMap(({ food }) =>
-        food.isNew ? [[food.id, food] as const] : [],
-      ),
-    ),
-  );
   const recipe = RecipeInput.parse({
     ...form,
     shortTitle: form.shortTitle?.trim() || null,
     components: parts.map((part) => {
       // One pot needs no name of its own on the screen, but the plates do.
+      const ownName = part.name.trim();
       const name =
-        part.name.trim() ||
-        (form.shortTitle?.trim() || form.title.trim()).slice(0, 80);
+        ownName || (form.shortTitle?.trim() || form.title.trim()).slice(0, 80);
       return {
         ...part,
         name,
-        // Somebody who types a recipe in is not asked what is the side dish.
-        role:
-          form.sourceType === "manual" &&
-          parts.length > 1 &&
-          part.role === "mixed"
-            ? roleOf(name)
-            : part.role,
+        role: part.isAdded && ownName ? roleOf(ownName) : part.role,
         ingredients: part.ingredients.map(
           ({
             key: _key,
@@ -308,5 +321,6 @@ export function toRecipe(form: RecipeForm): {
         title: step.title?.trim() || null,
       })),
   });
-  return { recipe, newFoods: [...foods.values()].map(newProduct) };
+  const newFoods = foodsFor([], { ...form, components: parts });
+  return { recipe, newFoods: newFoods.map(newProduct) };
 }
