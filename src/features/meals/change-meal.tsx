@@ -1,7 +1,7 @@
 "use client";
 
 import type { Route } from "next";
-import { useState } from "react";
+import { type RefObject, useRef, useState } from "react";
 import type { Slot } from "@/domain/drafts";
 import { useAtHome } from "@/features/recipes/use-recipe-list";
 import { addDays, type IsoDate } from "@/lib/dates";
@@ -62,14 +62,21 @@ export function ChangeMealSheet({
   const { today } = useHousehold();
   const kept = useKept(at);
   const { isOutdated } = useMeal(kept?.mealId ?? null);
+  const field = useRef<HTMLFormElement>(null);
   return (
     <Sheet
       open={at !== null}
       onClose={onClose}
+      onDone={() => field.current?.requestSubmit()}
       title={kept && mealTitle(today, kept.date, kept.slot)}
     >
       {kept && !isOutdated ? (
-        <ChangeMeal {...kept} past={past} wasEaten={past !== undefined} />
+        <ChangeMeal
+          {...kept}
+          past={past}
+          field={field}
+          wasEaten={past !== undefined}
+        />
       ) : null}
     </Sheet>
   );
@@ -97,7 +104,13 @@ export function ChangeMeal({
   mealId,
   wasEaten = false,
   past = [],
-}: MealAt & { wasEaten?: boolean; past?: Meal[] }) {
+  field,
+}: MealAt & {
+  wasEaten?: boolean;
+  past?: Meal[];
+  /** For the button of the sheet: it saves what somebody ate, too. A search is nothing to save. */
+  field: RefObject<HTMLFormElement | null>;
+}) {
   const { today, eaters, userId } = useHousehold();
   const { situation: coming } = useSituation();
   const one = useMeal(mealId);
@@ -133,6 +146,7 @@ export function ChangeMeal({
     .filter(
       ({ recipe }) =>
         recipe.id === current ||
+        recipe.id === first ||
         !planning ||
         !isUnwanted(planning, recipe.id, date),
     )
@@ -153,7 +167,9 @@ export function ChangeMeal({
   const choose = (dish: Dish) => {
     if (dish.recipe.id === current) return;
     setText("");
-    setFound((ids) => [dish.recipe.id, ...ids]);
+    // One that is in the list stays where it is: nothing may move under the finger.
+    if (!listed.some(({ recipe }) => recipe.id === dish.recipe.id))
+      setFound((ids) => [dish.recipe.id, ...ids]);
     void change((planning) =>
       put(
         planMeal(planning, situation, {
@@ -226,13 +242,11 @@ export function ChangeMeal({
     );
   };
 
-  // The dish that was just taken off this meal, unless it was put aside already.
+  // The dish that was just taken off this meal.
   const replaced =
     !wasEaten && first !== null && current !== null && current !== first
       ? planning?.dishes.find((dish) => dish.recipe.id === first)
       : undefined;
-  const isAside =
-    planning && replaced && isUnwanted(planning, replaced.recipe.id, today);
   const putAside = (dish: Dish) => {
     if (!meal) return;
     const home = eaters.filter(({ id }) => !isOut(meal, id));
@@ -271,25 +285,36 @@ export function ChangeMeal({
             {nameOf(meal)}
           </CheckRow>
         ) : null}
-        {dishes.map((dish) => (
-          <CheckRow
-            key={dish.recipe.id}
-            role="radio"
-            checked={dish.recipe.id === current}
-            left={minutes(dish.minutes)}
-            note={
-              !wasEaten && atHome.has(dish.recipe.id)
-                ? "all at home"
-                : undefined
-            }
-            onToggle={() => choose(dish)}
-          >
-            {nameOfDish(dish)}
-          </CheckRow>
-        ))}
+        {dishes.map((dish) =>
+          planning && !typed && dish === replaced ? (
+            <ReplacedRow
+              key={dish.recipe.id}
+              name={nameOfDish(dish)}
+              left={minutes(dish.minutes)}
+              isAside={isUnwanted(planning, dish.recipe.id, today)}
+              onBack={() => choose(dish)}
+              onAside={() => putAside(dish)}
+            />
+          ) : (
+            <CheckRow
+              key={dish.recipe.id}
+              role="radio"
+              checked={dish.recipe.id === current}
+              left={minutes(dish.minutes)}
+              note={
+                !wasEaten && atHome.has(dish.recipe.id)
+                  ? "all at home"
+                  : undefined
+              }
+              onToggle={() => choose(dish)}
+            >
+              {nameOfDish(dish)}
+            </CheckRow>
+          ),
+        )}
         {typed ? null : (
           <CheckRow role="radio" checked={isOutForAll} onToggle={eatOut}>
-            {wasEaten ? "Ate somewhere else" : EATING_OUT}
+            {wasEaten ? "Ate out" : EATING_OUT}
           </CheckRow>
         )}
       </Choices>
@@ -301,16 +326,8 @@ export function ChangeMeal({
           {typed}
         </Row>
       ) : null}
-      {!typed && replaced && !isAside ? (
-        <Row
-          action="Not for a while"
-          onClick={() => putAside(replaced)}
-          aria-label={`${nameOfDish(replaced)}: not for a while`}
-        >
-          {nameOfDish(replaced)}
-        </Row>
-      ) : null}
       <AddField
+        ref={wasEaten ? field : undefined}
         label={wasEaten ? "Something else" : "Search or ask for something new"}
         placeholder={
           wasEaten ? "Something else" : "Search or ask for something new"
@@ -338,5 +355,48 @@ export function ChangeMeal({
         </section>
       ) : null}
     </>
+  );
+}
+
+/** The dish that was just replaced, in its old place: a tap on it takes it back, and "Not for a while" stands where its circle was. */
+function ReplacedRow({
+  name,
+  left,
+  isAside,
+  onBack,
+  onAside,
+}: {
+  name: string;
+  left: string;
+  isAside: boolean;
+  onBack: () => void;
+  onAside: () => void;
+}) {
+  return (
+    <div className="row">
+      {/* biome-ignore lint/a11y/useSemanticElements: see CheckRow */}
+      <button
+        type="button"
+        className="row min-w-0"
+        role="radio"
+        aria-checked={false}
+        onClick={onBack}
+      >
+        <span className="left">{left}</span>
+        <span className="what">{name}</span>
+      </button>
+      {isAside ? (
+        <span className="note">not for a while</span>
+      ) : (
+        <button
+          type="button"
+          className="do self-stretch"
+          onClick={onAside}
+          aria-label={`${name}: not for a while`}
+        >
+          Not for a while
+        </button>
+      )}
+    </div>
   );
 }

@@ -1,6 +1,12 @@
 "use client";
 
-import { type ReactNode, useEffect, useEffectEvent, useRef } from "react";
+import {
+  type ReactNode,
+  type Ref,
+  useEffect,
+  useEffectEvent,
+  useRef,
+} from "react";
 
 /** The "+" line for adding or looking for something. `after` sits on its right, such as a photo button. */
 export function AddField({
@@ -10,6 +16,7 @@ export function AddField({
   onText,
   enterKeyHint = "done",
   after,
+  ref,
 }: {
   label: string;
   placeholder: string;
@@ -18,9 +25,12 @@ export function AddField({
   onText?: (text: string) => void;
   enterKeyHint?: "done" | "go" | "search";
   after?: ReactNode;
+  /** `requestSubmit()` does the same as the return key. */
+  ref?: Ref<HTMLFormElement>;
 }) {
   return (
     <form
+      ref={ref}
       className="field"
       onSubmit={(event) => {
         event.preventDefault();

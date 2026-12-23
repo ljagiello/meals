@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { type RefObject, useState } from "react";
 import {
   estimateTypedMeal,
   readTypedMeal,
@@ -28,11 +28,14 @@ export function PersonAte({
   meal,
   linked,
   eater,
+  field,
   onDone,
 }: {
   meal: Meal;
   linked: Meal[];
   eater: { id: string; name: string };
+  /** For the button of the sheet: it saves what is typed, too. */
+  field: RefObject<HTMLFormElement | null>;
   onDone: () => void;
 }) {
   const { eaters } = useHousehold();
@@ -183,6 +186,7 @@ export function PersonAte({
         )}
       </Choices>
       <AddField
+        ref={field}
         label="Something else"
         placeholder="Something else"
         onText={setText}

@@ -15,7 +15,7 @@ import { EatSheet } from "./eat-sheet";
 import { EATING_OUT, isEveryoneOut, type Meal, mealAt, nameOf } from "./meal";
 import { PlanDaysSheet } from "./plan-days-sheet";
 import { useLiveMeals, usePlanning, useSituation } from "./use-meals";
-import { exceptions, listOf, longDay, shortDay, whoIsOut } from "./words";
+import { exceptions, longDay, outWords, shortDay, whoIsOut } from "./words";
 
 /** The first tab: tonight, the coming days, and the way to everything else about food. */
 export function MealsScreen() {
@@ -140,10 +140,10 @@ function ChangeDinner({ onChange }: { onChange: () => void }) {
 function Dinner({ meal, onChange }: { meal: Meal; onChange: () => void }) {
   const { eaters } = useHousehold();
   if (isEveryoneOut(meal)) return <OutTonight onChange={onChange} />;
-  const out = whoIsOut(meal, eaters).map(({ name }) => name);
+  const out = whoIsOut(meal, eaters);
   const details = [
     meal.minutes ? `${meal.minutes} minutes` : null,
-    out.length > 0 ? `${listOf(out)} out` : null,
+    out.length > 0 ? outWords(out, meal, eaters) : null,
   ].filter(Boolean);
   return (
     <>
@@ -152,7 +152,10 @@ function Dinner({ meal, onChange }: { meal: Meal; onChange: () => void }) {
         <p className="pt-1.5 text-soft">{details.join(", ")}</p>
       ) : null}
       {meal.plan.recipeId ? (
-        <Link className={MainButton} href={`/cook/${meal.plan.id}` as Route}>
+        <Link
+          className={MainButton}
+          href={`/recipes/${meal.plan.recipeId}` as Route}
+        >
           Cook
         </Link>
       ) : null}

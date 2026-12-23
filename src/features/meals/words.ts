@@ -46,6 +46,14 @@ export const listOf = (names: string[]): string =>
 export const whoIsOut = (meal: Meal, eaters: Eater[]): Eater[] =>
   eaters.filter(({ id }) => isOut(meal, id));
 
+/** "Teen out", or "only Adult 1" if everybody else is: the name of the dish needs the room. */
+export function outWords(out: Eater[], meal: Meal, eaters: Eater[]): string {
+  const [first, ...others] = eaters.filter(({ id }) => !isOut(meal, id));
+  return out.length > 1 && first && others.length === 0
+    ? `only ${first.name}`
+    : `${listOf(out.map(({ name }) => name))} out`;
+}
+
 const everybody = (some: unknown[], eaters: Eater[]) =>
   some.length > 1 && some.length === eaters.length;
 
@@ -61,7 +69,7 @@ export function exceptions(
     (usuallyAway(usual, id, date, slot) !== null) === isOut(meal, id);
   const unusual = eaters.filter((eater) => !isUsual(eater));
   const out = unusual.filter(({ id }) => isOut(meal, id));
-  if (out.length > 0) return `${listOf(out.map((e) => e.name))} out`;
+  if (out.length > 0) return outWords(out, meal, eaters);
   return unusual.length > 0
     ? `${listOf(unusual.map((e) => e.name))} at home`
     : "";
@@ -73,7 +81,7 @@ const WORD: Record<Ate["how"], string> = {
   more: "more",
   nothing: "nothing",
   out: "out",
-  other: "other",
+  other: "ate something else",
 };
 /** Next to an earlier meal: "Teen more". Several people with different stories: only their names. */
 export function remarks(

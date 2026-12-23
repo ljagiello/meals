@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useHousehold } from "@/lib/household";
 import { Row } from "@/ui/row";
 import { Sheet } from "@/ui/sheet";
@@ -26,6 +26,7 @@ export function EatSheet({
   const meal = isOutdated ? undefined : one.meal;
   /** One person, or another dish for everybody. It starts with the whole meal each time the sheet opens. */
   const [view, setView] = useState<{ of: string; what: string } | null>(null);
+  const field = useRef<HTMLFormElement>(null);
   const what = view && view.of === mealId ? view.what : null;
   const show = (next: string | null) =>
     setView(next && mealId ? { of: mealId, what: next } : null);
@@ -46,6 +47,7 @@ export function EatSheet({
         show(null);
         onClose();
       }}
+      onDone={() => field.current?.requestSubmit()}
       title={title}
     >
       <Live />
@@ -57,6 +59,7 @@ export function EatSheet({
           meal={meal}
           linked={linked}
           eater={eater}
+          field={field}
           onDone={() => show(null)}
         />
       ) : what === "dish" ? (
@@ -64,6 +67,7 @@ export function EatSheet({
           date={meal.plan.date}
           slot={meal.plan.slot}
           mealId={meal.plan.id}
+          field={field}
           wasEaten
         />
       ) : (

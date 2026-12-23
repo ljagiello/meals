@@ -23,8 +23,8 @@ Three tabs: Meals, Shopping, At home. Tonight and the next days share the Meals 
 
 | Place | Is for | Shows | Leaves out |
 |---|---|---|---|
-| **Meals** | Knowing what's for dinner, then seeing and changing the next days | Tonight's dish, minutes, who eats elsewhere, Cook. Then three dish names per day, dinner in bold. The first empty day is one short row, "Plan more days". At the end: Earlier meals, Recipes, Nutrition | Badges, verdicts, "did you eat this?", month grid |
-| **Change a meal** | Swapping a meal nobody wants, or saying who eats elsewhere | Today's choice and four others, "Eating out" for everyone, a search field, then the three names | Reasons, ingredient lists, questions about what they will eat |
+| **Meals** | Knowing what's for dinner, then seeing and changing the next days | Tonight's dish, minutes, who is out, Cook. Then three dish names per day, dinner in bold. The first empty day is one short row, "Plan more days". At the end: Earlier meals, Recipes, Nutrition | Badges, verdicts, "did you eat this?", month grid |
+| **Change a meal** | Swapping a meal nobody wants, or saying who is out | Today's choice and four others, "Eating out" for everyone, a search field, then the three names | Reasons, ingredient lists, questions about what they will eat |
 | **Something was different** | Correcting a meal, today or earlier | Per person: ate less, ate more, ate nothing, something else | Nutrition numbers |
 | **Cook** | Working in the kitchen | One step per screen: a short title, the text with its amounts, a timer | Everything else |
 | **Plates** | Serving three different amounts | One small table: foods down, people across, grams in each cell, plus the side | Totals, people who are away |
@@ -48,7 +48,7 @@ Three tabs: Meals, Shopping, At home. Tonight and the next days share the Meals 
 
 **Replace**
 - One line per option: minutes on the left, a short dish name, and "all at home" only where true.
-- A tap swaps the dish in place. "Undo" and "Not for a while" follow. The second hides the dish for 30 days (mine).
+- A tap swaps the dish in place, and no row moves. The message offers "Undo". The row of the old dish now says "Not for a while" where its circle was: that hides the dish for 30 days (mine). A tap on its name takes it back.
 - Portions, sides and an open shopping list follow by themselves.
 
 **Trade places.** Not in the first version; choosing the two dishes again does the same (mine).
@@ -56,12 +56,13 @@ Three tabs: Meals, Shopping, At home. Tonight and the next days share the Meals 
 **Eating out**
 - **One person:** the dish stays and says "Lukasz eats out". The other plates don't change; less is cooked.
 - **Everyone:** the row stays and says "Eating out" and never looks forgotten. Choosing a dish brings the meal back.
+- **One word for being away: "out".** "Eating out", "Filip out", "Ate out". If only one person is at home, the remark says "only Ewa", so that the dish keeps its room. Another dish: "Ewa ate something else".
 - An absence that repeats, such as school lunch, is set once in Household under "Usually out", with a usual size (small, normal, big). Days show only exceptions (mine).
 
 **Something was different**
 - Opens from the plates, from Earlier meals, or from a day in Nutrition. Any past day can be changed.
 - Three names, each "as planned" until someone says less, more, nothing or something else.
-- "Something else" takes a dish from Recipes, a small, normal or big meal, or typed words.
+- "Something else" takes a dish from Recipes, a small, normal or big meal, or typed words. "Done" saves what is typed, like the return key. Escape or a tap beside the sheet does not.
 - Typed words become foods with count and size, to change or remove before Save. Unknown words stay as typed.
 - If everyone ate another dish, that is Replace, also for past days.
 
@@ -208,7 +209,7 @@ These are not in the schema yet. Each is added in the build step that needs it.
 1. **Short dish names.** An optional short name next to the title, suggested at import and editable.
 2. **Who is in which shop.** A tick saves the shop and the time for that adult. It is ignored after two hours. It is never a location.
 3. **Waiting ticks** are kept on the phone until they are sent.
-4. **Starting targets** for Lukasz and Ewa: 2,000 kcal, the reference printed on US and EU labels, and 100 g protein (20% of it, a judgment). They read "starting value" until changed. Filip has no default; Lukasz enters his at setup. Until then, his meals elsewhere stay unknown.
+4. **Starting targets** for Lukasz and Ewa: 2,000 kcal, the reference printed on US and EU labels, and 100 g protein (20% of it, a judgment). They read "starting value" until changed. Filip has no default; Lukasz enters his at setup. Until then, his meals out stay unknown.
 5. **"Use soon"** lists food that was bought but not needed, then fresh food by how long ago it was seen. No dates are invented.
 6. **Carbs and fat** are hidden for a week in which fewer than four days have them.
 

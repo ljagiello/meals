@@ -10,12 +10,15 @@ import type { ReactNode } from "react";
 export function Sheet({
   open,
   onClose,
+  onDone,
   title,
   closeLabel = "Done",
   children,
 }: {
   open: boolean;
   onClose: () => void;
+  /** Its button was tapped, before onClose: saves what is still typed. Escape and a tap beside the sheet save nothing. */
+  onDone?: () => void;
   title: ReactNode;
   closeLabel?: string;
   children: ReactNode;
@@ -27,7 +30,9 @@ export function Sheet({
         <Dialog.Popup className="sheet">
           <div className="bar">
             <Dialog.Title>{title}</Dialog.Title>
-            <Dialog.Close className="link">{closeLabel}</Dialog.Close>
+            <Dialog.Close className="link" onClick={onDone}>
+              {closeLabel}
+            </Dialog.Close>
           </div>
           {children}
         </Dialog.Popup>

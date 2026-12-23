@@ -182,6 +182,26 @@ describe("the words next to a meal", () => {
       note(told(meal, { [A1]: { how: "less" }, [A2]: { how: "nothing" } })),
     ).toBe("Adult 1 and Adult 2");
     expect(note(outMeal)).toBe("Teen out");
+    const other: Ate = { how: "other", title: "Something typed", guess: GUESS };
+    expect(note(told(meal, { [A2]: other }))).toBe(
+      "Adult 2 ate something else",
+    );
+  });
+
+  it("names the only one at home instead of everybody who is out", () => {
+    const home = (...ids: string[]): Meal => ({
+      ...meal,
+      plan: {
+        ...meal.plan,
+        eaters: meal.plan.eaters.map((e) => ({
+          ...e,
+          status: ids.includes(e.eaterId) ? "eating" : "away",
+        })),
+      },
+    });
+    expect(note(home(A2))).toBe("only Adult 2");
+    expect(note(home(A1, A2))).toBe("Teen out");
+    expect(note(home(A1, A2, TEEN))).toBe("");
   });
 
   it("names nobody when it was everybody", () => {
