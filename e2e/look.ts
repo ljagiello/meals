@@ -72,6 +72,7 @@ export async function checkLook(
         })
         .map((e) => e.textContent?.trim() || e.getAttribute("aria-label")),
       sideways: document.documentElement.scrollWidth - window.innerWidth,
+      // biome-ignore lint/performance/useDomNodeTextContent: only what can be seen, not the text of hidden parts
       text: document.body.innerText,
     };
   });
