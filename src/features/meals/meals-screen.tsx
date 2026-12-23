@@ -41,7 +41,7 @@ export function MealsScreen() {
     rows.length > 0 ? (
       <section
         key={date}
-        className="day"
+        className="day wrap-break-word"
         aria-label={date === today ? "Today" : longDay(date)}
       >
         {rows.map((row, i) => (
@@ -224,6 +224,7 @@ function MealRow({
       leftStrong
       strong={slot === "dinner" && meal !== null && !isOut}
       dim={!meal || isOut}
+      wrap
       note={note || undefined}
       onClick={onOpen}
       aria-label={`${day}, ${slot}: ${name}${note ? `, ${note}` : ""}`}

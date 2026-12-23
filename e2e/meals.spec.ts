@@ -1301,6 +1301,54 @@ test.describe("Meals", () => {
   });
 });
 
+test("the name of a dish is never cut: beside a long remark it goes on in a second line", async ({
+  page,
+}) => {
+  const [first, second, third] = eaters;
+  const LONG = "Slow-roasted something with springtime vegetables";
+  const phone = one(page.viewportSize());
+  await page.route("**/rest/v1/planned_meals?*", async (route) => {
+    const response = await route.fetch();
+    const body = (await response.text()).replace(
+      /"short_title":\s*(null|"[^"]*")/g,
+      `"short_title":"${LONG}"`,
+    );
+    await route.fulfill({ response, body });
+  });
+  await run(leave(await mealOn(day(1)), one(first).id, null, [], ""));
+  await run(leave(await mealOn(day(2)), one(first).id, null, [], ""));
+  await run(leave(await mealOn(day(2)), one(third).id, null, [], ""));
+  for (const { id } of [one(first), one(third)])
+    await run(recordEaten(await mealOn(day(-2)), id, { how: "nothing" }, ""));
+  const isWhole = async (date: IsoDate, note: string) => {
+    const row = page.getByRole("button", {
+      name: `${date > today ? longDay(date) : shortDay(date)}, dinner: ${LONG}, ${note}`,
+      exact: true,
+    });
+    for (const size of [SMALL, phone]) {
+      await page.setViewportSize(size);
+      const name = row.locator(".what");
+      await expect(name).toHaveText(LONG);
+      expect(one(await name.boundingBox()).height).toBeGreaterThan(40);
+      const cut = await page
+        .locator("section.day .what")
+        .evaluateAll((all) =>
+          all
+            .filter((e) => e.scrollWidth > e.clientWidth)
+            .map((e) => e.textContent),
+        );
+      expect(cut).toEqual([]);
+    }
+  };
+  await page.goto(HOME);
+  await isWhole(day(1), `${one(first).name} out`);
+  await isWhole(day(2), `only ${one(second).name}`);
+  await looksRight(page);
+  await page.goto("/earlier");
+  await isWhole(day(-2), `${one(first).name} and ${one(third).name} nothing`);
+  await looksRight(page);
+});
+
 test.describe("Earlier meals", () => {
   const open = async (page: Page, date: IsoDate) => {
     await page.goto("/earlier");
@@ -1341,9 +1389,8 @@ test.describe("Earlier meals", () => {
     await run(recordEaten(await mealOn(day(-2)), one(third).id, other, ""));
     await run(leave(await mealOn(day(-3)), one(third).id, null, [], ""));
     await page.reload();
-    await expect(days.nth(2).locator(".note")).toHaveText(
-      `${one(third).name} ate something else`,
-    );
+    // What it was stands in the sheet.
+    await expect(days.nth(2).locator(".note")).toHaveText(one(third).name);
     await expect(days.nth(3).locator(".note")).toHaveText(
       `only ${one(eaters[1]).name}`,
     );

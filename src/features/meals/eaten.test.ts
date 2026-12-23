@@ -8,7 +8,7 @@ import {
   sizeOf,
 } from "./eaten";
 import { EATING_OUT, type Meal } from "./meal";
-import { leaveMeal, planMeal } from "./planner";
+import { leaveMeal, planMeal, type UsualMeal, weekdayOf } from "./planner";
 import {
   A1,
   A2,
@@ -20,7 +20,7 @@ import {
   stored,
   TEEN,
 } from "./test/sample";
-import { ateWords, remarks } from "./words";
+import { ateWords, exceptions, remarks } from "./words";
 
 const TODAY = "2026-12-22";
 const meal = stored(
@@ -183,25 +183,48 @@ describe("the words next to a meal", () => {
     ).toBe("Adult 1 and Adult 2");
     expect(note(outMeal)).toBe("Teen out");
     const other: Ate = { how: "other", title: "Something typed", guess: GUESS };
-    expect(note(told(meal, { [A2]: other }))).toBe(
-      "Adult 2 ate something else",
+    expect(note(told(meal, { [A2]: other }))).toBe("Adult 2");
+    expect(note(told(meal, { [A1]: other, [A2]: other }))).toBe(
+      "Adult 1 and Adult 2",
     );
   });
 
+  const home = (...ids: string[]): Meal => ({
+    ...meal,
+    plan: {
+      ...meal.plan,
+      eaters: meal.plan.eaters.map((e) => ({
+        ...e,
+        status: ids.includes(e.eaterId) ? "eating" : "away",
+      })),
+    },
+  });
   it("names the only one at home instead of everybody who is out", () => {
-    const home = (...ids: string[]): Meal => ({
-      ...meal,
-      plan: {
-        ...meal.plan,
-        eaters: meal.plan.eaters.map((e) => ({
-          ...e,
-          status: ids.includes(e.eaterId) ? "eating" : "away",
-        })),
-      },
-    });
     expect(note(home(A2))).toBe("only Adult 2");
     expect(note(home(A1, A2))).toBe("Teen out");
     expect(note(home(A1, A2, TEEN))).toBe("");
+  });
+
+  it("says who is out as soon as anything is not as usual, and who is at home only if nobody is out", () => {
+    const { date, slot } = meal.plan;
+    const usually = (...ids: string[]): UsualMeal[] =>
+      ids.map((eaterId) => ({
+        eaterId,
+        weekday: weekdayOf(date),
+        slot,
+        from: date,
+        isAway: true,
+        estimate: null,
+      }));
+    const at = (now: Meal, ...ids: string[]) =>
+      exceptions(now, eaters, usually(...ids));
+    expect(at(home(A1, A2), TEEN)).toBe("");
+    expect(at(home(A2, TEEN), A1, A2, TEEN)).toBe("Adult 1 out");
+    expect(at(home(A1, A2), A2, TEEN)).toBe("Teen out");
+    expect(at(home(A2), TEEN)).toBe("only Adult 2");
+    expect(at(home(A1, A2, TEEN), TEEN)).toBe("Teen at home");
+    expect(at(home(A1, A2, TEEN), A2, TEEN)).toBe("everyone at home");
+    expect(at(home(), TEEN)).toBe("");
   });
 
   it("names nobody when it was everybody", () => {

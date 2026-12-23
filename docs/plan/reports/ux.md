@@ -56,7 +56,9 @@ Three tabs: Meals, Shopping, At home. Tonight and the next days share the Meals 
 **Eating out**
 - **One person:** the dish stays and says "Lukasz eats out". The other plates don't change; less is cooked.
 - **Everyone:** the row stays and says "Eating out" and never looks forgotten. Choosing a dish brings the meal back.
-- **One word for being away: "out".** "Eating out", "Filip out", "Ate out". If only one person is at home, the remark says "only Ewa", so that the dish keeps its room. Another dish: "Ewa ate something else".
+- **One word for being away: "out".** "Eating out", "Filip out", "Ate out". The remark says who is out, not who is at home; if only one person is at home, "only Ewa". If nobody is out though somebody usually is: "Filip at home", or "everyone at home".
+- Somebody ate another dish: Earlier meals shows only the name, "Filip". The sheet says what it was.
+- The name of a dish on Meals and Earlier meals is never cut. Beside a long remark it goes on in a second line.
 - An absence that repeats, such as school lunch, is set once in Household under "Usually out", with a usual size (small, normal, big). Days show only exceptions (mine).
 
 **Something was different**

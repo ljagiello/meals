@@ -53,7 +53,11 @@ export function EarlierScreen() {
         />
       ) : null}
       {days.map(({ date, rows }) => (
-        <section key={date} className="day" aria-label={longDay(date)}>
+        <section
+          key={date}
+          className="day wrap-break-word"
+          aria-label={longDay(date)}
+        >
           {rows.map(({ slot, meal }, i) => {
             const isOut = meal !== null && isEveryoneOut(meal);
             const name = !meal
@@ -69,7 +73,12 @@ export function EarlierScreen() {
                 leftStrong
                 strong={slot === "dinner" && meal !== null && !isOut}
                 dim={!meal || isOut}
-                note={note || undefined}
+                wrap
+                note={
+                  note ? (
+                    <span className="block max-w-32 text-right">{note}</span>
+                  ) : undefined
+                }
                 onClick={() =>
                   meal
                     ? eating.show(meal.plan.id)

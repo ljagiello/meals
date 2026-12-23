@@ -46,7 +46,7 @@ export const listOf = (names: string[]): string =>
 export const whoIsOut = (meal: Meal, eaters: Eater[]): Eater[] =>
   eaters.filter(({ id }) => isOut(meal, id));
 
-/** "Teen out", or "only Adult 1" if everybody else is: the name of the dish needs the room. */
+/** "Teen out", or "only Adult 1" if everybody else is. */
 export function outWords(out: Eater[], meal: Meal, eaters: Eater[]): string {
   const [first, ...others] = eaters.filter(({ id }) => !isOut(meal, id));
   return out.length > 1 && first && others.length === 0
@@ -57,7 +57,10 @@ export function outWords(out: Eater[], meal: Meal, eaters: Eater[]): string {
 const everybody = (some: unknown[], eaters: Eater[]) =>
   some.length > 1 && some.length === eaters.length;
 
-/** Next to a coming meal: only what is not as usual. A lunch at school every day is no news. */
+/**
+ * Next to a coming meal: only what is not as usual. A lunch at school every day is no news. If anything is news, it says who is
+ * out. Who is at home is said only when nobody is out, though somebody usually is.
+ */
 export function exceptions(
   meal: Meal,
   eaters: Eater[],
@@ -68,11 +71,11 @@ export function exceptions(
   const isUsual = ({ id }: Eater) =>
     (usuallyAway(usual, id, date, slot) !== null) === isOut(meal, id);
   const unusual = eaters.filter((eater) => !isUsual(eater));
-  const out = unusual.filter(({ id }) => isOut(meal, id));
+  const [first, ...others] = unusual;
+  if (!first) return "";
+  const out = whoIsOut(meal, eaters);
   if (out.length > 0) return outWords(out, meal, eaters);
-  return unusual.length > 0
-    ? `${listOf(unusual.map((e) => e.name))} at home`
-    : "";
+  return `${others.length > 0 ? "everyone" : first.name} at home`;
 }
 
 const WORD: Record<Ate["how"], string> = {
@@ -81,9 +84,9 @@ const WORD: Record<Ate["how"], string> = {
   more: "more",
   nothing: "nothing",
   out: "out",
-  other: "ate something else",
+  other: "",
 };
-/** Next to an earlier meal: "Teen more". Several people with different stories: only their names. */
+/** Next to an earlier meal: "Teen more". Another dish, or several people with different stories: only the names. */
 export function remarks(
   meal: Meal,
   eaters: Eater[],
@@ -98,8 +101,8 @@ export function remarks(
     ? "everyone"
     : listOf(said.map((s) => s.name));
   const [first] = said;
-  return said.every((s) => s.word === first?.word)
-    ? `${names} ${first?.word}`
+  return first?.word && said.every((s) => s.word === first.word)
+    ? `${names} ${first.word}`
     : names;
 }
 
