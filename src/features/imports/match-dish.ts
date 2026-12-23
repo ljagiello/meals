@@ -181,10 +181,27 @@ export function findDish(all: Dish[], typedName: string): Dish | null {
   return kindOf(words[wordsOf(start).length - 1]);
 }
 
+/** "Tacos" and "chicken fajitas" do not say how many, and the table has one of them. The normal meal is nearer than one taco. */
+function isHowManyOpen({ name, count, size }: TypedFood, dish: Dish) {
+  const [what = ""] = name.toLowerCase().split(/,| \(| with | on | in | from /);
+  const many = /[a-z]+s$/.exec(what.trim())?.[0];
+  const [one] = nameWords(many ?? "");
+  const start = startOf(dish)?.toLowerCase() ?? "";
+  return (
+    count === 1 &&
+    size === "not_said" &&
+    many !== undefined &&
+    one !== undefined &&
+    one !== many &&
+    !start.includes(many) &&
+    start.includes(one)
+  );
+}
+
 /** One of this food, in the three sizes. */
 export function portionOf(dishes: Dish[], food: TypedFood): Portion | null {
   const dish = findDish(dishes, food.name);
-  if (!dish) return null;
+  if (!dish || isHowManyOpen(food, dish)) return null;
   const size = (unit: string) => {
     const grams = dish.measures.find((m) => m.unit === unit)?.grams;
     return grams === undefined
@@ -196,13 +213,24 @@ export function portionOf(dishes: Dish[], food: TypedFood): Portion | null {
   };
   // "2 California rolls" are two whole rolls, "8 California rolls" are pieces.
   const isWhole = /roll \(sushi\)/.test(dish.name) && food.count <= 3;
+  // The usual omelet is made of two eggs, and "3 scrambled eggs" are three eggs, not three omelets.
+  const usual = size("medium");
+  const isEggs =
+    /^Omelet or scrambled/.test(dish.name) &&
+    !/\bom[ea]?l[ea]?t/i.test(food.name) &&
+    (food.count > 1 || /\begg\b/i.test(food.name));
+  if (isEggs && usual)
+    return {
+      small: null,
+      medium: { kcal: usual.kcal / 2, proteinG: usual.proteinG / 2 },
+      large: null,
+    };
   const piece =
     /\b(slices?|pieces?)\b/i.test(food.name) || (food.count > 1 && !isWhole)
       ? size("piece")
       : null;
   if (piece) return { small: null, medium: piece, large: null };
-  const medium = size("medium");
-  return medium && { small: size("small"), medium, large: size("large") };
+  return usual && { small: size("small"), medium: usual, large: size("large") };
 }
 
 const COUNTS: Record<string, number> = {

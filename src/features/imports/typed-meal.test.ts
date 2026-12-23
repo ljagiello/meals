@@ -2,7 +2,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { guessMeal } from "@/domain/plan";
-import { Dish, findDish, KINDS, splitMeal } from "./match-dish";
+import { Dish, findDish, KINDS, portionOf, splitMeal } from "./match-dish";
 import {
   guessName,
   guessTyped,
@@ -117,6 +117,37 @@ describe("what counts", () => {
     expect(guess(food("california rolls", 2))?.kcal).toBeGreaterThan(
       roll * 1.9,
     );
+  });
+  test.each([
+    // typed, at least, at most
+    ["3 scrambled eggs", 200, 350],
+    ["1 scrambled egg", 60, 130],
+    ["2 omelets", 350, 600],
+    ["2 breadsticks", 200, 450],
+    ["10 wings", 450, 900],
+    ["10 buffalo wings", 600, 1200],
+    ["3 slices cheese pizza", 650, 1100],
+    ["6 nuggets", 200, 400],
+    ["3 pancakes", 300, 600],
+    ["2 tacos", 400, 700],
+  ])("a count is about pieces: %s", (typed, low, high) => {
+    const kcal = guess(...splitMeal(typed))?.kcal ?? 0;
+    expect(kcal).toBeGreaterThanOrEqual(low);
+    expect(kcal).toBeLessThanOrEqual(high);
+  });
+  test("several of something, nobody says how many: no guess from one of them", () => {
+    for (const typed of ["chicken fajitas", "tacos", "burgers"])
+      expect(portionOf(dishes, food(typed)), typed).toBeNull();
+    for (const typed of [
+      "chicken fajita",
+      "a taco",
+      "nachos",
+      "fries",
+      "wings",
+    ])
+      expect(portionOf(dishes, food(typed)), typed).not.toBeNull();
+    expect(portionOf(dishes, food("tacos", 3))).not.toBeNull();
+    expect(portionOf(dishes, food("tacos", 1, "large"))).not.toBeNull();
   });
   test("an unknown food: the normal meal if that is more, otherwise at least what is known", () => {
     expect(guess(food("flumpkin"))).toEqual({
