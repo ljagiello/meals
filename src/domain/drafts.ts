@@ -13,7 +13,7 @@
  *  - no min/max/int/regex/transform/refine/.meta(): numeric limits are rejected by Anthropic structured outputs
  *    https://platform.claude.com/docs/en/build-with-claude/structured-outputs/schema-rules
  *  - at most 16 nullable fields per REQUEST (limit on Claude 5.5 and earlier). The import sends both drafts in one
- *    envelope, so the sum counts; it is 16 now. drafts.check.ts asserts the sum. StockDraft goes in its own request
+ *    envelope, so the sum counts; it is 16 now. src/features/imports/ai/schemas.test.ts asserts it. StockDraft goes in its own request
  *  - an array item never ENDS with long free text; models later than Claude 5.5 can then stop after one item
  *    https://platform.claude.com/docs/en/build-with-claude/structured-outputs/later-models
  */

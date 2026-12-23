@@ -1,0 +1,287 @@
+// Turns what was read into the recipe that people review: every ingredient points to a food, and doubtful lines carry one question. Pure.
+import type {
+  Aisle,
+  ComponentRole,
+  RecipeDraft,
+  RecipeStep,
+  Unit,
+} from "../../domain/drafts.ts";
+import type { Raise } from "./ai/generate-recipe.ts";
+import { parseIngredientLine } from "./ai/ingredient-line.ts";
+import type { PageRecipe } from "./ai/page-recipe.ts";
+import { checkLines, type LinesDraft } from "./ai/recipe-lines.ts";
+import { aisleOf, type GenericFood, newFood } from "./food-facts.ts";
+import {
+  type FoodIndex,
+  findKnown,
+  findSimilar,
+  nameKey,
+  type SavedFood,
+} from "./match-food.ts";
+import type {
+  LineQuestion,
+  RecipeReview,
+  ReviewFood,
+  ReviewLine,
+} from "./stored-draft.ts";
+
+/** What the matching may look at: the household's foods, and the short list of everyday foods. */
+export type Foods = {
+  index: FoodIndex;
+  generic: (name: string) => GenericFood | null;
+};
+
+type Row = {
+  text: string;
+  name: string;
+  quantity: number | null;
+  unit: Unit;
+  aisle?: Aisle;
+  gramsPerUnitEstimate?: number | null;
+  preparation?: string | null;
+  optional?: boolean;
+  unclear?: boolean;
+};
+type Part = { name: string; role: ComponentRole; rows: Row[] };
+
+const reviewFood = (food: SavedFood): ReviewFood => ({
+  id: food.id,
+  name: food.name,
+  measures: food.measures,
+  densityGPerMl: food.densityGPerMl,
+});
+
+const NO_AMOUNT_NEEDED =
+  /\b(to taste|for (?:serving|frying|greasing|garnish|dusting|sprinkling|the pan)|to serve|garnish|optional|pinch|dash|as needed)\b/i;
+
+function questionFor(
+  row: Row,
+  isKnown: boolean,
+  similar: number,
+): LineQuestion {
+  if (row.unclear) return "line";
+  const noAmount = row.quantity === null || row.quantity <= 0;
+  const isSeasoning =
+    (row.aisle ?? aisleOf(row.name)) === "spices_sauces" ||
+    NO_AMOUNT_NEEDED.test(row.text);
+  if (noAmount && !isSeasoning && !row.optional) return "amount";
+  return !isKnown && similar > 0 ? "which" : "none";
+}
+
+/** Matches the lines of one recipe. A food that appears twice in it is created once. */
+function lineReviewer(foods: Foods) {
+  const created = new Map<string, NonNullable<ReviewLine["newFood"]>>();
+  return (row: Row): ReviewLine => {
+    const known = findKnown({ name: row.name }, foods.index)?.food ?? null;
+    const similar = known ? [] : findSimilar({ name: row.name }, foods.index);
+    let made: ReviewLine["newFood"] = null;
+    if (!known) {
+      const key = nameKey(row.name) || row.name;
+      made =
+        created.get(key) ??
+        newFood({
+          id: crypto.randomUUID(),
+          name: row.name,
+          aisle: row.aisle,
+          generic: foods.generic(row.name),
+        });
+      created.set(key, made);
+    }
+    const food = known ? reviewFood(known) : made;
+    if (!food) throw new Error("Every line has a food");
+    const quantity = row.quantity && row.quantity > 0 ? row.quantity : null;
+    return {
+      text: row.text,
+      name: row.name,
+      quantity,
+      unit: row.unit,
+      gramsPerUnitEstimate: row.gramsPerUnitEstimate || null,
+      preparation: row.preparation?.trim().slice(0, 120) || null,
+      optional: row.optional ?? false,
+      food: {
+        id: food.id,
+        name: food.name,
+        measures: food.measures,
+        densityGPerMl: food.densityGPerMl,
+      },
+      newFood: made,
+      similar: similar.map(reviewFood),
+      question: questionFor(row, known !== null, similar.length),
+    };
+  };
+}
+
+/** A recipe has at most five parts; what is left over joins the last one. */
+function fewParts(parts: Part[]): Part[] {
+  const used = parts.filter((part) => part.rows.length > 0);
+  const [first, ...rest] = used.slice(4);
+  return first
+    ? [
+        ...used.slice(0, 4),
+        { ...first, rows: [first, ...rest].flatMap((part) => part.rows) },
+      ]
+    : used;
+}
+
+/** "Simmer for 10 to 12 minutes": the timer rings at the earlier time. Hours count too. null = nothing to wait for. */
+export function stepMinutes(text: string): number | null {
+  const found =
+    /(\d+(?:\.\d+)?|½)(?:\s*(?:-|–|to|or)\s*\d+(?:\.\d+)?)?[\s-]*(minutes?|mins?|hours?|hrs?)\b/i.exec(
+      text,
+    );
+  if (!found) return null;
+  const amount = found[1] === "½" ? 0.5 : Number(found[1]);
+  const minutes = Math.round(amount * (/^h/i.test(found[2] ?? "") ? 60 : 1));
+  return minutes > 0 && minutes <= 1440 ? minutes : null;
+}
+
+const step = (
+  text: string,
+  title: string | null | undefined,
+  minutes: number | null,
+): RecipeStep[] =>
+  text.trim()
+    ? [
+        {
+          title: title?.trim().slice(0, 60) || null,
+          text: text.trim().slice(0, 2000),
+          minutes: minutes && minutes > 0 && minutes <= 1440 ? minutes : null,
+        },
+      ]
+    : [];
+
+const short = (title: string | undefined, full: string) => {
+  const text = title?.trim().slice(0, 40).trim();
+  return text && text.toLowerCase() !== full.trim().toLowerCase() ? text : null;
+};
+const minutes = (n: number | null) =>
+  n !== null && n >= 1 && n <= 2880 ? Math.round(n) : null;
+const servings = (n: number | null) =>
+  n !== null && n > 0 && n <= 50 ? n : null;
+
+/** From photos, pasted text or the recipe-writing step. */
+export function reviewDraft(
+  draft: RecipeDraft,
+  foods: Foods,
+  written?: { proteinPerServingG: number | null; raise: Raise[] } | null,
+): RecipeReview {
+  const review = lineReviewer(foods);
+  const title = draft.title.trim().slice(0, 160) || "Recipe";
+  return {
+    id: crypto.randomUUID(),
+    title,
+    shortTitle: short(draft.shortTitle, title),
+    servings: servings(draft.servings),
+    totalMinutes: minutes(draft.totalMinutes),
+    slots: draft.slots.length > 0 ? [...new Set(draft.slots)] : ["dinner"],
+    tags: draft.tags
+      .map((tag) => tag.trim().slice(0, 30))
+      .filter(Boolean)
+      .slice(0, 5),
+    parts: fewParts(
+      draft.components.map((part) => ({
+        name: part.name,
+        role: part.role,
+        rows: part.ingredients.map(({ originalText, ...row }) => ({
+          ...row,
+          text: originalText,
+        })),
+      })),
+    ).map((part) => ({
+      id: crypto.randomUUID(),
+      name: part.name.trim().slice(0, 80) || title.slice(0, 80),
+      role: part.role,
+      lines: part.rows.map(review),
+    })),
+    steps: draft.steps.flatMap((s) =>
+      step(s.text, s.title, s.minutes ?? stepMinutes(s.text)),
+    ),
+    statedPerServing: draft.printedPerServing,
+    protein: written
+      ? {
+          perServingG: written.proteinPerServingG,
+          raised: written.raise.map(({ name, fromG, toG }) => ({
+            name,
+            fromG,
+            toG,
+          })),
+        }
+      : null,
+  };
+}
+
+/** A line that only a person can read: its text is the name, and it carries a question. */
+const unread = (text: string): Row => ({
+  text,
+  name:
+    text
+      .replace(/\([^()]*\)/g, " ")
+      .replace(/^[\s\d½⅓⅔¼¾⅛.,/⁄–-]+/, "")
+      .replace(/,.*$/, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 120) || text.slice(0, 120),
+  quantity: null,
+  unit: "to_taste",
+  unclear: true,
+});
+
+/** From a page with recipe data. `sorted` null = AI was not available: code reads the lines it can and asks about the others. */
+export function reviewPage(
+  page: PageRecipe,
+  sorted: LinesDraft | null,
+  foods: Foods,
+): RecipeReview {
+  const review = lineReviewer(foods);
+  const title = page.title.trim().slice(0, 160) || "Recipe";
+  let parts: Part[];
+  if (sorted) {
+    const { lost, components } = checkLines(sorted, page.lines);
+    parts = fewParts(
+      components.map((part) => ({
+        name: part.name,
+        role: part.role,
+        rows: part.ingredients.map(({ originalText, ...row }) => ({
+          ...row,
+          text: originalText,
+        })),
+      })),
+    );
+    if (lost.length > 0) {
+      parts[0] ??= { name: title, role: "mixed", rows: [] };
+      parts[0].rows.push(...lost.map(unread));
+    }
+  } else
+    parts = [
+      {
+        name: title,
+        role: "mixed",
+        rows: page.lines.map((text) => {
+          const read = parseIngredientLine(text);
+          return read ? { ...read, text } : unread(text);
+        }),
+      },
+    ];
+  const titles =
+    sorted?.stepTitles.length === page.steps.length ? sorted.stepTitles : [];
+  return {
+    id: crypto.randomUUID(),
+    title,
+    shortTitle: short(sorted?.shortTitle, title),
+    servings: servings(page.servings),
+    totalMinutes: minutes(page.totalMinutes),
+    slots: sorted?.slots.length ? [...new Set(sorted.slots)] : ["dinner"],
+    tags: [],
+    parts: parts.map((part) => ({
+      id: crypto.randomUUID(),
+      name: part.name.trim().slice(0, 80) || title.slice(0, 80),
+      role: part.role,
+      lines: part.rows.map(review),
+    })),
+    steps: page.steps.flatMap((text, i) =>
+      step(text, titles[i], stepMinutes(text)),
+    ),
+    statedPerServing: page.statedPerServing,
+    protein: null,
+  };
+}
