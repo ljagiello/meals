@@ -85,7 +85,11 @@ export function ShoppingScreen() {
   const { shops, maybe, notNeeded } = groupLines(lines, stores);
   const isUnsent = (line: ShopLine) =>
     unsent.some((c) => "item" in c && c.item === line.id);
-  const upcoming = list.dates.filter((date) => date >= today);
+  // A day whose meals were canceled or removed stays in the list, for the case that they come back, and is not named.
+  const upcoming = list.dates.filter(
+    (date) =>
+      date >= today && (planned.data?.some((day) => day.date === date) ?? true),
+  );
   const chosenLine = lines.find(({ id }) => id === lineId);
 
   const add = (text: string) => {

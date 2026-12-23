@@ -321,26 +321,12 @@ export function whoIsHere(
     .map((v) => v.userId);
 }
 
-/**
- * The person behind an account. Until the second adult has been linked to an account, the one adult without an account is meant.
- * Null = nobody knows.
- */
-export function nameOf(
+/** The person behind an account. Null = nobody knows, and nobody is guessed. */
+export const nameOf = (
   userId: string | null,
-  people: {
-    name: string;
-    userId: string | null;
-    targetMode: "range" | "floor";
-  }[],
-): string | null {
-  if (userId === null) return null;
-  const linked = people.find((p) => p.userId === userId);
-  if (linked) return linked.name;
-  const free = people.filter(
-    (p) => p.userId === null && p.targetMode === "range",
-  );
-  return free.length === 1 ? (free[0]?.name ?? null) : null;
-}
+  people: { name: string; userId: string | null }[],
+): string | null =>
+  people.find((p) => userId !== null && p.userId === userId)?.name ?? null;
 
 /* ---------- changes: shown at once, kept on the phone until they are sent ---------- */
 

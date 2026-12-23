@@ -38,6 +38,7 @@ const refusal = (change: Change, error: Error): string => {
   if (!("label" in change)) return failureText(error);
   if (code === "P0002") return `${change.label}: no longer on the list`;
   if (code === "P0001") return `${change.label}: already bought`;
+  if (code === "P0010") return `${change.label}: changed since then`;
   return `${change.label}: not saved`;
 };
 

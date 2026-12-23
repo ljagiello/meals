@@ -276,21 +276,15 @@ describe("who is here", () => {
   test("a visit from before this list does not count", () => {
     expect(whoIsHere(shopping(30, 10), "s1", "u1", now)).toEqual([]);
   });
-  test("an account without a name is the one adult who has none", () => {
-    const person = (
-      name: string,
-      userId: string | null,
-      targetMode: "range" | "floor" = "range",
-    ) => ({ name, userId, targetMode });
-    const two = [
-      person("Adult 1", "u1"),
-      person("Adult 2", null),
-      person("Teen", null, "floor"),
+  test("an account that belongs to nobody has no name: none is guessed", () => {
+    const people = [
+      { name: "Adult 1", userId: "u1" },
+      { name: "Adult 2", userId: null },
+      { name: "Teen", userId: null },
     ];
-    expect(nameOf("u1", two)).toBe("Adult 1");
-    expect(nameOf("u2", two)).toBe("Adult 2");
-    expect(nameOf("u2", [...two, person("Guest", null)])).toBeNull();
-    expect(nameOf(null, two)).toBeNull();
+    expect(nameOf("u1", people)).toBe("Adult 1");
+    expect(nameOf("u2", people)).toBeNull();
+    expect(nameOf(null, people)).toBeNull();
   });
 });
 

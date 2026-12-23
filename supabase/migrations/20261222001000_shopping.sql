@@ -43,7 +43,7 @@ alter table public.shopping_items
   add column before_g     numeric(9,1) not null default 0 check (before_g >= 0),         -- bought_g before the last tick: an untick goes back to it
   add column frozen_g     numeric(9,1) not null default 0 check (frozen_g >= 0),         -- how much of bought_g went to the freezer
   add column stock_before jsonb;                                                         -- the stock before a tick without a known amount, for its untick
--- "Buy" and "I already have this" may arrive twice as well, and Undo needs the stock as it was before the first time: {id of the tap: stock}, null once undone.
+-- "Buy" and "I already have this" may arrive twice as well, and Undo needs the stock as it was before the first time: {id of the tap: {product_id, stock, after}}, null once undone.
 alter table public.shopping_lists add column answers jsonb not null default '{}';
 create index shopping_items_suggested_store_id_idx on public.shopping_items (suggested_store_id);
 
@@ -119,7 +119,7 @@ end $$;
 -- ---------------------------------------------------------------------------------------------------------------------
 create function private.stock_rows(p_product_id uuid) returns jsonb
 language sql stable security invoker set search_path = '' as $$
-  select coalesce(jsonb_agg(to_jsonb(s)), '[]') from public.stock_items s where s.product_id = p_product_id
+  select coalesce(jsonb_agg(to_jsonb(s) order by s.location), '[]') from public.stock_items s where s.product_id = p_product_id
 $$;
 
 create function private.put_stock_back(p_product_id uuid, p_rows jsonb) returns void
@@ -229,7 +229,7 @@ end $$;
 -- "Buy" and "I already have this", with undo
 -- ---------------------------------------------------------------------------------------------------------------------
 
--- As before; it now returns the stock as it was, for undo_answer(). Null = nothing changed. p_id = the tap: sent again, it changes nothing.
+-- As before; it now returns the stock as it was, and as it left it, for undo_answer(). Null = nothing changed. p_id = the tap: sent again, it changes nothing.
 drop function public.answer_check(uuid, boolean);
 create function public.answer_check(p_item_id uuid, p_enough boolean, p_id uuid default null) returns jsonb
 language plpgsql security invoker set search_path = '' as $$
@@ -242,7 +242,6 @@ begin
   select * into i from public.shopping_items where id = p_item_id for update;
   if not found or i.product_id is null or i.checked_at is not null then return null; end if;
   v_before := jsonb_build_object('product_id', i.product_id, 'stock', private.stock_rows(i.product_id));
-  if p_id is not null then update public.shopping_lists set answers = answers || jsonb_build_object(p_id::text, v_before) where id = i.list_id; end if;
   select s.location, s.est_g, s.is_low or s.est_g = 0 into v_loc, v_est, v_low from public.stock_amounts s where s.product_id = i.product_id order by s.est_g desc nulls last limit 1;
   if v_loc is null then select p.location into v_loc from public.products p where p.id = i.product_id; end if;
   insert into public.stock_items (product_id, location) values (i.product_id, v_loc) on conflict (product_id, location) do nothing;
@@ -260,11 +259,13 @@ begin
     update public.stock_items set amount = 0, unit = 'g', level = null, is_rough = false, at_least_g = null, needs_check = false, last_seen_at = now(), counted_at = now()
       where product_id = i.product_id;
   end if;
+  v_before := v_before || jsonb_build_object('after', private.stock_rows(i.product_id));
+  if p_id is not null then update public.shopping_lists set answers = answers || jsonb_build_object(p_id::text, v_before) where id = i.list_id; end if;
   perform public.sync_shopping_list();
   return v_before;
 end $$;
 
--- p_id = the tap that answered, or p = what answer_check() returned. Refused if somebody bought it meanwhile: the stock then holds that purchase.
+-- p_id = the tap that answered, or p = what answer_check() returned. Refused if the food was bought, cooked with or counted since: the old stock would erase that.
 create function public.undo_answer(p jsonb default null, p_id uuid default null) returns void
 language plpgsql security invoker set search_path = '' as $$
 declare v_product uuid;
@@ -278,6 +279,7 @@ begin
   if exists (select 1 from public.shopping_items i join public.shopping_lists l on l.id = i.list_id where l.closed_at is null and i.product_id = v_product and i.checked_at is not null) then
     raise exception 'already bought' using errcode = 'P0001';
   end if;
+  if private.stock_rows(v_product) is distinct from p->'after' then raise exception 'the stock has changed since' using errcode = 'P0010'; end if;
   perform private.put_stock_back(v_product, p->'stock');
   update public.shopping_lists set answers = answers || jsonb_build_object(p_id::text, null) where answers ? p_id::text;
   perform public.sync_shopping_list();
