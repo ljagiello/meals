@@ -1,6 +1,7 @@
 # Dependabot keeps every dependency current. No `ignore` rules, on purpose.
 # When a new kind of manifest is added (Dockerfile, devcontainer.json, ...), add its ecosystem here
 # in the same pull request. What Dependabot cannot update is listed in scripts/check-pins.mjs.
+# It also skips packages under another name: "pglite17" in package.json, the last PGlite with Postgres 17, for the database tests.
 version: 2
 
 updates:
