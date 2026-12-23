@@ -256,6 +256,39 @@ test("every function answers a member", async () => {
     })
     .throwOnError();
   expect(eaten).toBe("recorded");
+  // The way the app says it: one tap, one change.
+  const { data: seen } = await client
+    .from("planned_meals")
+    .select("last_change")
+    .eq("id", lunch.id)
+    .single()
+    .throwOnError();
+  const { data: changed } = await client
+    .rpc("change_meal", {
+      p_id: crypto.randomUUID(),
+      p_mine: [],
+      p_seen: [],
+      p_steps: [
+        {
+          do: "record",
+          meal_id: lunch.id,
+          expected: lunch,
+          change: seen.last_change,
+          was: null,
+          entries: [
+            {
+              eater_id: teen,
+              status: "skipped",
+              title: null,
+              note: null,
+              items: [],
+            },
+          ],
+        },
+      ],
+    })
+    .throwOnError();
+  expect(changed).toBe("saved");
   const [swap] = await meals(addDays(today, 3));
   if (!swap) throw new Error("No meal to replace");
   const soup = {
