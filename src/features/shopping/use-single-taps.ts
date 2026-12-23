@@ -12,7 +12,8 @@ export function useSingleTaps() {
     let last = { x: 0, y: 0, at: Number.NEGATIVE_INFINITY };
     const onClick = (event: MouseEvent) => {
       if (event.detail === 0) return; // the keyboard, which has no place
-      const { clientX: x, clientY: y, timeStamp: at } = event;
+      // On the page, not on the screen: after scrolling it is another place.
+      const { pageX: x, pageY: y, timeStamp: at } = event;
       const isSame =
         at - last.at < SOON && Math.hypot(x - last.x, y - last.y) < NEAR;
       last = { x, y, at };
