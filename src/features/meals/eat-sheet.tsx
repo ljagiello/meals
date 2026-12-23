@@ -21,7 +21,9 @@ export function EatSheet({
   onClose: () => void;
 }) {
   const { today, eaters } = useHousehold();
-  const { meal, linked } = useMeal(useKept(mealId));
+  const { linked, isOutdated, ...one } = useMeal(useKept(mealId));
+  // Plates saves a weight at the tap that opens this sheet.
+  const meal = isOutdated ? undefined : one.meal;
   /** One person, or another dish for everybody. It starts with the whole meal each time the sheet opens. */
   const [view, setView] = useState<{ of: string; what: string } | null>(null);
   const what = view && view.of === mealId ? view.what : null;

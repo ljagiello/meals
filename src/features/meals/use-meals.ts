@@ -1,6 +1,11 @@
 "use client";
 
-import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  queryOptions,
+  useMutationState,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useMemo } from "react";
 import { addDays, type IsoDate } from "@/lib/dates";
 import { useHousehold } from "@/lib/household";
@@ -22,6 +27,12 @@ export const useLiveMeals = () => useRefetchOnChange("meals", TABLES);
 
 /** Every list of planned meals on this phone. A change shows in all of them at once. */
 export const LISTS = ["meals", "list"] as const;
+/**
+ * The key of weighing the pots of one meal. It writes the meal without change_meal(), so a tap on the meal from before it would be
+ * refused. The mutation returns when it was saved.
+ */
+export const weighing = (mealId: string | null) =>
+  ["meals", "weighing", mealId] as const;
 export const comingQuery = (today: IsoDate) =>
   queryOptions({
     queryKey: [...LISTS, "coming", today],
@@ -37,9 +48,11 @@ export const earlierQuery = (today: IsoDate, days: number) =>
 export function useMeal(id: string | null): {
   meal: Meal | null | undefined;
   linked: Meal[];
+  /** It was weighed on this phone and not read again since: a sheet shows it only after that. */
+  isOutdated: boolean;
 } {
   const client = useQueryClient();
-  const { data } = useQuery({
+  const { data, dataUpdatedAt } = useQuery({
     queryKey: [...LISTS, "one", id],
     queryFn: () => (id ? loadOne(createClient(), id) : { meals: [] }),
     enabled: id !== null,
@@ -52,10 +65,20 @@ export function useMeal(id: string | null): {
       return meal && { meals: [meal] };
     },
   });
-  if (id === null) return { meal: null, linked: [] };
+  const weighed = useMutationState({
+    filters: { mutationKey: weighing(id) },
+    select: ({ state: { status, data: savedAt } }) =>
+      status === "pending"
+        ? Infinity
+        : typeof savedAt === "number"
+          ? savedAt
+          : 0,
+  });
+  if (id === null) return { meal: null, linked: [], isOutdated: false };
   return {
     meal: data && (data.meals.find((meal) => meal.plan.id === id) ?? null),
     linked: data?.meals ?? [],
+    isOutdated: dataUpdatedAt < Math.max(0, ...weighed),
   };
 }
 

@@ -11,6 +11,8 @@ import type { Planning } from "./planner";
 import { LISTS } from "./use-meals";
 
 const MEALS = ["meals"] as const;
+/** The last tap on this phone. Only its message offers Undo: an older one would take back something else by now. */
+let lastTap: string | null = null;
 
 /** Carries out one change: shows it at once, writes it, offers Undo, and goes back to the truth if it was refused. */
 export function useChange() {
@@ -22,6 +24,10 @@ export function useChange() {
     scope: { id: "meals" },
     mutationFn: (change: Change) => carryOut(change, createClient()),
     onMutate: async (change) => {
+      if (!change.isExtra) {
+        lastTap = change.id;
+        toast(null);
+      }
       await client.cancelQueries({ queryKey: LISTS });
       const before = client.getQueriesData<MealList>({ queryKey: LISTS });
       client.setQueriesData<MealList>(
@@ -31,8 +37,9 @@ export function useChange() {
       return before;
     },
     onSuccess: (_, change) => {
-      const { text, undo } = change;
-      if (text) toast({ text, undo: undo && (() => mutate(undo())) });
+      const { id, text, undo } = change;
+      if (text && id === lastTap)
+        toast({ text, undo: undo && (() => mutate(undo())) });
       void sendCloser(change);
     },
     onError: (error, { isExtra }, before) => {

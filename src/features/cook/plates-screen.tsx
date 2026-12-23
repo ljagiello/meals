@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import { EatSheet } from "@/features/meals/eat-sheet";
+import { weighing } from "@/features/meals/use-meals";
 import { useWhileShown } from "@/features/recipes/use-while-shown";
 import { useHousehold } from "@/lib/household";
 import { useRefetchOnChange, useSettle } from "@/lib/live-query";
@@ -193,6 +194,7 @@ async function saveWeight({ part, grams, isUndo }: Weighing) {
   // The pot has another weight by now. It stays, and the page shows it.
   if (error?.code === "P0010") throw new NotWritten("changed_by_someone_else");
   if (error) throw error;
+  return Date.now();
 }
 
 function useWeigh(mealId: string) {
@@ -200,7 +202,7 @@ function useWeigh(mealId: string) {
   const toast = useToast();
   const { queryKey } = mealQuery(mealId);
   const { mutate } = useMutation({
-    mutationKey: ["meals"],
+    mutationKey: weighing(mealId),
     scope: { id: "meals" },
     mutationFn: saveWeight,
     onMutate: async ({ part, grams, isUndo }) => {

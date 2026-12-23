@@ -1802,6 +1802,46 @@ test.describe("nothing of the other phone gets lost", () => {
     await expect(seat(page, one(last).name)).not.toBeChecked();
   });
 
+  test("only the last of several quick taps offers Undo, and it takes back just that one", async ({
+    page,
+  }) => {
+    await page.goto(HOME);
+    await page.getByRole("button", { name: "Change dinner" }).click();
+    await otherName(page); // the dishes are there
+    const [first, second, last] = eaters;
+    await seat(page, one(first).name).click();
+    await expect(toast(page)).toContainText(`${one(first).name} eats out`);
+
+    // From here on a request waits until the test lets it go.
+    const waiting: (() => void)[] = [];
+    await page.route(/\/rpc\/change_meal$/, async (route) => {
+      await new Promise<void>((resolve) => waiting.push(resolve));
+      await route.continue();
+    });
+    const letGo = async () => {
+      await expect.poll(() => waiting.length).toBe(1);
+      const answer = page.waitForResponse(/\/rpc\/change_meal$/);
+      waiting.pop()?.();
+      expect(await (await answer).json()).toBe("saved");
+    };
+    await seat(page, one(last).name).click();
+    await expect(toast(page)).toBeHidden(); // its Undo would come after the new tap
+    await seat(page, one(second).name).click();
+    await seat(page, one(second).name).click();
+    await letGo();
+    await letGo();
+    await expect.poll(() => waiting.length).toBe(1); // two are saved, the last one is on its way
+    await expect(toast(page)).toBeHidden();
+    await letGo();
+    await expect(toast(page)).toContainText(`${one(second).name} eats at home`);
+    expect((await facts(today)).out).toEqual([true, false, true]);
+
+    await undo(page);
+    await letGo();
+    expect((await facts(today)).out).toEqual([true, true, true]);
+    await expect(toast(page)).toBeHidden();
+  });
+
   test.describe("a pot weighed on the other phone", () => {
     let weights: { id: string; cooked_weight_g: number | null }[] = [];
     // A weight is remembered in the recipe, too. The next test starts without it.
@@ -1837,6 +1877,101 @@ test.describe("nothing of the other phone gets lost", () => {
         return facts(today);
       };
     };
+    /** What one person ate, as a share of the plate as it is now. */
+    const share = async (id: string) => {
+      const { plan, records } = await mealOn(today);
+      const sum = (list: { grams: number | null }[]) =>
+        list.reduce((all, { grams }) => all + (grams ?? 0), 0);
+      const items = one(records.find((r) => r.eaterId === id)).items;
+      return (
+        sum(items.filter((item) => item.kind === "part")) /
+        sum(plan.portions.filter((p) => p.eaterId === id))
+      );
+    };
+    for (const [how, factor] of [
+      ["Less", 0.7],
+      ["More", 1.5],
+    ] as const)
+      test(`${how} means the plate as it is now, not the one on the screen`, async ({
+        page,
+        secondPhone,
+      }) => {
+        const who = one(eaters[1]);
+        const weigh = await scales(secondPhone);
+        await page.routeWebSocket(/realtime/, () => {}); // this phone does not hear about changes
+        await page.goto(`/plates/${(await mealOn(today)).plan.id}`);
+        await page
+          .getByRole("button", { name: "Something was different" })
+          .click();
+        await sheet(page).getByRole("button", { name: who.name }).click();
+        const old = (await facts(today)).plates;
+        expect((await weigh()).plates).not.toEqual(old);
+        await dish(page, how).click();
+        await expect(toast(page)).toContainText(
+          `${who.name}: ${how.toLowerCase()}`,
+        );
+        expect(await share(who.id)).toBeCloseTo(factor, 2);
+        expect((await facts(today)).said[1]).toEqual({
+          how: how.toLowerCase(),
+        });
+      });
+
+    test("somebody was not there: said right after weighing on the same phone, on a slow connection", async ({
+      page,
+    }) => {
+      const who = one(eaters[1]);
+      await page.goto(`/plates/${(await mealOn(today)).plan.id}`);
+      const open = page.getByRole("button", {
+        name: "Something was different",
+      });
+      await open.click();
+      await sheet(page).getByText("We had another dish").click();
+      await otherName(page);
+      await done(page); // now the phone has the meal from before the weight
+      await page.getByText("Weighed it?").click();
+      await page.route(/\/rest\/v1\//, async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, 700));
+        await route.continue().catch(() => {}); // the page may have given it up
+      });
+      await page
+        .getByLabel(/, cooked, in grams$/)
+        .first()
+        .fill("1234");
+      await open.click(); // saves the weight, too
+      await sheet(page).getByText("We had another dish").click();
+      await seat(page, who.name).click();
+      await expect(toast(page)).toContainText(`${who.name} ate out`);
+      const now = await facts(today);
+      expect(now.out).toEqual([false, true, false]);
+      expect(now.pots[0]).toEqual([1234, true]);
+    });
+
+    test("another dish from Meals, right after weighing on the same phone, on a slow connection", async ({
+      page,
+    }) => {
+      // Without loading a page again, so that the phone still has the meals from before.
+      const { recipeId } = (await mealOn(today)).plan;
+      await page.goto(HOME);
+      await page.getByRole("link", { name: "Recipes", exact: true }).click();
+      await page.locator(`a[href="/recipes/${recipeId}"]`).first().click();
+      await page.getByRole("link", { name: "Serve" }).click();
+      await page.getByText("Weighed it?").click();
+      const field = page.getByLabel(/, cooked, in grams$/).first();
+      await field.fill("1234");
+      await field.press("Enter");
+      await expect(toast(page)).toContainText("1234 g");
+      await page.route(/\/rest\/v1\/planned_meals/, async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        await route.continue().catch(() => {}); // the page may have given it up
+      });
+      await page.getByRole("link", { name: "Done" }).click();
+      await page.getByRole("button", { name: "Change dinner" }).click();
+      const other = await otherName(page);
+      await dish(page, other).click();
+      await expect(toast(page)).toContainText(other);
+      expect(nameOf(await mealOn(today))).toBe(other);
+    });
+
     const openDinner = async (page: Page) => {
       await page.routeWebSocket(/realtime/, () => {}); // this phone does not hear about changes
       await page.goto(HOME);

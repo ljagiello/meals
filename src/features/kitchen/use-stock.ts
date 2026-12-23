@@ -255,7 +255,8 @@ export function useSetStock() {
     mutationKey: ["kitchen"],
     scope: { id: "kitchen" },
     onError: (error: Error) => toast({ text: failureText(error) }),
-    onSettled: settle,
+    // Not waited for: the next tap is sent at once.
+    onSettled: () => void settle(),
   };
 
   const undo = useMutation({
@@ -392,6 +393,7 @@ export function useSetFood(productId: string) {
       toast({
         text: error instanceof NameTaken ? error.message : failureText(error),
       }),
-    onSettled: settle,
+    // Not waited for: the next tap is sent at once.
+    onSettled: () => void settle(),
   }).mutate;
 }

@@ -61,13 +61,14 @@ export function ChangeMealSheet({
 }) {
   const { today } = useHousehold();
   const kept = useKept(at);
+  const { isOutdated } = useMeal(kept?.mealId ?? null);
   return (
     <Sheet
       open={at !== null}
       onClose={onClose}
       title={kept && mealTitle(today, kept.date, kept.slot)}
     >
-      {kept ? (
+      {kept && !isOutdated ? (
         <ChangeMeal {...kept} past={past} wasEaten={past !== undefined} />
       ) : null}
     </Sheet>
