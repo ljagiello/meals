@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { z } from "zod";
 import { createClient } from "@/lib/supabase/client";
 import { StoredDraft } from "./stored-draft";
 
@@ -24,6 +25,7 @@ export type ImportState = {
 };
 
 async function loadImport(id: string): Promise<ImportState | null> {
+  if (!z.uuid().safeParse(id).success) return null;
   const { data, error } = await createClient()
     .from("imports")
     .select(

@@ -1,9 +1,18 @@
-import { Page } from "@/ui/page";
+import type { Metadata } from "next";
+import { Suspense } from "react";
+import { NewRecipeScreen } from "@/features/imports/new-recipe-screen";
 
-export default function NewRecipePage() {
+export const metadata: Metadata = { title: "New recipe" };
+
+export default function NewRecipePage({
+  searchParams,
+}: PageProps<"/recipes/new">) {
   return (
-    <Page>
-      <h1>NewRecipe</h1>
-    </Page>
+    <Suspense>
+      {searchParams.then(({ q }) => {
+        const words = typeof q === "string" ? q.trim() : "";
+        return <NewRecipeScreen key={words} q={words} />;
+      })}
+    </Suspense>
   );
 }

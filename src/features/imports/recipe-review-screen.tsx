@@ -1,0 +1,156 @@
+"use client";
+
+import { useMutation } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { setDraft, useDraft } from "@/features/recipes/draft";
+import { RecipeEditor } from "@/features/recipes/recipe-editor";
+import { missingIn, type RecipeForm } from "@/features/recipes/recipe-form";
+import { useSettle } from "@/lib/live-query";
+import { failureText } from "@/lib/outcome";
+import { ClosedSection } from "@/ui/closed-section";
+import { End, Page } from "@/ui/page";
+import { Row } from "@/ui/row";
+import { useToast } from "@/ui/toast";
+import { CancelReview } from "./cancel-review";
+import { formOf, toSave, USUAL_SERVINGS } from "./recipe-to-save";
+import { SAVED_BEFORE, saveReview } from "./save-review";
+import type { RecipeReview } from "./stored-draft";
+import type { ImportState } from "./use-import";
+import { useOneByOne } from "./use-one-by-one";
+
+const FROM: Record<ImportState["sourceType"], string> = {
+  photo: "From your photo",
+  text: "From your text",
+  link: "From a link",
+  search: "From the web",
+  ai: "Written by AI",
+};
+
+type Reviewed = { review: RecipeReview; form: RecipeForm };
+
+/** The finished recipe, ready to change. Several recipes in one photo come one after another and are saved together. */
+export function RecipeReviewScreen({
+  about,
+  recipes,
+}: {
+  about: ImportState;
+  recipes: RecipeReview[];
+}) {
+  const router = useRouter();
+  const toast = useToast();
+  const save = useMutation({
+    mutationKey: ["recipes"],
+    scope: { id: "recipes" },
+    mutationFn: (all: Reviewed[]) => saveReview(about.id, toSave(all)),
+    onSuccess: (isMine, all) => {
+      if (!isMine) toast({ text: SAVED_BEFORE });
+      for (const one of recipes) setDraft(one.id, null);
+      const [only] = all;
+      router.replace(
+        all.length === 1 && only ? `/recipes/${only.form.id}` : "/recipes",
+      );
+    },
+    onError: (error) => toast({ text: failureText(error) }),
+    onSettled: useSettle("recipes"),
+  });
+  const { item, isLast, place, done, skip } = useOneByOne(recipes, save.mutate);
+  if (!item) return null;
+  return (
+    <OneRecipe
+      key={item.id}
+      about={about}
+      review={item}
+      place={place}
+      button={isLast ? "Save" : "Next recipe"}
+      isSaving={save.isPending || save.isSuccess}
+      onDone={(form) => done({ review: item, form })}
+      onSkip={skip}
+    />
+  );
+}
+
+function OneRecipe({
+  about,
+  review,
+  place,
+  button,
+  isSaving,
+  onDone,
+  onSkip,
+}: {
+  about: ImportState;
+  review: RecipeReview;
+  place: string | null;
+  button: string;
+  isSaving: boolean;
+  onDone: (form: RecipeForm) => void;
+  onSkip?: () => void;
+}) {
+  const [read] = useState(() => formOf(review, about));
+  const form = useDraft(review.id) ?? read;
+  const missing = missingIn(form);
+  const { protein } = review;
+  return (
+    <Page>
+      <div className="bar">
+        <CancelReview importId={about.id} backTo="/recipes" />
+        {place ? <span className="small">{place}</span> : null}
+      </div>
+      <RecipeEditor
+        value={form}
+        onChange={(next) => setDraft(review.id, next)}
+        note={
+          <>
+            {FROM[about.sourceType]}, not saved yet
+            {review.servings === null && form.servings === USUAL_SERVINGS
+              ? ". It does not say for how many."
+              : null}
+          </>
+        }
+      />
+      {protein ? (
+        <ClosedSection title="Nutrition">
+          <Row
+            left={
+              protein.perServingG === null
+                ? ""
+                : `${Math.round(protein.perServingG)} g`
+            }
+          >
+            {protein.perServingG === null
+              ? "Protein is not known for every food"
+              : "Protein per serving"}
+          </Row>
+          {protein.raised.map(({ name, fromG, toG }) => (
+            <Row key={name} left={`${toG} g`} note={`instead of ${fromG} g`}>
+              {name.charAt(0).toUpperCase() + name.slice(1)}
+            </Row>
+          ))}
+        </ClosedSection>
+      ) : null}
+      {onSkip ? (
+        <div className="section pl-axis">
+          <button
+            type="button"
+            className="link"
+            disabled={isSaving}
+            onClick={onSkip}
+          >
+            Leave this one out
+          </button>
+        </div>
+      ) : null}
+      <End>
+        <button
+          type="button"
+          className="main"
+          disabled={missing !== null || isSaving}
+          onClick={() => onDone(form)}
+        >
+          {missing ?? (isSaving ? "Saving" : button)}
+        </button>
+      </End>
+    </Page>
+  );
+}

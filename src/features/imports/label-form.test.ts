@@ -8,10 +8,10 @@ import {
   emptyLabel,
   type LabelForm,
   labelForm,
-  labelRows,
   missingInLabel,
   setNutrient,
   setProduct,
+  tableOf,
 } from "./label-form";
 import { SAMPLE_ANSWERS } from "./samples";
 
@@ -47,7 +47,7 @@ describe("fields to look at", () => {
     expect(setProduct(fixed, { netAmount: 140 }).toCheck).toEqual([]);
   });
   test("the table stands in the order of the pack, the four main values always", () => {
-    expect(labelRows(skyr()).map((row) => row.nutrient)).toEqual([
+    expect(tableOf(skyr())).toEqual([
       "energy",
       "fat",
       "saturated_fat",
@@ -57,7 +57,7 @@ describe("fields to look at", () => {
       "sugars",
       "protein",
     ]);
-    expect(labelRows(emptyLabel()).map((row) => row.nutrient)).toEqual([
+    expect(tableOf(emptyLabel())).toEqual([
       "energy",
       "fat",
       "carbs",

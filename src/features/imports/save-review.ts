@@ -9,15 +9,24 @@ const cleanUp = (supabase: ReturnType<typeof createClient>) =>
     console.warn("Photos were not deleted; it runs again later"),
   );
 
-/** Everything a review contains, in one transaction. A second tap saves nothing again. Photos of food at home are deleted right after. */
-export async function saveReview(importId: string, input: SaveImportInput) {
+export const SAVED_BEFORE = "This was saved on the other phone already.";
+
+/**
+ * Everything a review contains, in one transaction. Photos of food at home are deleted right after.
+ * false = it was saved before, on the other phone or by an earlier tap, and nothing was written now.
+ */
+export async function saveReview(
+  importId: string,
+  input: SaveImportInput,
+): Promise<boolean> {
   const supabase = createClient();
-  const { error } = await supabase.rpc("save_import", {
+  const { data, error } = await supabase.rpc("save_import", {
     p_import_id: importId,
     p: importJson(SaveImportInput.parse(input)),
   });
   if (error) throw error;
   await cleanUp(supabase);
+  return data;
 }
 
 /** Drops the draft and deletes its photos at once. A saved import stays. */

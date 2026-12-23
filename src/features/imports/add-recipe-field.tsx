@@ -7,7 +7,12 @@ import { isRecipeText, linkIn } from "./new-import";
 import { useStartImport } from "./start-import";
 
 /** The one field that gets a recipe in: a link, a dish, a pasted recipe, or a photo. */
-export function AddRecipeField() {
+export function AddRecipeField({
+  onText,
+}: {
+  /** Every change while typing, for a list that narrows down. */
+  onText?: (text: string) => void;
+}) {
   const router = useRouter();
   const { start, isStarting } = useStartImport();
   return (
@@ -23,6 +28,7 @@ export function AddRecipeField() {
         label="Add a recipe: paste a link, search or ask"
         placeholder="Paste a link or search"
         enterKeyHint="go"
+        onText={onText}
         onSubmit={(text) => {
           const url = linkIn(text);
           if (url) start({ kind: "recipe", url });

@@ -98,33 +98,52 @@ export type LabelRow = {
   amount: number | null;
   isLess: boolean;
 };
-/** The table in the order of the pack. The four main values are always there, others only when printed. */
-export function labelRows({ product }: LabelForm): LabelRow[] {
-  const order = product.labelFormat === "eu" ? EU : US;
-  const all = [...order, ...(order === EU ? US : EU)].filter(
-    (n, i, list) => list.indexOf(n) === i,
-  );
-  return all.flatMap((nutrient): LabelRow[] => {
-    const rows = product.nutrients.filter((row) => row.nutrient === nutrient);
-    if (rows.length === 0)
-      return NEEDED.includes(nutrient)
-        ? [
-            {
-              nutrient,
-              unit: nutrient === "energy" ? "kcal" : "g",
-              amount: null,
-              isLess: false,
-            },
-          ]
-        : [];
-    return rows.map((row) => ({
-      nutrient,
-      unit: row.unit,
-      amount: row.amount,
-      isLess: row.qualifier === "less_than",
-    }));
-  });
+/** The printed rows of one nutrient: energy can stand there twice. An empty row if it is not printed. */
+export function rowsOf({ product }: LabelForm, nutrient: Nutrient): LabelRow[] {
+  const rows = product.nutrients.filter((row) => row.nutrient === nutrient);
+  if (rows.length === 0)
+    return [
+      {
+        nutrient,
+        unit:
+          nutrient === "energy" ? "kcal" : nutrient === "sodium" ? "mg" : "g",
+        amount: null,
+        isLess: false,
+      },
+    ];
+  return rows.map((row) => ({
+    nutrient,
+    unit: row.unit,
+    amount: row.amount,
+    isLess: row.qualifier === "less_than",
+  }));
 }
+
+/** The table in the order of the pack. The four main values are always there, others only when printed. */
+export function tableOf({ product }: LabelForm): Nutrient[] {
+  const [mine, other] = product.labelFormat === "eu" ? [EU, US] : [US, EU];
+  return [...new Set([...mine, ...other])].filter(
+    (nutrient) =>
+      NEEDED.includes(nutrient) ||
+      product.nutrients.some((row) => row.nutrient === nutrient),
+  );
+}
+
+/** A food that exists only gets the numbers. */
+const OF_A_NEW_FOOD = new Set<ProductDraftField>([
+  "name",
+  "brand",
+  "netAmount",
+  "piecesPerPack",
+  "barcode",
+]);
+/** What still has to be looked at and matters for this food. */
+export const openFields = ({ toCheck, existing, product }: LabelForm) =>
+  toCheck.filter(
+    (field) =>
+      !(existing && OF_A_NEW_FOOD.has(field)) &&
+      !(field === "servingSize" && product.basis !== "per_serving"),
+  );
 
 const without = (form: LabelForm, ...fields: ProductDraftField[]) =>
   form.toCheck.filter((field) => !fields.includes(field));

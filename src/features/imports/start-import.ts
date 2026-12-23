@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { uploadPhoto } from "@/lib/upload-photo";
 import { useToast } from "@/ui/toast";
 import type { NewImport } from "./new-import";
+import { discardImport } from "./save-review";
 
 type Photos =
   | { files: File[]; photoIds?: undefined }
@@ -72,19 +73,25 @@ export function useStartImport() {
   const router = useRouter();
   const toast = useToast();
   const { mutate, isPending } = useMutation({
-    mutationFn: send,
+    mutationFn: ({ source }: { source: ImportSource; instead?: string }) =>
+      send(source),
     retry: false,
-    onSuccess: ({ id, exists }, source) =>
+    onSuccess: ({ id, exists }, { source, instead }) => {
+      // The one that failed is of no use any more. If this fails, it only stays in the list of open imports.
+      if (instead) discardImport(instead).catch(() => {});
       router.push(
         exists && "url" in source && source.url
           ? (`/recipes/new?q=${encodeURIComponent(source.url)}` as Route)
           : `/imports/${id}`,
-      ),
+      );
+    },
     onError: () =>
       toast({ text: "Nothing was sent. Check the connection and try again." }),
   });
   return {
-    start: (source: ImportSource) => mutate(source),
+    /** `instead` = a failed import that this one replaces. */
+    start: (source: ImportSource, instead?: string) =>
+      mutate({ source, instead }),
     isStarting: isPending,
   };
 }
