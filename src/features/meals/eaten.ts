@@ -62,7 +62,7 @@ export function entryFor(meal: Meal, eaterId: string, ate: Ate): IntakeEntry {
         ({ position, grams }) => ({
           position,
           grams: tenth(grams * factor),
-          of: grams,
+          ...(grams > 0 && { of: grams }),
         }),
       );
       for (const side of meal.plan.boosters)

@@ -128,6 +128,13 @@ describe("what somebody ate", () => {
     );
   });
 
+  it("does not work out a share of nothing: a part of 0 g is sent without its plate", () => {
+    const portions = meal.plan.portions.map((p) => ({ ...p, grams: 0 }));
+    const empty = { ...meal, plan: { ...meal.plan, portions } };
+    for (const item of entryFor(empty, A1, { how: "less" }).items)
+      expect(item).not.toHaveProperty("of");
+  });
+
   it("keeps two parts apart that have the same name", () => {
     const components = meal.plan.components.map((part) => ({
       ...part,
