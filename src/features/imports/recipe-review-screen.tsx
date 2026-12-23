@@ -13,6 +13,7 @@ import { End, Page } from "@/ui/page";
 import { Row } from "@/ui/row";
 import { useToast } from "@/ui/toast";
 import { CancelReview } from "./cancel-review";
+import { FinishedRecipe } from "./finished-recipe";
 import { formOf, toSave, USUAL_SERVINGS } from "./recipe-to-save";
 import { SAVED_BEFORE, saveReview } from "./save-review";
 import type { RecipeReview } from "./stored-draft";
@@ -29,7 +30,7 @@ const FROM: Record<ImportState["sourceType"], string> = {
 
 type Reviewed = { review: RecipeReview; form: RecipeForm };
 
-/** The finished recipe, ready to change. Several recipes in one photo come one after another and are saved together. */
+/** The finished recipe, not a form: "Edit" opens the editor. Several recipes in one photo come one after another and are saved together. */
 export function RecipeReviewScreen({
   about,
   recipes,
@@ -95,27 +96,40 @@ function OneRecipe({
 }) {
   const [read] = useState(() => formOf(review, about));
   const form = useDraft(review.id) ?? read;
+  const [isEditing, setEditing] = useState(false);
   const missing = missingIn(form);
   const { protein } = review;
+  const change = (next: RecipeForm) => setDraft(review.id, next);
+  const note = (
+    <>
+      {FROM[about.sourceType]}, not saved yet
+      {review.servings === null && form.servings === USUAL_SERVINGS
+        ? ". It does not say for how many."
+        : null}
+      {place ? <span className="small block">{place}</span> : null}
+      {sample ? <span className="small block">{sample}</span> : null}
+    </>
+  );
   return (
     <Page>
       <div className="bar">
         <CancelReview importId={about.id} backTo="/recipes" />
-        {place ? <span className="small">{place}</span> : null}
+        <button
+          type="button"
+          className="link"
+          onClick={() => {
+            setEditing(!isEditing);
+            window.scrollTo(0, 0);
+          }}
+        >
+          {isEditing ? "Done" : "Edit"}
+        </button>
       </div>
-      <RecipeEditor
-        value={form}
-        onChange={(next) => setDraft(review.id, next)}
-        note={
-          <>
-            {FROM[about.sourceType]}, not saved yet
-            {review.servings === null && form.servings === USUAL_SERVINGS
-              ? ". It does not say for how many."
-              : null}
-            {sample ? <span className="small block">{sample}</span> : null}
-          </>
-        }
-      />
+      {isEditing ? (
+        <RecipeEditor value={form} onChange={change} note={note} />
+      ) : (
+        <FinishedRecipe form={form} onChange={change} note={note} />
+      )}
       {protein ? (
         <ClosedSection title="Nutrition">
           <Row
@@ -152,8 +166,9 @@ function OneRecipe({
         <button
           type="button"
           className="main"
-          disabled={missing !== null || isSaving}
-          onClick={() => onDone(form)}
+          disabled={isSaving || (isEditing && missing !== null)}
+          // What is missing can only be typed into the editor.
+          onClick={() => (missing ? setEditing(true) : onDone(form))}
         >
           {missing ?? (isSaving ? "Saving" : button)}
         </button>

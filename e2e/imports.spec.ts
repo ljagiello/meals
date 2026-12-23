@@ -140,7 +140,13 @@ const TITLE = "Chicken fajitas";
 const NEW_FOOD = "Fajita seasoning";
 const FROM_PHOTO = "Sample, not read from your photo.";
 /** Next keeps pages that were left alive and hidden, so only what is shown counts. */
-const review = (page: Page) => page.getByRole("textbox", { name: "Title" });
+const review = (page: Page) => page.getByRole("heading", { level: 1 });
+/** The title looks the same before Save, the address does not. */
+const saved = (page: Page) =>
+  expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}$/);
+const titleField = (page: Page) => page.getByRole("textbox", { name: "Title" });
+const edit = (page: Page) =>
+  page.getByRole("button", { name: "Edit", exact: true }).click();
 const importIdOf = (page: Page) => page.url().split("/").at(-1) ?? "";
 const statusOf = async (id: string) => {
   const { data } = await db
@@ -214,10 +220,34 @@ test("a link becomes a recipe with one question; the same link again opens it", 
     page.getByRole("heading", { name: "Reading the page" }),
   ).toBeVisible();
   await look(page, "reading");
-  await expect(review(page)).toHaveValue(TITLE);
+  await expect(review(page)).toHaveText(TITLE);
   await expect(page.getByText("From a link, not saved yet")).toBeVisible();
   await expect(page.getByText("Sample, not from the web.")).toBeVisible();
   await look(page, "recipe-review");
+  // A finished recipe, not a form: nothing to tap but these.
+  await expect(page.getByRole("main").getByRole("button")).toHaveText([
+    "Cancel",
+    "Edit",
+    /How many\?$/,
+    "Save",
+  ]);
+  await expect(page.getByRole("main").getByRole("textbox")).toHaveCount(0);
+  await expect(page.getByText("30 minutes, for 4")).toBeVisible();
+
+  // The editor has everything filled in, and what is changed there shows here.
+  await edit(page);
+  await expect(titleField(page)).toHaveValue(TITLE);
+  await expect(page.getByRole("button", { name: /How many/ })).toBeVisible();
+  await look(page, "recipe-review-edit");
+  await titleField(page).fill("");
+  await expect(
+    page.getByRole("button", { name: "Add a title" }),
+  ).toBeDisabled();
+  await page.getByRole("button", { name: "Done" }).click();
+  await page.getByRole("button", { name: "Add a title" }).click();
+  await titleField(page).fill(TITLE);
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect(review(page)).toHaveText(TITLE);
 
   await page.getByRole("button", { name: /How many/ }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
@@ -271,7 +301,7 @@ test("a food with another name here: the answer is used and remembered", async (
   await page.getByRole("button", { name: /^Seasoning\s*Use$/ }).click();
   await page.getByRole("button", { name: "Done" }).click();
   await page.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByRole("heading", { name: TITLE })).toBeVisible();
+  await saved(page);
   const names = (await savedLines()).map((line) => line.products.name);
   expect(names).toContain("Seasoning");
   expect(names).not.toContain(NEW_FOOD);
@@ -284,9 +314,7 @@ test("a food with another name here: the answer is used and remembered", async (
   // Next time nobody is asked.
   await db.from("recipes").delete().not("import_id", "is", null).throwOnError();
   await open(page, { from: "link", url: LINK });
-  await expect(
-    page.getByRole("button", { name: /1 tbsp\s*Seasoning$/ }),
-  ).toBeVisible();
+  await expect(page.getByText("Seasoning", { exact: true })).toBeVisible();
   await expect(page.getByText("Which one?")).toBeHidden();
 });
 
@@ -301,14 +329,14 @@ test("the same request twice is one import", async ({ page }) => {
   const { data } = await db.from("imports").select("id").throwOnError();
   expect(data).toEqual([{ id }]);
   await page.goto(`/imports/${id}`);
-  await expect(review(page)).toHaveValue(TITLE);
+  await expect(review(page)).toHaveText(TITLE);
 });
 
 test("two recipes in one photo: one after the other, saved together", async ({
   page,
 }) => {
   const id = await open(page, { from: "link", url: LINK });
-  await expect(review(page)).toHaveValue(TITLE);
+  await expect(review(page)).toHaveText(TITLE);
   const { data } = await db
     .from("imports")
     .select("draft")
@@ -356,13 +384,13 @@ test("two recipes in one photo: one after the other, saved together", async ({
 
   await insert();
   await page.getByRole("button", { name: "Leave this one out" }).click();
-  await expect(review(page)).toHaveValue("My soup");
+  await expect(review(page)).toHaveText("My soup");
   // Nothing would be left to save.
   await expect(
     page.getByRole("button", { name: "Leave this one out" }),
   ).toBeHidden();
   await page.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByRole("heading", { name: "My soup" })).toBeVisible();
+  await saved(page);
   expect(await titles()).toEqual(["My soup"]);
   await db.from("recipes").delete().not("import_id", "is", null).throwOnError();
 
@@ -370,7 +398,7 @@ test("two recipes in one photo: one after the other, saved together", async ({
   await look(page, "two-first");
   await page.getByRole("button", { name: "Next recipe" }).click();
   await expect(page.getByText("2 of 2")).toBeVisible();
-  await expect(review(page)).toHaveValue("My soup");
+  await expect(review(page)).toHaveText("My soup");
   expect(await titles()).toEqual([]);
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page).toHaveURL(/\/recipes$/);
@@ -407,7 +435,7 @@ test("words: saved recipes, the web, AI, or typed in", async ({ page }) => {
   await expect(page.getByRole("dialog")).toBeHidden();
   await page.getByRole("button", { name: /Type it in/ }).click();
   await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}\/edit\?title=fajitas/);
-  await expect(review(page)).toHaveValue("fajitas");
+  await expect(titleField(page)).toHaveValue("fajitas");
 });
 
 test("a photo of a recipe; Cancel asks once and deletes the photo", async ({
@@ -453,7 +481,7 @@ for (const [name, body] of [
     problems,
   }) => {
     const id = await open(page, body);
-    await expect(review(page)).toHaveValue(/./);
+    await expect(page.getByText(/, not saved yet/)).toBeVisible();
     const throwAway = async () => {
       await page.getByRole("button", { name: "Cancel" }).click();
       await page.getByRole("button", { name: "Throw away" }).click();
@@ -576,7 +604,7 @@ test("a label of a food that has another name here", async ({
 
 test("saved without an answer, the recipe goes on asking", async ({ page }) => {
   await open(page, { from: "link", url: LINK });
-  await expect(review(page)).toHaveValue(TITLE);
+  await expect(review(page)).toHaveText(TITLE);
   await expect(page.getByText("How many?")).toHaveCount(1);
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}$/);
@@ -729,7 +757,7 @@ test("an amount that the page does not say is asked about, beside the line of th
       ],
     },
   );
-  await expect(review(page)).toHaveValue("Flumpkin soup");
+  await expect(review(page)).toHaveText("Flumpkin soup");
   await expect(page.getByText("Is this right?")).toHaveCount(1);
   await expect(page.getByText("500 g")).toBeHidden();
   await look(page, "recipe-other-amount");
@@ -801,7 +829,7 @@ test("Try again reads the same source once more", async ({ page }) => {
   const id = await failed("timeout", { source_type: "link", source_url: LINK });
   await page.goto(`/imports/${id}`);
   await page.getByRole("button", { name: "Try again" }).click();
-  await expect(review(page)).toHaveValue(TITLE);
+  await expect(review(page)).toHaveText(TITLE);
 });
 
 test("a site that lets nobody in: the pasted text keeps the link", async ({
@@ -818,7 +846,7 @@ test("a site that lets nobody in: the pasted text keeps the link", async ({
     .fill("Fajitas\n1.5 lb chicken breast\nFry it.");
   await look(page, "blocked-paste");
   await page.getByRole("button", { name: "Read this text" }).click();
-  await expect(review(page)).toHaveValue(TITLE);
+  await expect(review(page)).toHaveText(TITLE);
   await expect.poll(() => statusOf(id)).toBe("discarded");
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}$/);
@@ -857,14 +885,15 @@ test("a label that could not be read is typed in", async ({ page }) => {
 
 test("a failed save keeps what was changed", async ({ page, problems }) => {
   await open(page, { from: "link", url: LINK });
-  await review(page).fill("My soup");
+  await edit(page);
+  await titleField(page).fill("My soup");
   await page.route("**/rpc/save_import", (route) =>
     route.fulfill({ status: 400, json: { code: "P0001", message: "refused" } }),
   );
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("Not saved. Try again.")).toBeVisible();
   causedHere(problems);
-  await expect(review(page)).toHaveValue("My soup");
+  await expect(titleField(page)).toHaveValue("My soup");
   await page.unroute("**/rpc/save_import");
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByRole("heading", { name: "My soup" })).toBeVisible();
@@ -917,8 +946,9 @@ test("both phones save the same review: one recipe", async ({
   await secondPhone.routeWebSocket(/realtime/, () => {});
   const id = await open(page, { from: "link", url: LINK });
   await secondPhone.goto(`/imports/${id}`);
-  await expect(review(page)).toHaveValue(TITLE);
-  await review(secondPhone).fill("My soup");
+  await expect(review(page)).toHaveText(TITLE);
+  await edit(secondPhone);
+  await titleField(secondPhone).fill("My soup");
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}$/);
   await secondPhone.getByRole("button", { name: "Save" }).click();

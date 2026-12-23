@@ -124,7 +124,7 @@ Three tabs: Meals, Shopping, At home. Tonight and the next days share the Meals 
 **Recipes**
 - **Search** shows saved recipes first, then up to five web pages with site name. All can be imported; the time may be missing.
 - **Ask AI** gives a recipe labeled "Written by AI". Changed amounts look like any other.
-- **Review** shows the finished recipe, not a form. Unclear ingredients come first, each with one question.
+- **Review** shows the finished recipe, not a form: title, where it is from, minutes and servings, ingredients, steps, Save. Unclear ingredients come first, each with one question; only these can be tapped. "Edit" at the top right opens the editor with everything filled in, "Done" goes back.
 - **Already saved:** "You have this recipe", "Open it".
 
 **Labels.** The review shows the numbers exactly as printed. Save counts the marked fields ("Check 2 first"). A European label without fiber says "Fiber not stated".
