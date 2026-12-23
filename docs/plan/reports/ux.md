@@ -131,7 +131,7 @@ Three tabs: Meals, Shopping, At home. Tonight and the next days share the Meals 
 - **Ask AI** gives a recipe labeled "Written by AI". Changed amounts look like any other.
 - **Review** shows the finished recipe, not a form: title, where it is from, minutes and servings, ingredients, steps, Save. Unclear ingredients come first, each with one question; only these can be tapped. "Edit" at the top right opens the editor with everything filled in, "Done" goes back.
 - **An open amount:** "How many?" offers 1, 2, 3 and 4, and one tap answers it; for any other number there is a field, in pieces. "How much?" has the cursor in that field, in grams.
-- **Typing one in, or Edit:** "Add an ingredient", "Add a side" and "Add a step". Without minutes the line under the title says "For 3, dinner". "Save" stays gray until there are a title and an ingredient.
+- **Typing one in, or Edit:** "Add an ingredient", "Add a side" and "Add a step". Without minutes the line under the title says "For 3, dinner". "Save" stays gray until there are a title and an ingredient. Save and Done take in what is still typed, and so does closing an ingredient's sheet in any way; "200 g" alone stays in its field and asks "Which food?". A side is called "Side" until it has a name, and what stands above it has no heading.
 - **Already saved:** "You have this recipe", "Open it".
 
 **Labels.** The review shows the numbers exactly as printed. Save counts the marked fields ("Check 2 first"). A European label without fiber says "Fiber not stated".
