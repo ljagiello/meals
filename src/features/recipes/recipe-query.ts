@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import { z } from "zod";
 import {
+  Aisle,
   ComponentRole,
   MeasureUnit,
   PrintedNutrient,
@@ -11,7 +12,7 @@ import {
   Unit,
 } from "@/domain/drafts";
 import { createClient } from "@/lib/supabase/client";
-import type { FormFood, RecipeForm } from "./recipe-form";
+import { amountQuestion, type FormFood, type RecipeForm } from "./recipe-form";
 
 export type SavedRecipe = RecipeForm & {
   archivedAt: string | null;
@@ -49,7 +50,7 @@ async function fetchRecipe(id: string): Promise<SavedRecipe | null> {
       `id, title, short_title, servings, total_minutes, slots, tags, steps, source_type, source_url, source_site,
        stated_nutrition, photo_id, import_id, archived_at, version,
        recipe_components (id, position, name, role, cooked_weight_g,
-         recipe_ingredients (position, grams, quantity, unit, grams_source, preparation, optional, products (${FOOD})))`,
+         recipe_ingredients (position, grams, quantity, unit, grams_source, preparation, optional, amount_open, products (aisle, ${FOOD})))`,
     )
     .eq("id", id)
     .order("position", { referencedTable: "recipe_components" })
@@ -88,21 +89,29 @@ async function fetchRecipe(id: string): Promise<SavedRecipe | null> {
       name: part.name,
       role: ComponentRole.parse(part.role),
       cookedWeightG: part.cooked_weight_g,
-      ingredients: part.recipe_ingredients.map((line) => ({
-        key: `${part.id}/${line.position}`,
-        food: formFood(line.products),
-        grams: line.grams,
-        quantity: line.quantity,
-        unit: Unit.parse(line.unit),
-        gramsSource: gramsSource.parse(line.grams_source),
-        gramsPerUnit:
-          line.grams_source === "estimate" && line.grams && line.quantity
-            ? line.grams / line.quantity
+      ingredients: part.recipe_ingredients.map((line) => {
+        const food = formFood(line.products);
+        return {
+          key: `${part.id}/${line.position}`,
+          food,
+          grams: line.grams,
+          quantity: line.quantity,
+          unit: Unit.parse(line.unit),
+          gramsSource: gramsSource.parse(line.grams_source),
+          gramsPerUnit:
+            line.grams_source === "estimate" && line.grams && line.quantity
+              ? line.grams / line.quantity
+              : null,
+          preparation: line.preparation,
+          optional: line.optional,
+          question: line.amount_open
+            ? amountQuestion({
+                measures: food.measures,
+                aisle: Aisle.parse(line.products.aisle),
+              })
             : null,
-        preparation: line.preparation,
-        optional: line.optional,
-        question: null,
-      })),
+        };
+      }),
     })),
   };
 }

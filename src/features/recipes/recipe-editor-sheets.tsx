@@ -219,6 +219,7 @@ export function Ingredient({
   const isGuess =
     item.gramsSource === "estimate" && item.grams !== null && item.quantity;
   const { source, similar = [] } = item;
+  const isUnanswered = asksAmount(item) && item.unit === "to_taste";
   return (
     <>
       {source ? <p className="small pb-1.5 pl-axis">{source}</p> : null}
@@ -245,7 +246,10 @@ export function Ingredient({
           onChange={(value) =>
             change(
               value && item.unit === "to_taste"
-                ? { quantity: value, unit: "piece" }
+                ? {
+                    quantity: value,
+                    unit: item.question === "How much?" ? "g" : "piece",
+                  }
                 : { quantity: value },
             )
           }
@@ -253,13 +257,15 @@ export function Ingredient({
         <select
           className="h-11 flex-1 appearance-none text-accent"
           aria-label="Unit"
-          value={item.unit}
+          value={isUnanswered ? "" : item.unit}
           onChange={(event) => {
             const unit = UNITS.find((one) => one === event.currentTarget.value);
             if (unit)
               change(unit === "to_taste" ? { unit, quantity: null } : { unit });
           }}
         >
+          {/* So that "to taste" can be chosen as the answer. */}
+          {isUnanswered ? <option value="">{item.question}</option> : null}
           {UNITS.map((unit) => (
             <option key={unit} value={unit}>
               {unitName(unit, quantity)}

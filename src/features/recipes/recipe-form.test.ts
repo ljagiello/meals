@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import { minutesIn, parseLine } from "./amounts";
 import {
   addLine,
+  amountQuestion,
   changeLine,
   changePart,
   emptyRecipe,
@@ -111,6 +112,7 @@ test("a typed recipe can be saved: new foods come along, the part is named after
     gramsSource: "estimate",
     preparation: null,
     optional: false,
+    amountOpen: false,
   });
   expect(recipe.steps).toEqual([{ title: null, text: "Cook.", minutes: 10 }]);
 });
@@ -337,6 +339,7 @@ test("what is only there to compare is not saved", () => {
   const saved = toRecipe({ ...empty, components }).recipe.components[0]
     ?.ingredients[0];
   expect(Object.keys(saved ?? {}).sort()).toEqual([
+    "amountOpen",
     "grams",
     "gramsSource",
     "optional",
@@ -345,6 +348,47 @@ test("what is only there to compare is not saved", () => {
     "quantity",
     "unit",
   ]);
+});
+
+test.each([
+  ["How many?", null, true],
+  ["How much?", null, true],
+  ["Is this right?", null, true],
+  ["Is this right?", 200, false],
+  // Which pepper, not how much of it.
+  ["Which one?", null, false],
+  [null, null, false],
+])("%s with %s g: saved as open = %s", (question, quantity, isOpen) => {
+  const empty = emptyRecipe(crypto.randomUUID(), "Rice");
+  const line = formIngredient({
+    food: food("Rice"),
+    quantity,
+    unit: "g",
+    question,
+  });
+  const savedAs = (one: FormIngredient) =>
+    toRecipe({
+      ...empty,
+      components: empty.components.map((part) => ({
+        ...part,
+        ingredients: [one],
+      })),
+    }).recipe.components[0]?.ingredients[0]?.amountOpen;
+  expect(savedAs(line)).toBe(isOpen);
+  // Two answers: a number, or no number on purpose.
+  expect(savedAs(changeLine(line, { quantity: 2, unit: "cup" }))).toBe(false);
+  expect(savedAs(changeLine(line, { quantity: null, unit: "to_taste" }))).toBe(
+    false,
+  );
+});
+
+test("counted foods are asked for how many, all others for how much", () => {
+  const piece = [{ unit: "piece" as const }];
+  expect(amountQuestion({ measures: piece, aisle: "other" })).toBe("How many?");
+  expect(amountQuestion({ measures: [], aisle: "produce" })).toBe("How many?");
+  expect(amountQuestion({ measures: [], aisle: "dry_goods" })).toBe(
+    "How much?",
+  );
 });
 
 test("new words leave the weight of an imported line alone", () => {

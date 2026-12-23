@@ -235,6 +235,26 @@ const anotherDish = async (client: Client) =>
       .throwOnError()
   ).data;
 
+/** As an import leaves a line that nobody gave an amount. */
+const forgetHowMuch = async (food: (typeof FOODS)[number]) => {
+  const { data } = await db
+    .from("products")
+    .select("id")
+    .eq("name", food)
+    .single()
+    .throwOnError();
+  await db
+    .from("recipe_ingredients")
+    .update({
+      quantity: null,
+      grams: null,
+      unit: "to_taste",
+      amount_open: true,
+    })
+    .eq("product_id", data.id)
+    .throwOnError();
+};
+
 const step = (page: Page, title: string) =>
   page.getByRole("heading", { name: title });
 const next = (page: Page) =>
@@ -474,6 +494,7 @@ test("a step with an amount nobody understands stays as written, with the amount
     .update({ steps: [{ title: "Add the peppers", text, minutes: null }] })
     .eq("id", dish.recipe)
     .throwOnError();
+  await forgetHowMuch("Sugar snaps");
   await page.goto(`/recipes/${dish.recipe}`);
   const steps = page.getByRole("region", { name: "Steps" });
   await expect(steps).toContainText(text);
@@ -486,7 +507,7 @@ test("a step with an amount nobody understands stays as written, with the amount
   await expect(page.getByRole("dialog").locator(".row")).toHaveText([
     "150 gPurple rice",
     "600 mlAlmond cream",
-    "300 gSugar snaps",
+    "Sugar snapsHow much?",
   ]);
   await checkLook(page);
 });
@@ -1134,6 +1155,71 @@ test("a changed recipe changes the pot and the plates of a planned meal", async 
   await db.from("planned_meals").delete().eq("id", dish.meal).throwOnError();
 });
 
+test("the recipe asks how much until somebody says it", async ({ page }) => {
+  const line = async () =>
+    (
+      await db
+        .from("recipe_ingredients")
+        .select("quantity, unit, grams, amount_open, products!inner(name)")
+        .eq("products.name", "Sugar snaps")
+        .single()
+        .throwOnError()
+    ).data;
+  const asked = page.getByRole("link", { name: /Sugar snaps.*How much/ });
+  const open = async () => {
+    await page.getByRole("button", { name: /Sugar snaps.*How much/ }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+  };
+  const saved = async () => {
+    await saveButton(page).click();
+    await expect(page).toHaveURL(`/recipes/${dish.recipe}`);
+  };
+  await forgetHowMuch("Sugar snaps");
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.goto(`/recipes/${dish.recipe}`);
+  await expect(asked).toBeVisible();
+  await checkLook(page);
+
+  // Another change, saved without an answer: it still asks.
+  await asked.click();
+  await page.getByLabel("Title").fill(`${TITLE}!`);
+  await checkLook(page);
+  await saved();
+  await expect(asked).toBeVisible();
+  expect(await line()).toMatchObject({ grams: null, amount_open: true });
+  await page.reload();
+  await expect(asked).toBeVisible();
+
+  // "To taste" is an answer.
+  await asked.click();
+  await open();
+  await expect(page.getByLabel("Unit")).toHaveValue("");
+  await checkLook(page);
+  await page.getByLabel("Unit").selectOption("to_taste");
+  await done(page);
+  await saved();
+  await expect(rows(page, "Ingredients").last()).toHaveText("Sugar snaps");
+  expect(await line()).toMatchObject({ grams: null, amount_open: false });
+
+  // And so is a number.
+  await forgetHowMuch("Sugar snaps");
+  await page.goto(`/recipes/${dish.recipe}/edit`);
+  await open();
+  await page.getByLabel("How much").click();
+  await page.getByLabel("How much").pressSequentially("200", { delay: 60 });
+  await done(page);
+  await saved();
+  await expect(rows(page, "Ingredients").last()).toHaveText(
+    /^\d+ gSugar snaps$/,
+  );
+  expect(await line()).toMatchObject({
+    quantity: 200,
+    unit: "g",
+    grams: 200,
+    amount_open: false,
+  });
+});
+
 test("a recipe written down for twice as many cooks the same dinner", async ({
   page,
 }) => {
@@ -1156,6 +1242,20 @@ test("a recipe written down for twice as many cooks the same dinner", async ({
   // Written for 3 and eaten by 2.
   await expect(page.getByText("Rinse 200 g purple rice.")).toBeVisible();
   const plates = await riceOf();
+  const pot = async () =>
+    (
+      await db
+        .from("planned_components")
+        .select("cooked_g")
+        .eq("planned_meal_id", dish.meal)
+        .eq("name", "Rice")
+        .single()
+        .throwOnError()
+    ).data.cooked_g;
+  expect(await pot()).toBeCloseTo(
+    plates.reduce((a, b) => a + b, 0),
+    -1,
+  );
 
   await page.goto(`/recipes/${dish.recipe}/edit`);
   await page.getByLabel("Title").fill(TITLE);
@@ -1172,6 +1272,10 @@ test("a recipe written down for twice as many cooks the same dinner", async ({
   await cooked();
   await expect(page.getByText("Rinse 200 g purple rice.")).toBeVisible();
   expect(await riceOf()).toEqual(plates);
+  expect(await pot()).toBeCloseTo(
+    plates.reduce((a, b) => a + b, 0),
+    -1,
+  );
   await db.from("planned_meals").delete().eq("id", dish.meal).throwOnError();
 });
 

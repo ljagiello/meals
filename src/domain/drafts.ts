@@ -459,6 +459,8 @@ export const RecipeIngredientInput = z.object({
   gramsSource: z.enum(["exact", "measure", "density", "estimate"]),
   preparation: z.string().trim().max(120).nullable(),
   optional: z.boolean(),
+  /** Nobody has said how much yet: the recipe goes on asking. Only without grams. */
+  amountOpen: z.boolean().optional(),
 });
 export type RecipeIngredientInput = z.infer<typeof RecipeIngredientInput>;
 

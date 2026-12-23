@@ -1,7 +1,11 @@
--- Two people change one recipe at the same time: whoever saves an older version is refused. And a weight is taken back in one request.
+-- Two people change one recipe at the same time: whoever saves an older version is refused. A question about an amount outlives Save.
+-- And a weight is taken back in one request.
 
 -- Changes with save_recipe() and with nothing else, so removing a recipe, weighing its pot or new values of a food refuse nobody's changes.
 alter table public.recipes add column version uuid not null default gen_random_uuid();
+
+-- "How many?" is still open. Without it a main ingredient that nobody gave an amount looks like salt: "to_taste", and the plates are too small.
+alter table public.recipe_ingredients add column amount_open boolean not null default false check (not amount_open or grams is null);
 
 -- Insert or replace a recipe with its components and ingredients in one transaction. p is RecipeInput in snake_case, and from the editor also
 --   seen_version: the version these changes started from; null = a new recipe
@@ -53,9 +57,10 @@ begin
     returning id into v_component;
     if v_component is null then raise exception 'component belongs to another recipe' using errcode = 'P0002'; end if;
     delete from public.recipe_ingredients where component_id = v_component;
-    insert into public.recipe_ingredients (component_id, position, product_id, grams, quantity, unit, grams_source, preparation, optional)
+    insert into public.recipe_ingredients (component_id, position, product_id, grams, quantity, unit, grams_source, preparation, optional, amount_open)
     select v_component, (o - 1)::smallint, (i->>'product_id')::uuid, (i->>'grams')::numeric, (i->>'quantity')::numeric, i->>'unit',
-           coalesce(i->>'grams_source', 'exact'), i->>'preparation', coalesce((i->>'optional')::boolean, false)
+           coalesce(i->>'grams_source', 'exact'), i->>'preparation', coalesce((i->>'optional')::boolean, false),
+           coalesce((i->>'amount_open')::boolean, false)
     from jsonb_array_elements(c->'ingredients') with ordinality as t(i, o);
     c_pos := c_pos + 1;
   end loop;

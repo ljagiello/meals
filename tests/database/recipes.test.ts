@@ -224,6 +224,42 @@ describe("two people change one recipe", () => {
   });
 });
 
+test("a line whose amount nobody knows yet says so until it gets one", async () => {
+  const open = async () =>
+    (
+      await as(
+        ME,
+        `select i.amount_open as o from recipe_ingredients i join recipe_components c on c.id = i.component_id
+         where c.recipe_id = $1 order by c.position`,
+        [dish],
+      )
+    ).map(({ o }) => o);
+  assert.deepEqual(await open(), [false, false]);
+  const asking = recipe();
+  const nobodyKnows = {
+    product_id: rice,
+    grams: null,
+    quantity: null,
+    unit: "to_taste",
+    grams_source: "estimate",
+  };
+  const [first, second] = asking.components;
+  const save1 = (line: Row) =>
+    save(ME, {
+      ...asking,
+      components: [{ ...first, ingredients: [line] }, second],
+    });
+  await save1({ ...nobodyKnows, amount_open: true });
+  assert.deepEqual(await open(), [true, false]);
+  await save1({ ...nobodyKnows, amount_open: false });
+  assert.deepEqual(await open(), [false, false]);
+  // An amount is an answer.
+  await assert.rejects(
+    save1({ ...line(rice, 300), amount_open: true }),
+    (error: { code?: string }) => error.code === "23514",
+  );
+});
+
 test("a weight that is taken back: the pot, the plates and the recipe are as before, and the meal does not count as weighed", async () => {
   const meal = randomUUID();
   await as(ME, "select save_plan($1)", [

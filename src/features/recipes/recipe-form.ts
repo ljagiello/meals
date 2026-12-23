@@ -1,5 +1,6 @@
 // A recipe while it is being typed in, changed or reviewed. Shared by the recipe editor and the review of an import. Pure.
 import {
+  type Aisle,
   type ComponentRole,
   type Measure,
   type ProductInput,
@@ -121,9 +122,25 @@ export function formIngredient(line: {
   };
 }
 
+const COUNTED = new Set<Aisle>(["produce", "bakery", "dairy_eggs", "canned"]);
+/** The question about a line without an amount: peppers are counted, flour is not. */
+export const amountQuestion = (food: {
+  measures: Pick<Measure, "unit">[];
+  aisle: Aisle | null;
+}) =>
+  food.measures.some(({ unit }) => unit === "piece") ||
+  (food.aisle && COUNTED.has(food.aisle))
+    ? "How many?"
+    : "How much?";
+
 /** Another food or "diced" does not say how many. */
 export const asksAmount = ({ question }: Pick<FormIngredient, "question">) =>
   question === "How many?" || question === "How much?";
+
+/** Saved with the line, so that the recipe asks again. "Which one?" is about the food: salt to taste stays salt to taste. */
+const isAmountOpen = (line: FormIngredient) =>
+  line.grams === null &&
+  (asksAmount(line) || line.question === "Is this right?");
 
 /** A changed line. The grams follow the amount and the food, and stay as they are when only the words change. */
 export function changeLine(
@@ -345,14 +362,15 @@ export function toRecipe(form: RecipeForm): {
         ...part,
         name,
         role: part.isAdded && ownName ? roleOf(ownName) : part.role,
-        ingredients: part.ingredients.map(
-          ({
+        ingredients: part.ingredients.map((one) => {
+          const {
             key: _key,
             question: _question,
             gramsPerUnit: _guess,
             food,
             ...line
-          }) => ({
+          } = one;
+          return {
             ...line,
             unit:
               line.grams === null && line.unit !== "pinch"
@@ -360,8 +378,9 @@ export function toRecipe(form: RecipeForm): {
                 : line.unit,
             preparation: line.preparation?.trim() || null,
             productId: food.id,
-          }),
-        ),
+            amountOpen: isAmountOpen(one),
+          };
+        }),
       };
     }),
     steps: form.steps

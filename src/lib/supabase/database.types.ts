@@ -541,14 +541,14 @@ isOneToOne: false
                   ]
                 },"recipe_ingredients": {
                   Row: {
-                    "component_id": string,"grams": number | null,"grams_source": string,"household_id": string,"id": string,"optional": boolean,"position": number,"preparation": string | null,"product_id": string,"quantity": number | null,"unit": string
+                    "amount_open": boolean,"component_id": string,"grams": number | null,"grams_source": string,"household_id": string,"id": string,"optional": boolean,"position": number,"preparation": string | null,"product_id": string,"quantity": number | null,"unit": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "component_id": string,"grams"?: number | null,"grams_source"?: string,"household_id"?: string,"id"?: string,"optional"?: boolean,"position": number,"preparation"?: string | null,"product_id": string,"quantity"?: number | null,"unit": string
+                    "amount_open"?: boolean,"component_id": string,"grams"?: number | null,"grams_source"?: string,"household_id"?: string,"id"?: string,"optional"?: boolean,"position": number,"preparation"?: string | null,"product_id": string,"quantity"?: number | null,"unit": string
                   }
                   Update: {
-                    "component_id"?: string,"grams"?: number | null,"grams_source"?: string,"household_id"?: string,"id"?: string,"optional"?: boolean,"position"?: number,"preparation"?: string | null,"product_id"?: string,"quantity"?: number | null,"unit"?: string
+                    "amount_open"?: boolean,"component_id"?: string,"grams"?: number | null,"grams_source"?: string,"household_id"?: string,"id"?: string,"optional"?: boolean,"position"?: number,"preparation"?: string | null,"product_id"?: string,"quantity"?: number | null,"unit"?: string
                   }
                   Relationships: [
                     {
