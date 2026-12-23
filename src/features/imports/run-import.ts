@@ -1,9 +1,11 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { cleanJson } from "../../domain/clean-text.ts";
 import type { Database } from "../../lib/supabase/database.types.ts";
 import { homeFrom } from "./load-home.ts";
 import type { ImportErrorCode } from "./messages.ts";
 import { type ImportRow, readImport } from "./read-import.ts";
+import { StoredDraft } from "./stored-draft.ts";
 import { theWorld, type World } from "./world.ts";
 
 type Db = SupabaseClient<Database>;
@@ -62,21 +64,54 @@ export async function runImport(
     );
     result = { ok: false, code: "unknown" satisfies ImportErrorCode };
   }
-  const { error } = await db
-    .from("imports")
-    .update(
-      result.ok
-        ? {
-            status: "ready",
-            draft: result.draft,
-            model: result.used?.modelId ?? null,
-            prompt_version: PROMPT_VERSION,
-            input_tokens: result.used?.inputTokens ?? null,
-            output_tokens: result.used?.outputTokens ?? null,
-          }
-        : { status: "failed", error_code: result.code },
-    )
-    // Thrown away or started again in the meantime: this result is no longer wanted.
-    .match({ id: claim.id, status: "running", started_at: claim.started_at });
-  if (error) console.error(`Import not stored: ${error.code}`);
+  const store = async (
+    row: Database["public"]["Tables"]["imports"]["Update"],
+  ) => {
+    try {
+      const { error } = await db
+        .from("imports")
+        .update(row)
+        // Thrown away or started again in the meantime: this result is no longer wanted.
+        .match({
+          id: claim.id,
+          status: "running",
+          started_at: claim.started_at,
+        });
+      if (error) console.error(`Import not stored: ${error.code}`);
+      return !error;
+    } catch (error) {
+      console.error(
+        `Import not stored: ${error instanceof Error ? error.name : "error"}`,
+      );
+      return false;
+    }
+  };
+  if (!result.ok) {
+    await store({ status: "failed", error_code: result.code });
+    return;
+  }
+  // The phone reads the draft with the same schema. One that it could not open must not be called ready.
+  const draft = StoredDraft.safeParse(cleanJson(JSON.stringify(result.draft)));
+  if (!draft.success)
+    console.error(
+      `Import not readable: ${draft.error.issues[0]?.path.join(".")}`,
+    );
+  const isStored =
+    draft.success &&
+    (await store({
+      status: "ready",
+      draft: draft.data,
+      model: result.used?.modelId ?? null,
+      prompt_version: PROMPT_VERSION,
+      input_tokens: result.used?.inputTokens ?? null,
+      output_tokens: result.used?.outputTokens ?? null,
+    }));
+  // Otherwise the phone waits for six minutes, and then the same reading is paid once more.
+  if (!isStored)
+    await store({
+      status: "failed",
+      error_code: (draft.success
+        ? "unknown"
+        : "bad_output") satisfies ImportErrorCode,
+    });
 }

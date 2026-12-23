@@ -1,5 +1,6 @@
 // "Search the web". A cheap model only starts the search; every link shown comes from the tool result, never from model text.
 import { gateway, generateText, isStepCount, type LanguageModel } from "ai";
+import { cut } from "../../../domain/clean-text.ts";
 import { siteOf } from "../new-import.ts";
 import { fetchRecipePage, recipeJsonLd } from "./recipe-url.ts";
 
@@ -33,7 +34,7 @@ export function toHits(
     const key = url.hostname + url.pathname.replace(/\/$/, "");
     if (!hits.has(key))
       hits.set(key, {
-        title: result.title.slice(0, 120),
+        title: cut(result.title, 120),
         url: `https://${url.hostname}${url.pathname}`,
         site: siteOf(result.url),
       });

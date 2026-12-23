@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import { cleanJson } from "@/domain/clean-text";
 
 /** Enough for 20,000 letters of any alphabet. */
 const MAX_BYTES = 100_000;
@@ -21,7 +22,7 @@ export async function readBody<T>(
     chunks.push(chunk);
   }
   try {
-    const body: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    const body = cleanJson(Buffer.concat(chunks).toString("utf8"));
     const parsed = schema.safeParse(body);
     return parsed.success ? parsed.data : null;
   } catch {

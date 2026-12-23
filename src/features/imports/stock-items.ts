@@ -39,6 +39,9 @@ const NOTHING_SAID: StockAmount = {
   isRough: false,
 };
 
+/** More than this is misread: nobody has a thousand packs or a pack of 100 kg at home. */
+const MOST = { count: 1000, packG: 100_000 };
+
 /** The size of one pack in grams, if it is printed. Drinks count as water: good enough for "how much is left". */
 function packGrams(item: Pick<StockItemDraft, "packSize" | "packUnit">) {
   if (!item.packSize || item.packSize <= 0 || item.packUnit === "none")
@@ -47,12 +50,18 @@ function packGrams(item: Pick<StockItemDraft, "packSize" | "packUnit">) {
     measures: [],
     densityGPerMl: 1,
   });
-  return grams && Math.round(grams.grams * 10) / 10;
+  const size = grams && Math.round(grams.grams * 10) / 10;
+  return size && size <= MOST.packG ? size : null;
 }
 
 function suggest(item: StockItemDraft): StockAmount | null {
   if (item.level !== "unknown") return { ...NOTHING_SAID, level: item.level };
-  if (item.count === null || item.count <= 0 || item.doubt === "amount")
+  if (
+    item.count === null ||
+    item.count <= 0 ||
+    item.count > MOST.count ||
+    item.doubt === "amount"
+  )
     return null;
   return { ...NOTHING_SAID, amount: item.count, unit: item.countOf };
 }

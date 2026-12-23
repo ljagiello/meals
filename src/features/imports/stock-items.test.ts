@@ -238,3 +238,15 @@ test("size, place and barcode of a new food", async () => {
     (await one({ name: "oat bars", barcode: "099482476472" }, used)).match,
   ).toMatchObject({ product: { barcode: null } });
 });
+
+test("a count or a size that cannot be true is left out", async () => {
+  const many = await one({ count: 1_000_000 });
+  expect(many.suggested).toBeNull();
+  expect(FoundItem.safeParse(many).success).toBe(true);
+  for (const packSize of [900_000, 1e-9, -1, 1e300]) {
+    const { match } = await one({ brand: "X", packSize, packUnit: "kg" });
+    expect(match.kind === "new" && match.product.packG, `${packSize}`).toBe(
+      null,
+    );
+  }
+});

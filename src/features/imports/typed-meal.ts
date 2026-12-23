@@ -1,6 +1,7 @@
 // A meal eaten somewhere else, typed in: "two tacos and a small salad". For the screens of "meals". Neither function throws for a
 // missing AI, an unknown food or no connection to it: then the person's normal meal counts.
 import { z } from "zod";
+import { cut } from "@/domain/clean-text";
 import type { Slot } from "@/domain/drafts";
 import { guessFromDescription, guessMeal, type MealGuess } from "@/domain/plan";
 import { createClient } from "@/lib/supabase/client";
@@ -27,7 +28,7 @@ export async function readTypedMeal(text: string): Promise<TypedFood[]> {
     const response = await fetch("/api/meals/typed", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text: text.trim().slice(0, 300) }),
+      body: JSON.stringify({ text: cut(text.trim(), 300) }),
       signal: AbortSignal.timeout(20_000),
     });
     const answer = Answer.safeParse(await response.json());
@@ -45,7 +46,7 @@ export async function readTypedMeal(text: string): Promise<TypedFood[]> {
 
 /** Under this name the numbers stand on the Nutrition page. The one place where a sample could be taken for the real meal. */
 export function guessName(text: string, foods: TypedFood[]): string {
-  const typed = text.trim().slice(0, 150);
+  const typed = cut(text.trim(), 150);
   return typed !== "" && foods.some((food) => food.isSample)
     ? `${typed} (sample)`
     : typed;

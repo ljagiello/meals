@@ -1,5 +1,6 @@
 // The part of a recipe page that code copies word for word: title, servings, minutes, steps, ingredient lines, the site's own nutrition.
 import { z } from "zod";
+import { cleanText, cut } from "../../../domain/clean-text.ts";
 import type { Nutrient, PrintedNutrient } from "../../../domain/drafts.ts";
 import { parsePrintedNumber } from "./checks.ts";
 
@@ -56,7 +57,7 @@ const decode = (s: string) =>
     },
   );
 const plain = (s: string) =>
-  decode(s.replace(/<[^<>]+>/g, " "))
+  cleanText(decode(s.replace(/<[^<>]+>/g, " ")))
     .replace(/\s+/g, " ")
     .trim();
 
@@ -107,7 +108,7 @@ function statedOf(
   return STATED.flatMap(([key, nutrient, usual]) => {
     const value = nutrition?.[key];
     if (typeof value !== "string" && typeof value !== "number") return [];
-    const printed = plain(String(value)).slice(0, 40);
+    const printed = cut(plain(String(value)), 40);
     const amount = parsePrintedNumber(printed);
     if (amount === null) return [];
     const unit =
@@ -139,7 +140,7 @@ export function pageRecipe(recipe: Record<string, unknown>): PageRecipe | null {
     title: plain(page.data.name ?? ""),
     servings: servings > 0 && servings <= 50 ? servings : null,
     totalMinutes: minutesOf(page.data.totalTime),
-    lines: lines.slice(0, 60).map((line) => line.slice(0, 300)),
+    lines: lines.slice(0, 60).map((line) => cut(line, 300)),
     steps: stepsOf(page.data.recipeInstructions).slice(0, 40),
     statedPerServing: statedOf(page.data.nutrition),
   };
@@ -189,9 +190,11 @@ export function pageText(html: string, limit = 20_000): string {
     tag.lastIndex = end;
   }
   out += html.slice(from);
-  return decode(out.slice(0, limit * 4))
-    .replace(/[^\S\n]+/g, " ")
-    .replace(/ ?\n[ \n]*/g, "\n")
-    .trim()
-    .slice(0, limit);
+  return cut(
+    decode(out.slice(0, limit * 4))
+      .replace(/[^\S\n]+/g, " ")
+      .replace(/ ?\n[ \n]*/g, "\n")
+      .trim(),
+    limit,
+  );
 }

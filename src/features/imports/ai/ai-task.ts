@@ -2,6 +2,7 @@
 import type { GatewayProviderOptions } from "@ai-sdk/gateway";
 import { generateText, type LanguageModel, Output, type UserContent } from "ai";
 import type { z } from "zod";
+import { cleanJson } from "../../../domain/clean-text.ts";
 import type { ImportErrorCode } from "../messages.ts";
 import { toImportErrorCode } from "./errors.ts";
 import { MODELS, PRIVACY } from "./models.ts";
@@ -90,9 +91,11 @@ async function tryOnce<T>(
       return { ok: false, code: "refused" };
     if (result.finishReason === "length")
       return { ok: false, code: "too_long" };
+    // A model can write a NUL or half an emoji, and then nothing of the answer could be stored.
+    const value = task.schema.parse(cleanJson(JSON.stringify(result.output)));
     return {
       ok: true,
-      value: result.output,
+      value,
       modelId: result.finalStep.response.modelId,
       inputTokens: result.usage.inputTokens ?? 0,
       outputTokens: result.usage.outputTokens ?? 0,

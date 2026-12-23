@@ -1,6 +1,7 @@
 // Turns what was read into the recipe that people review: every ingredient points to a food, and doubtful lines carry one question. Pure.
 
 import { starterProduct } from "../../content/starter.ts";
+import { cut } from "../../domain/clean-text.ts";
 import type {
   Aisle,
   ComponentRole,
@@ -116,7 +117,7 @@ function lineReviewer(foods: FoodIndex) {
       quantity,
       unit: row.unit,
       gramsPerUnitEstimate: weight,
-      preparation: row.preparation?.trim().slice(0, 120) || null,
+      preparation: cut(row.preparation?.trim() ?? "", 120) || null,
       optional: row.optional ?? false,
       food: {
         id: food.id,
@@ -163,15 +164,15 @@ const step = (
   text.trim()
     ? [
         {
-          title: title?.trim().slice(0, 60) || null,
-          text: text.trim().slice(0, 2000),
+          title: cut(title?.trim() ?? "", 60) || null,
+          text: cut(text.trim(), 2000),
           minutes: minutes && minutes > 0 && minutes <= 1440 ? minutes : null,
         },
       ]
     : [];
 
 const short = (title: string | undefined, full: string) => {
-  const text = title?.trim().slice(0, 40).trim();
+  const text = cut(title?.trim() ?? "", 40).trim();
   return text && text.toLowerCase() !== full.trim().toLowerCase() ? text : null;
 };
 const minutes = (n: number | null) =>
@@ -216,7 +217,7 @@ export function reviewDraft(
 ): RecipeReview {
   const review = lineReviewer(foods);
   const written = origin.from === "ai" ? origin.written : null;
-  const title = draft.title.trim().slice(0, 160) || "Recipe";
+  const title = cut(draft.title.trim(), 160) || "Recipe";
   return {
     id: crypto.randomUUID(),
     title,
@@ -225,7 +226,7 @@ export function reviewDraft(
     totalMinutes: minutes(draft.totalMinutes),
     slots: draft.slots.length > 0 ? [...new Set(draft.slots)] : ["dinner"],
     tags: draft.tags
-      .map((tag) => tag.trim().slice(0, 30))
+      .map((tag) => cut(tag.trim(), 30))
       .filter(Boolean)
       .slice(0, 5),
     parts: fewParts(
@@ -239,7 +240,7 @@ export function reviewDraft(
       })),
     ).map((part) => ({
       id: crypto.randomUUID(),
-      name: part.name.trim().slice(0, 80) || title.slice(0, 80),
+      name: cut(part.name.trim(), 80) || cut(title, 80),
       role: part.role,
       lines: part.rows.map(review),
     })),
@@ -264,12 +265,14 @@ export function reviewDraft(
 const unread = (text: string): Row => ({
   text,
   name:
-    withoutBrackets(text)
-      .replace(/^[\s\d½⅓⅔¼¾⅛.,/⁄–-]+(?:inch|cm|oz|ounce|g|lb|pound)?\b/i, "")
-      .replace(/,.*$/, "")
-      .replace(/\s+/g, " ")
-      .trim()
-      .slice(0, 120) || text.slice(0, 120),
+    cut(
+      withoutBrackets(text)
+        .replace(/^[\s\d½⅓⅔¼¾⅛.,/⁄–-]+(?:inch|cm|oz|ounce|g|lb|pound)?\b/i, "")
+        .replace(/,.*$/, "")
+        .replace(/\s+/g, " ")
+        .trim(),
+      120,
+    ) || cut(text, 120),
   quantity: null,
   unit: "to_taste",
   unclear: true,
@@ -311,7 +314,7 @@ export function reviewPage(
   foods: FoodIndex,
 ): RecipeReview {
   const review = lineReviewer(foods);
-  const title = page.title.trim().slice(0, 160) || "Recipe";
+  const title = cut(page.title.trim(), 160) || "Recipe";
   let parts: Part[];
   if (sorted) {
     const { lost, components } = checkLines(sorted, page.lines);
@@ -342,7 +345,7 @@ export function reviewPage(
     tags: [],
     parts: parts.map((part) => ({
       id: crypto.randomUUID(),
-      name: part.name.trim().slice(0, 80) || title.slice(0, 80),
+      name: cut(part.name.trim(), 80) || cut(title, 80),
       role: part.role,
       lines: part.rows.map(review),
     })),

@@ -1,4 +1,6 @@
 // What code can say about a food from its name alone: aisle, kind of food, where it is kept. Only used for new foods; all of it can be changed.
+
+import { cut } from "../../domain/clean-text.ts";
 import type {
   Aisle,
   FoodGroup,
@@ -133,7 +135,7 @@ export function newFood(food: {
   barcode?: string | null;
   labelAsPrinted?: ProductInput["labelAsPrinted"];
 }): ProductInput {
-  const name = capital(food.name.trim()).slice(0, 120) || "Food";
+  const name = cut(capital(food.name.trim()), 120) || "Food";
   const guessed = aisleOf(name);
   const aisle = food.aisle && food.aisle !== "other" ? food.aisle : guessed;
   const from =
@@ -144,7 +146,7 @@ export function newFood(food: {
   return {
     id: food.id,
     name,
-    brand: food.brand?.trim().slice(0, 80) || null,
+    brand: cut(food.brand?.trim() ?? "", 80) || null,
     aisle,
     foodGroup: foodGroupOf(name),
     nutritionSource: from ? from.source : "missing",

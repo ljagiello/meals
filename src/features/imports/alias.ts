@@ -1,5 +1,7 @@
 // How two names are compared, and how a name is remembered. Pure and small: the phone uses it too.
 
+import { cut } from "../../domain/clean-text.ts";
+
 /** Words that say how a food looks or is cut, not what it is. "ground", "whole" or "low" do change the food, so they stay. */
 const EMPTY_WORDS = new Set([
   "a",
@@ -52,7 +54,7 @@ export const nameKey = (name: string) => nameWords(name).sort().join(" ");
 
 /** Names that led to a food before are kept in lower case. */
 export const aliasKey = (name: string) =>
-  name.trim().toLowerCase().slice(0, 120).trim();
+  cut(name.trim().toLowerCase(), 120).trim();
 
 /** What a scan calls an item: brand and name, because two brands are two foods. */
 export const scannedName = (item: { name: string; brand: string | null }) =>

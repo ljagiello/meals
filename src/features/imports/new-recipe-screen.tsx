@@ -5,6 +5,7 @@ import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { z } from "zod";
+import { cut } from "@/domain/clean-text";
 import { useSheet } from "@/features/kitchen/use-sheet";
 import { NotLoaded } from "@/features/recipes/not-loaded";
 import { useRecipeList } from "@/features/recipes/use-recipe-list";
@@ -114,7 +115,7 @@ function ForWords({ words, samples }: { words: string; samples: boolean }) {
       const response = await fetch("/api/recipes/search", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ q: words.slice(0, 200) }),
+        body: JSON.stringify({ q: cut(words, 200) }),
       });
       if (!response.ok) throw new Error(`Not searched: ${response.status}`);
       return Found.parse(await response.json());
@@ -195,7 +196,7 @@ function ForWords({ words, samples }: { words: string; samples: boolean }) {
             onClick={() =>
               start({
                 kind: "recipe",
-                wish: words.slice(0, 300),
+                wish: cut(words, 300),
                 highProtein,
               })
             }

@@ -1,4 +1,5 @@
 // Turns the reviewed shapes (camelCase) into the JSON the Postgres functions read (snake_case). The only place that knows both.
+import { cleanText } from "./clean-text.ts";
 import type {
   NutritionUpdate,
   ProductInput,
@@ -22,17 +23,19 @@ export const snake = (k: string): string =>
   k
     .replace(/([a-z])(\d)/g, "$1_$2")
     .replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
-const convert = (v: Json): Json =>
+const convert = (v: Json, keyOf = snake): Json =>
   Array.isArray(v)
-    ? v.map(convert)
+    ? v.map((x) => convert(x, keyOf))
     : v !== null && typeof v === "object"
       ? Object.fromEntries(
           Object.entries(v).map(([k, x]) => [
-            snake(k),
-            AS_IS.has(k) ? x : convert(x),
+            keyOf(k),
+            convert(x, AS_IS.has(k) ? (key) => key : keyOf),
           ]),
         )
-      : v;
+      : typeof v === "string"
+        ? cleanText(v) // half an emoji makes the database refuse everything
+        : v;
 
 export const productJson = (p: ProductInput): Json => convert(p);
 export const recipeJson = (r: RecipeInput): Json => convert(r);

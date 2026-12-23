@@ -1,5 +1,7 @@
 // What a model made of an ingredient line, compared with the line itself. A page or a photo can tell a model to write anything,
 // so an amount that does not stand in the line is never taken over: the line's own amount stands, and a person is asked.
+
+import { cut } from "../../../domain/clean-text.ts";
 import type { RecipeIngredientDraft, Unit } from "../../../domain/drafts.ts";
 import { nameKey, nameWords } from "../alias.ts";
 import {
@@ -152,7 +154,7 @@ export function linesOf(source: string) {
       ([a, x], [b, y]) =>
         y.size - x.size || (lines[a]?.length ?? 0) - (lines[b]?.length ?? 0),
     );
-    return best ? (lines[best[0]]?.slice(0, 300) ?? null) : null;
+    return best ? cut(lines[best[0]] ?? "", 300) : null;
   };
   return { timesFound, nearest };
 }
