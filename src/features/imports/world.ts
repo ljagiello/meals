@@ -1,7 +1,6 @@
 // Everything outside our own database that an import may talk to. One place decides between the real services and the samples.
 import "server-only";
 import { gateway } from "ai";
-import { supabaseUrl } from "../../lib/env.ts";
 import type { Ai, TaskId } from "./ai/ai-task.ts";
 import { toImportErrorCode } from "./ai/errors.ts";
 import { MODELS } from "./ai/models.ts";
@@ -9,8 +8,13 @@ import { lookupBarcode } from "./ai/off-lookup.ts";
 import { fetchRecipePage, type LoadedPage } from "./ai/recipe-url.ts";
 import { type Hit, openable, searchRecipes } from "./ai/search-recipes.ts";
 import type { ImportErrorCode } from "./messages.ts";
-import { samplesAreOn } from "./sample-switch.ts";
-import { SAMPLE_HITS, sampleModel, samplePage } from "./samples.ts";
+import {
+  isSampleAddress,
+  SAMPLE_HITS,
+  sampleModel,
+  samplePage,
+} from "./samples.ts";
+import { samplesOn } from "./samples-on.ts";
 import type { LookUp } from "./stock-items.ts";
 
 export type Found =
@@ -61,9 +65,15 @@ const real: World = {
     }),
 };
 
-export function theWorld(): World {
-  const { MEALS_SAMPLE_AI, VERCEL } = process.env;
-  return samplesAreOn({ MEALS_SAMPLE_AI, VERCEL }, supabaseUrl)
-    ? samples
-    : real;
+/** Samples for everything that needs AI, but the page itself is read for real, and code alone sorts its lines. */
+const realPage: World = {
+  ...samples,
+  ai: () => null,
+  loadPage: fetchRecipePage,
+};
+
+/** `link` = the page this import reads. */
+export function theWorld(link: string | null = null): World {
+  if (!samplesOn()) return real;
+  return link && !isSampleAddress(link) ? realPage : samples;
 }

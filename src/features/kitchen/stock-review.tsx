@@ -36,7 +36,14 @@ import { useSheet } from "./use-sheet";
 import { useSavedFoods } from "./use-stock";
 
 /** The review of food photos, shown by /imports/[id] once they are read. */
-export function StockReview({ importId }: { importId: string }) {
+export function StockReview({
+  importId,
+  note = null,
+}: {
+  importId: string;
+  /** One quiet line under the title. */
+  note?: string | null;
+}) {
   const { data } = useImport(importId);
   const { data: foods, isError, isPaused, refetch } = useSavedFoods();
   if (data?.status !== "ready" || data.draft?.type !== "stock") return null;
@@ -56,6 +63,7 @@ export function StockReview({ importId }: { importId: string }) {
       items={data.draft.items}
       unusable={data.draft.unusablePhotos}
       foods={foods}
+      note={note}
     />
   );
 }
@@ -66,12 +74,14 @@ function Review({
   items,
   unusable,
   foods,
+  note,
 }: {
   importId: string;
   photoIds: string[];
   items: Found[];
   unusable: number[];
   foods: SavedFood[];
+  note: string | null;
 }) {
   const [answers, setAnswers] = useState(() => items.map(firstAnswer));
   const [newIds] = useState(() => items.map(() => crypto.randomUUID()));
@@ -134,6 +144,7 @@ function Review({
       </div>
       <div className="pl-axis">
         <h1>{many ? "In your photos" : "In your photo"}</h1>
+        {note ? <p className="small">{note}</p> : null}
         {unusable.map((n) => (
           <p key={n} className="small">
             {many ? `Photo ${n}` : "This photo"} is too blurry to read.

@@ -69,7 +69,11 @@ export function mergeItems(
       location: a.location === "unknown" ? next.location : a.location,
       level: a.level === "unknown" ? next.level : a.level,
       count: counts.length === 0 ? null : Math.max(...counts), // never a silent sum
-      doubt: "same_item_twice",
+      // "What is it?" comes first: two photos of an unsure food do not make it certain.
+      doubt:
+        a.doubt === "identity" || next.doubt === "identity"
+          ? "identity"
+          : "same_item_twice",
     };
     hit.seenCounts.push(next.count);
   }

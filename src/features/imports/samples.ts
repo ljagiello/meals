@@ -322,7 +322,12 @@ export const sampleModel = (task: TaskId, waitMs = 1200): SampleModel => ({
   doStream: () => Promise.reject(new Error("The samples do not stream")),
 });
 
-/** Every address shows the same recipe. "blocked." at the front = the site refuses us, "plain." = a page without recipe data. */
+/** Nobody can own a name that ends in .test (RFC 2606), so no real recipe is ever hidden behind the sample. */
+const SAMPLE_HOST = "recipe.test";
+export const isSampleAddress = (url: string) =>
+  `.${new URL(url).hostname}`.endsWith(`.${SAMPLE_HOST}`);
+
+/** Every sample address shows the same recipe. "blocked." at the front = the site refuses us, "plain." = a page without recipe data. */
 export async function samplePage(url: string): Promise<LoadedPage> {
   const host = new URL(url).hostname;
   if (host.startsWith("blocked.")) return { ok: false, code: "blocked" };
@@ -337,17 +342,17 @@ export async function samplePage(url: string): Promise<LoadedPage> {
 export const SAMPLE_HITS: Hit[] = [
   {
     title: "Chicken fajitas",
-    url: "https://www.example.com/chicken-fajitas",
-    site: "example.com",
+    url: "https://recipe.test/chicken-fajitas",
+    site: "recipe.test",
   },
   {
     title: "Sheet pan chicken fajitas",
-    url: "https://recipes.example.org/sheet-pan-fajitas",
-    site: "recipes.example.org",
+    url: "https://kitchen.recipe.test/sheet-pan-fajitas",
+    site: "kitchen.recipe.test",
   },
   {
     title: "Fajitas on the grill",
-    url: "https://www.example.net/grilled-fajitas",
-    site: "example.net",
+    url: "https://grill.recipe.test/fajitas",
+    site: "grill.recipe.test",
   },
 ];

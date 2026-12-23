@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { parseMeal } from "@/features/imports/ai/parse-meal";
 import { readBody } from "@/features/imports/request-body";
+import { samplesOn } from "@/features/imports/samples-on";
 import { theWorld } from "@/features/imports/world";
 import { getMember } from "@/lib/auth";
 
@@ -20,7 +21,7 @@ export async function POST(request: Request) {
   });
   return Response.json(
     read.ok
-      ? { ok: true, foods: read.value.items }
+      ? { ok: true, foods: read.value.items, isSample: samplesOn() }
       : { ok: false, code: read.code },
   );
 }

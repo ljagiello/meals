@@ -144,6 +144,18 @@ describe("a scan", () => {
     expect(rows(item(), item({ location: "freezer" }))).toBe(2);
     expect(rows(item({ brand: "365" }), item({ brand: "Chobani" }))).toBe(2);
   });
+  test("an unsure food stays unsure when another photo shows it again", () => {
+    const unsure = item({ name: "cheese", doubt: "identity" });
+    const sure = item({ name: "cheese", photoNumbers: [2] });
+    for (const [first, second] of [
+      [unsure, sure],
+      [sure, unsure],
+    ] as const) {
+      const merged = mergeItems([first, second, sure]);
+      expect(merged).toHaveLength(1);
+      expect(merged[0]?.item.doubt).toBe("identity");
+    }
+  });
   test("two names of one saved food become one row after matching", () => {
     const two = [item(), item({ name: "plain yogurt" })];
     expect(mergeItems(two)).toHaveLength(2);

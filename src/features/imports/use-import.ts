@@ -22,6 +22,8 @@ export type ImportState = {
   status: "reading" | "ready" | "failed" | "saved" | "discarded";
   errorCode: string | null;
   draft: StoredDraft | null;
+  /** A fixed sample answered, not AI. Only possible on the local stack. */
+  isSample: boolean;
 };
 
 async function loadImport(id: string): Promise<ImportState | null> {
@@ -29,7 +31,7 @@ async function loadImport(id: string): Promise<ImportState | null> {
   const { data, error } = await createClient()
     .from("imports")
     .select(
-      "id, kind, source_type, source_url, photo_ids, product_id, status, error_code, draft, started_at, created_at",
+      "id, kind, source_type, source_url, photo_ids, product_id, status, error_code, draft, model, started_at, created_at",
     )
     .eq("id", id)
     .maybeSingle();
@@ -55,6 +57,7 @@ async function loadImport(id: string): Promise<ImportState | null> {
           : (data.status as ImportState["status"]),
     errorCode: lost ? "timeout" : unreadable ? "bad_output" : data.error_code,
     draft: draft?.success ? draft.data : null,
+    isSample: data.model === "sample",
   };
 }
 

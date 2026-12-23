@@ -46,10 +46,13 @@ const isNutrient = (field: ProductDraftField): field is Nutrient =>
 export function LabelReviewScreen({
   about,
   labels,
+  sample = null,
   typed = false,
 }: {
   about: ImportState;
   labels: LabelForm[];
+  /** Set when nothing of this was really read. */
+  sample?: string | null;
   typed?: boolean;
 }) {
   const router = useRouter();
@@ -96,6 +99,7 @@ export function LabelReviewScreen({
       key={item.newId}
       about={about}
       label={item}
+      sample={sample}
       typed={typed}
       place={place}
       button={isLast ? "Save" : "Next label"}
@@ -109,6 +113,7 @@ export function LabelReviewScreen({
 function OneLabel({
   about,
   label,
+  sample,
   typed,
   place,
   button,
@@ -118,6 +123,7 @@ function OneLabel({
 }: {
   about: ImportState;
   label: LabelForm;
+  sample: string | null;
   /** Nothing was read: the name comes first. */
   typed: boolean;
   place: string | null;
@@ -186,6 +192,7 @@ function OneLabel({
       ) : null}
       <div className="pl-axis">
         <h1>{existing?.name ?? (product.name || "New food")}</h1>
+        {sample ? <p className="small">{sample}</p> : null}
       </div>
       {form.similar.length > 0 ? (
         <Row action="Change" onClick={() => which.show(true)}>

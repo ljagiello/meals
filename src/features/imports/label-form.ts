@@ -235,8 +235,9 @@ function householdMeasure(product: ProductDraft): Measure[] {
   if (!servingText || !servingSize || servingUnit !== "g") return [];
   const read = parseIngredientLine(`${servingText.trim()} food`);
   const unit = MeasureUnit.safeParse(read?.unit);
-  // "1 container" is read as a piece of food called "container".
-  if (!read?.quantity || !unit.success || read.name !== "food") return [];
+  // "1 container" is the whole pack, and its weight is saved already.
+  if (!read?.quantity || read.name !== "food") return [];
+  if (!unit.success || unit.data === "pack") return [];
   const grams = round(servingSize / read.quantity);
   return grams > 0 && grams <= 10_000
     ? [{ unit: unit.data, grams, source: "label" }]

@@ -58,3 +58,19 @@ export function importMessage(
       return { text: "Something is wrong on our side.", ways: ["type"] };
   }
 }
+
+/** For the owner, who tries the app on the local stack: this answer has nothing to do with what they sent. */
+export function sampleText(
+  source: "photo" | "text" | "link" | "search" | "ai",
+): string {
+  switch (source) {
+    case "photo":
+      return "Sample, not read from your photo.";
+    case "text":
+      return "Sample, not read from your text.";
+    case "ai":
+      return "Sample, not written for you.";
+    default:
+      return "Sample, not from the web.";
+  }
+}

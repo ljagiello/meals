@@ -19,7 +19,14 @@ import { OpenImports } from "./open-imports";
 import { useStartImport } from "./start-import";
 
 /** Everything a typed line can become: a saved recipe, a page on the web, a recipe written by AI, or one typed in. */
-export function NewRecipeScreen({ q }: { q: string }) {
+export function NewRecipeScreen({
+  q,
+  samples,
+}: {
+  q: string;
+  /** The server gives sample answers. */
+  samples: boolean;
+}) {
   const url = linkIn(q);
   return (
     <Page>
@@ -28,7 +35,7 @@ export function NewRecipeScreen({ q }: { q: string }) {
       <AddRecipeField />
       {q === "" ? <OpenImports kind="recipe" /> : null}
       {url ? <ForLink url={url} /> : null}
-      {q && !url ? <ForWords words={q} /> : null}
+      {q && !url ? <ForWords words={q} samples={samples} /> : null}
       {q ? null : <TypeIn title="" />}
     </Page>
   );
@@ -97,7 +104,7 @@ const Found = z.discriminatedUnion("ok", [
   z.object({ ok: z.literal(false), code: z.string() }),
 ]);
 
-function ForWords({ words }: { words: string }) {
+function ForWords({ words, samples }: { words: string; samples: boolean }) {
   const { rows } = useRecipeList(words);
   const { start, isStarting } = useStartImport();
   const wish = useSheet<true>();
@@ -133,6 +140,9 @@ function ForWords({ words }: { words: string }) {
           {row.name}
         </Row>
       ))}
+      {samples && found?.ok ? (
+        <p className="small pl-axis">Samples, not from the web.</p>
+      ) : null}
       {found?.ok
         ? found.hits.map((hit) => (
             <Row

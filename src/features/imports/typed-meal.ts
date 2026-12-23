@@ -7,10 +7,17 @@ import { createClient } from "@/lib/supabase/client";
 import { EatenOutDraft, estimateMeal } from "./ai/estimate-meal";
 import { Dish, portionOf, splitMeal } from "./match-dish";
 
-export type TypedFood = EatenOutDraft["items"][number];
+export type TypedFood = EatenOutDraft["items"][number] & {
+  /** Not what was typed: a fixed sample from the local stack. */
+  isSample?: true;
+};
 
 const Answer = z.discriminatedUnion("ok", [
-  z.object({ ok: z.literal(true), foods: EatenOutDraft.shape.items }),
+  z.object({
+    ok: z.literal(true),
+    foods: EatenOutDraft.shape.items,
+    isSample: z.boolean().default(false),
+  }),
   z.object({ ok: z.literal(false) }),
 ]);
 
@@ -24,8 +31,12 @@ export async function readTypedMeal(text: string): Promise<TypedFood[]> {
       signal: AbortSignal.timeout(20_000),
     });
     const answer = Answer.safeParse(await response.json());
-    if (answer.success && answer.data.ok && answer.data.foods.length > 0)
-      return answer.data.foods;
+    if (answer.success && answer.data.ok && answer.data.foods.length > 0) {
+      const { foods, isSample } = answer.data;
+      return isSample
+        ? foods.map((food) => ({ ...food, isSample: true }))
+        : foods;
+    }
   } catch {
     // No connection, too slow, or no answer in JSON.
   }
@@ -70,8 +81,11 @@ export async function estimateTypedMeal({
   date: string;
   slot: Slot;
 }): Promise<MealGuess | null> {
-  const name = text.trim().slice(0, 160);
-  if (name === "") return null;
+  const typed = text.trim().slice(0, 150);
+  if (typed === "") return null;
+  const name = foods.some((food) => food.isSample)
+    ? `${typed} (sample)`
+    : typed;
   const supabase = createClient();
   const [dishes, target] = await Promise.all([
     supabase

@@ -13,7 +13,7 @@ import { useToast } from "@/ui/toast";
 import { CancelReview } from "./cancel-review";
 import { emptyLabel, type LabelForm, labelForm } from "./label-form";
 import { LabelReviewScreen } from "./label-review-screen";
-import { importMessage } from "./messages";
+import { importMessage, sampleText } from "./messages";
 import { MAX_PHOTOS, MAX_TEXT } from "./new-import";
 import { RecipeReviewScreen } from "./recipe-review-screen";
 import { discardImport } from "./save-review";
@@ -27,7 +27,14 @@ const BACK: Record<ImportState["kind"], Route> = {
 };
 
 /** One import, from "being read" to its review. The page can be left at any time and opened again. */
-export function ImportScreen({ id }: { id: string }) {
+export function ImportScreen({
+  id,
+  samples,
+}: {
+  id: string;
+  /** The server gives sample answers. */
+  samples: boolean;
+}) {
   const { data, isError, refetch } = useImport(id);
   if (data === undefined)
     return (
@@ -37,6 +44,7 @@ export function ImportScreen({ id }: { id: string }) {
       </Page>
     );
   if (data === null) return <Gone back="/">This is no longer here.</Gone>;
+  const sample = samples && data.isSample ? sampleText(data.sourceType) : null;
   switch (data.status) {
     case "reading":
       return <Reading about={data} />;
@@ -48,15 +56,22 @@ export function ImportScreen({ id }: { id: string }) {
       return <Saved about={data} />;
     case "ready":
       if (data.draft?.type === "recipe")
-        return <RecipeReviewScreen about={data} recipes={data.draft.recipes} />;
+        return (
+          <RecipeReviewScreen
+            about={data}
+            recipes={data.draft.recipes}
+            sample={sample}
+          />
+        );
       if (data.draft?.type === "product")
         return (
           <LabelReviewScreen
             about={data}
             labels={data.draft.labels.map(labelForm)}
+            sample={sample}
           />
         );
-      return <StockReview importId={id} />;
+      return <StockReview importId={id} note={sample} />;
   }
 }
 

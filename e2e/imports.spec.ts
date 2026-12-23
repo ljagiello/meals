@@ -1,37 +1,91 @@
 import { randomUUID } from "node:crypto";
-import type { Page } from "@playwright/test";
+import type { BrowserContext, Page } from "@playwright/test";
 import { productJson } from "../src/domain/rpc";
 import { newFood } from "../src/features/imports/food-facts";
 import { StoredDraft } from "../src/features/imports/stored-draft";
-import { PRODUCTS } from "../tests/database/sample";
 import { type Client, signIn } from "../tests/support/local";
 import { checkLook } from "./look";
 import { expect, signedInTest } from "./test";
 
-// All AI answers here are the fixed samples of src/features/imports/samples.ts. No model is asked.
-const test = signedInTest("imports");
-const emptyTest = signedInTest("empty", { food: false });
+// All AI answers here are the fixed samples of src/features/imports/samples.ts. No model is asked, and no site is opened: every
+// address ends in the reserved recipe.test. The saved foods and dishes come from another file and change: none is named here.
+
+/** Collects what the browser complains about. A test that causes a failure on purpose takes that one out with causedHere(). */
+function watch(context: BrowserContext, problems: string[]) {
+  context.on("console", (message) => {
+    if (message.type() === "error") problems.push(message.text());
+  });
+  context.on("weberror", (error) => {
+    problems.push(error.error().message);
+  });
+}
+const strict = (base: ReturnType<typeof signedInTest>) =>
+  base.extend<{ problems: string[] }>({
+    problems: [
+      async ({ context }, use) => {
+        const problems: string[] = [];
+        watch(context, problems);
+        await use(problems);
+        expect(problems, "Errors in the browser console").toEqual([]);
+      },
+      { auto: true },
+    ],
+  });
+/** Exactly one request was refused by the test itself. */
+function causedHere(problems: string[]) {
+  const at = problems.findIndex((text) =>
+    text.startsWith("Failed to load resource"),
+  );
+  expect(at).toBeGreaterThanOrEqual(0);
+  problems.splice(at, 1);
+}
+
+const test = strict(signedInTest("imports"));
+const emptyTest = strict(signedInTest("empty", { food: false }));
 
 let db: Client;
 test.beforeAll(async () => {
   db = (await signIn("imports")).client;
 });
-/** Every test starts with the sample food only: a food that an earlier test saved would be found again, and nothing new made. */
+/** Every test starts without what an earlier one brought in. Everything that an import saved knows its import. */
 test.beforeEach(async () => {
-  await db.from("imports").delete().neq("id", randomUUID()).throwOnError();
-  await db
-    .from("recipes")
-    .delete()
-    .in("title", ["Chicken fajitas", "Turkey and white bean chili", "My soup"])
-    .throwOnError();
-  await db.from("product_aliases").delete().neq("alias", "none").throwOnError();
-  const sample = Object.values(PRODUCTS).map(({ name }) => `"${name}"`);
+  await db.from("recipes").delete().not("import_id", "is", null).throwOnError();
   await db
     .from("products")
     .delete()
-    .not("name", "in", `(${sample.join(",")})`)
+    .not("import_id", "is", null)
     .throwOnError();
+  await db.from("product_aliases").delete().neq("alias", "none").throwOnError();
+  await db.from("imports").delete().neq("id", randomUUID()).throwOnError();
 });
+
+/** A food with this name, saved for this test if the household has none. */
+async function foodNamed(name: string) {
+  const { data: there } = await db
+    .from("products")
+    .select("id")
+    .eq("name", name)
+    .maybeSingle()
+    .throwOnError();
+  if (there) return there.id;
+  const [id, from] = [randomUUID(), randomUUID()];
+  await db
+    .from("imports")
+    .insert({
+      id: from,
+      kind: "product",
+      source_type: "text",
+      source_text: name,
+      status: "discarded",
+    })
+    .throwOnError();
+  await db
+    .rpc("save_product", {
+      p: productJson({ ...newFood({ id, name }), importId: from }),
+    })
+    .throwOnError();
+  return id;
+}
 
 /** A photo with stripes, drawn here so that no picture has to live in the repo. */
 async function picture(page: Page) {
@@ -77,7 +131,11 @@ async function look(page: Page, name: string, options = {}) {
 }
 
 const FIELD = "Paste a link or search";
-const LINK = "https://www.example.com/chicken-fajitas";
+const LINK = "https://recipe.test/chicken-fajitas";
+/** What the sample page and the sample photo hold. */
+const TITLE = "Chicken fajitas";
+const NEW_FOOD = "Fajita seasoning";
+const FROM_PHOTO = "Sample, not read from your photo.";
 /** Next keeps pages that were left alive and hidden, so only what is shown counts. */
 const review = (page: Page) => page.getByRole("textbox", { name: "Title" });
 const importIdOf = (page: Page) => page.url().split("/").at(-1) ?? "";
@@ -90,33 +148,26 @@ const statusOf = async (id: string) => {
     .throwOnError();
   return data?.status;
 };
+/** Only what an import saved. */
 const fajitas = async () => {
   const { data } = await db
     .from("recipes")
     .select("id, source_url, servings")
-    .eq("title", "Chicken fajitas")
+    .eq("title", TITLE)
+    .not("import_id", "is", null)
     .throwOnError();
   return data;
 };
-
-/** Name, amount, unit, grams and where the numbers of the food come from. */
 const savedLines = async () => {
+  const [recipe] = await fajitas();
   const { data } = await db
     .from("recipe_ingredients")
     .select(
-      "quantity, unit, grams, products (name, nutrition_source), recipe_components!inner (recipes!inner (title))",
+      "quantity, unit, grams, products (name, nutrition_source), recipe_components!inner (recipe_id)",
     )
-    .eq("recipe_components.recipes.title", "Chicken fajitas")
+    .eq("recipe_components.recipe_id", recipe?.id ?? "")
     .throwOnError();
-  return data
-    .map((row) => [
-      row.products.name,
-      row.quantity,
-      row.unit,
-      row.grams,
-      row.products.nutrition_source,
-    ])
-    .toSorted((a, b) => String(a[0]).localeCompare(String(b[0])));
+  return data;
 };
 
 /** Starts an import the way every screen does, and opens it. */
@@ -160,13 +211,12 @@ test("a link becomes a recipe with one question; the same link again opens it", 
     page.getByRole("heading", { name: "Reading the page" }),
   ).toBeVisible();
   await look(page, "reading");
-  await expect(review(page)).toHaveValue("Chicken fajitas");
+  await expect(review(page)).toHaveValue(TITLE);
   await expect(page.getByText("From a link, not saved yet")).toBeVisible();
+  await expect(page.getByText("Sample, not from the web.")).toBeVisible();
   await look(page, "recipe-review");
 
-  await page
-    .getByRole("button", { name: /Red bell peppers.*How many/ })
-    .click();
+  await page.getByRole("button", { name: /How many/ }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await look(page, "recipe-question");
   await page.getByLabel("How much").fill("3");
@@ -175,26 +225,33 @@ test("a link becomes a recipe with one question; the same link again opens it", 
   await expect(page.getByText("How many?")).toBeHidden();
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}$/);
-  await expect(
-    page.getByRole("heading", { name: "Chicken fajitas" }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: TITLE })).toBeVisible();
   expect(await fajitas()).toMatchObject([{ source_url: LINK, servings: 4 }]);
-  // Three foods were not saved before. The everyday ones bring their numbers, the mix waits for a label.
-  expect(await savedLines()).toEqual([
-    ["Chicken breast", 1.5, "lb", 680.4, "generic"],
-    ["Fajita seasoning", 1, "tbsp", 8, "missing"],
-    ["Flour tortillas", 8, "piece", 392, "generic"],
-    ["Olive oil", 2, "tbsp", 27.6, "generic"], // 2 x 15 ml x 0.92
-    ["Onions", 1, "piece", 135, "generic"], // 150 g as bought, 90% of it is eaten
-    ["Red bell peppers", 3, "piece", 357, "generic"],
+  const lines = await savedLines();
+  // Three peppers are the answer.
+  expect(lines.map((line) => `${line.quantity} ${line.unit}`).sort()).toEqual([
+    "1 piece",
+    "1 tbsp",
+    "1.5 lb",
+    "2 tbsp",
+    "3 piece",
+    "8 piece",
   ]);
+  expect(lines.find((line) => line.unit === "lb")?.grams).toBe(680.4);
+  for (const { grams, products } of lines) {
+    expect(grams, products.name).toBeGreaterThan(0);
+    // An everyday food brings its numbers. Only the mix waits for a label.
+    expect(products.nutrition_source === "missing", products.name).toBe(
+      products.name === NEW_FOOD,
+    );
+  }
 
   await page.goto("/recipes");
   await page.getByPlaceholder(FIELD).fill(LINK);
   await page.getByPlaceholder(FIELD).press("Enter");
   await expect(page.getByText("You have this recipe.")).toBeVisible();
   await look(page, "have-it");
-  await page.getByRole("link", { name: /Chicken fajitas/ }).click();
+  await page.getByRole("link", { name: TITLE }).click();
   await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}$/);
   expect(await fajitas()).toHaveLength(1);
 });
@@ -202,36 +259,27 @@ test("a link becomes a recipe with one question; the same link again opens it", 
 test("a food with another name here: the answer is used and remembered", async ({
   page,
 }) => {
-  const id = randomUUID();
-  await db
-    .rpc("save_product", { p: productJson(newFood({ id, name: "Seasoning" })) })
-    .throwOnError();
+  const id = await foodNamed("Seasoning");
   await open(page, { from: "link", url: LINK });
   await page
-    .getByRole("button", { name: /Fajita seasoning.*Which one/ })
+    .getByRole("button", { name: new RegExp(`${NEW_FOOD}.*Which one`) })
     .click();
   await look(page, "recipe-which");
   await page.getByRole("button", { name: /^Seasoning\s*Use$/ }).click();
   await page.getByRole("button", { name: "Done" }).click();
   await page.getByRole("button", { name: "Save" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Chicken fajitas" }),
-  ).toBeVisible();
-  const names = (await savedLines()).map(([name]) => name);
+  await expect(page.getByRole("heading", { name: TITLE })).toBeVisible();
+  const names = (await savedLines()).map((line) => line.products.name);
   expect(names).toContain("Seasoning");
-  expect(names).not.toContain("Fajita seasoning");
+  expect(names).not.toContain(NEW_FOOD);
   const { data } = await db
     .from("product_aliases")
     .select("alias, product_id")
     .throwOnError();
-  expect(data).toEqual([{ alias: "fajita seasoning", product_id: id }]);
+  expect(data).toEqual([{ alias: NEW_FOOD.toLowerCase(), product_id: id }]);
 
   // Next time nobody is asked.
-  await db
-    .from("recipes")
-    .delete()
-    .eq("title", "Chicken fajitas")
-    .throwOnError();
+  await db.from("recipes").delete().not("import_id", "is", null).throwOnError();
   await open(page, { from: "link", url: LINK });
   await expect(
     page.getByRole("button", { name: /1 tbsp\s*Seasoning$/ }),
@@ -250,14 +298,14 @@ test("the same request twice is one import", async ({ page }) => {
   const { data } = await db.from("imports").select("id").throwOnError();
   expect(data).toEqual([{ id }]);
   await page.goto(`/imports/${id}`);
-  await expect(review(page)).toHaveValue("Chicken fajitas");
+  await expect(review(page)).toHaveValue(TITLE);
 });
 
 test("two recipes in one photo: one after the other, saved together", async ({
   page,
 }) => {
   const id = await open(page, { from: "link", url: LINK });
-  await expect(review(page)).toHaveValue("Chicken fajitas");
+  await expect(review(page)).toHaveValue(TITLE);
   const { data } = await db
     .from("imports")
     .select("draft")
@@ -284,19 +332,21 @@ test("two recipes in one photo: one after the other, saved together", async ({
         photo_ids: [randomUUID()],
         draft: {
           type: "recipe",
-          recipes: [copy("Chicken fajitas"), copy("My soup")],
+          recipes: [copy(TITLE), copy("My soup")],
         },
       })
       .throwOnError();
     await page.goto(`/imports/${both}`);
     await expect(page.getByText("1 of 2")).toBeVisible();
+    // This draft did not come from the samples, so nothing says so.
+    await expect(page.getByText(/^Samples?,/)).toBeHidden();
   };
   const titles = async () =>
     (
       await db
         .from("recipes")
         .select("title")
-        .in("title", ["Chicken fajitas", "My soup"])
+        .not("import_id", "is", null)
         .order("title")
         .throwOnError()
     ).data.map((row) => row.title);
@@ -311,7 +361,7 @@ test("two recipes in one photo: one after the other, saved together", async ({
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByRole("heading", { name: "My soup" })).toBeVisible();
   expect(await titles()).toEqual(["My soup"]);
-  await db.from("recipes").delete().eq("title", "My soup").throwOnError();
+  await db.from("recipes").delete().not("import_id", "is", null).throwOnError();
 
   await insert();
   await look(page, "two-first");
@@ -321,15 +371,16 @@ test("two recipes in one photo: one after the other, saved together", async ({
   expect(await titles()).toEqual([]);
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page).toHaveURL(/\/recipes$/);
-  expect(await titles()).toEqual(["Chicken fajitas", "My soup"]);
+  expect(await titles()).toEqual([TITLE, "My soup"]);
 });
 
 test("words: saved recipes, the web, AI, or typed in", async ({ page }) => {
   await page.goto("/recipes/new?q=fajitas");
   await look(page, "words");
   await page.getByRole("button", { name: /Search the web/ }).click();
-  const hit = page.getByRole("button", { name: /example\.(com|org)/ }).first();
+  const hit = page.getByRole("button", { name: /recipe\.test/ }).first();
   await expect(hit).toBeVisible();
+  await expect(page.getByText("Samples, not from the web.")).toBeVisible();
   await look(page, "hits");
   await hit.click();
   await expect(page.getByText("From the web, not saved yet")).toBeVisible();
@@ -340,6 +391,7 @@ test("words: saved recipes, the web, AI, or typed in", async ({ page }) => {
   await look(page, "wish");
   await page.getByRole("button", { name: "Write a recipe" }).click();
   await expect(page.getByText("Written by AI, not saved yet")).toBeVisible();
+  await expect(page.getByText("Sample, not written for you.")).toBeVisible();
   await look(page, "ai-review");
   // Closed, so that nobody has to read it.
   await expect(page.getByText("Protein per serving")).toBeHidden();
@@ -362,6 +414,8 @@ test("a photo of a recipe; Cancel asks once and deletes the photo", async ({
   await page.locator("input[type=file]").setInputFiles(await picture(page));
   await expect(page).toHaveURL(/\/imports\//);
   await expect(page.getByText("From your photo, not saved yet")).toBeVisible();
+  await expect(page.getByText(FROM_PHOTO)).toBeVisible();
+  await look(page, "recipe-photo");
   const id = importIdOf(page);
   const { data } = await db
     .from("imports")
@@ -392,6 +446,7 @@ test("a label: the doubtful fields first, then the numbers as printed are saved"
 }) => {
   const id = await openLabel(page);
   await expect(page.getByLabel("Protein")).toHaveValue("18 g");
+  await expect(page.getByText(FROM_PHOTO)).toBeVisible();
   await look(page, "label", { nutrition: true });
   // The photo is really shown, not only its place.
   await expect
@@ -430,11 +485,11 @@ test("a label: the doubtful fields first, then the numbers as printed are saved"
   await look(page, "saved");
 });
 
-test("a label of a food that has another name here", async ({ page }) => {
-  const id = randomUUID();
-  await db
-    .rpc("save_product", { p: productJson(newFood({ id, name: "Skyr" })) })
-    .throwOnError();
+test("a label of a food that has another name here", async ({
+  page,
+  problems,
+}) => {
+  const id = await foodNamed("Skyr");
   await openLabel(page);
   await page.getByRole("button", { name: /A new food/ }).click();
   await look(page, "label-which", { nutrition: true });
@@ -446,6 +501,7 @@ test("a label of a food that has another name here", async ({ page }) => {
   );
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("Not saved. Try again.")).toBeVisible();
+  causedHere(problems);
   await expect(page.getByLabel("Protein")).toHaveValue("18 g");
   await page.unroute("**/rpc/save_import");
   await page.getByRole("button", { name: "Save" }).click();
@@ -523,13 +579,13 @@ test("Try again reads the same source once more", async ({ page }) => {
   const id = await failed("timeout", { source_type: "link", source_url: LINK });
   await page.goto(`/imports/${id}`);
   await page.getByRole("button", { name: "Try again" }).click();
-  await expect(review(page)).toHaveValue("Chicken fajitas");
+  await expect(review(page)).toHaveValue(TITLE);
 });
 
 test("a site that lets nobody in: the pasted text keeps the link", async ({
   page,
 }) => {
-  const link = "https://blocked.example.com/fajitas";
+  const link = "https://blocked.recipe.test/fajitas";
   const id = await open(page, { from: "link", url: link });
   await expect(
     page.getByText("This site does not let us read the page."),
@@ -537,10 +593,10 @@ test("a site that lets nobody in: the pasted text keeps the link", async ({
   await look(page, "blocked");
   await page
     .getByLabel("Text of the recipe")
-    .fill("Chicken fajitas\n1.5 lb chicken breast\nFry it.");
+    .fill("Fajitas\n1.5 lb chicken breast\nFry it.");
   await look(page, "blocked-paste");
   await page.getByRole("button", { name: "Read this text" }).click();
-  await expect(review(page)).toHaveValue("Chicken fajitas");
+  await expect(review(page)).toHaveValue(TITLE);
   await expect.poll(() => statusOf(id)).toBe("discarded");
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}$/);
@@ -556,7 +612,7 @@ test("a label that could not be read is typed in", async ({ page }) => {
   await page.getByRole("button", { name: "Type it in" }).click();
   await expect(page.getByRole("button", { name: "Add a name" })).toBeDisabled();
   await look(page, "label-typed", { nutrition: true });
-  await page.getByLabel("Name").fill("Skyr");
+  await page.getByLabel("Name").fill("Test yogurt");
   for (const [name, value] of [
     ["Protein", "10"],
     ["Calories", "60"],
@@ -573,11 +629,11 @@ test("a label that could not be read is typed in", async ({ page }) => {
     .eq("id", importIdOf(page))
     .single()
     .throwOnError();
-  expect(data).toEqual({ name: "Skyr", protein_g: 10, kcal: 60 });
+  expect(data).toEqual({ name: "Test yogurt", protein_g: 10, kcal: 60 });
   await expect.poll(() => statusOf(id)).toBe("discarded");
 });
 
-test("a failed save keeps what was changed", async ({ page }) => {
+test("a failed save keeps what was changed", async ({ page, problems }) => {
   await open(page, { from: "link", url: LINK });
   await review(page).fill("My soup");
   await page.route("**/rpc/save_import", (route) =>
@@ -585,6 +641,7 @@ test("a failed save keeps what was changed", async ({ page }) => {
   );
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("Not saved. Try again.")).toBeVisible();
+  causedHere(problems);
   await expect(review(page)).toHaveValue("My soup");
   await page.unroute("**/rpc/save_import");
   await page.getByRole("button", { name: "Save" }).click();
@@ -593,12 +650,14 @@ test("a failed save keeps what was changed", async ({ page }) => {
 
 test("a search that cannot be sent, and a search without AI", async ({
   page,
+  problems,
 }) => {
   await page.goto("/recipes/new?q=soup");
   await page.route("**/api/recipes/search", (route) => route.abort());
   const search = page.getByRole("button", { name: /Search the web/ });
   await search.click();
   await expect(page.getByText(/Nothing was sent/)).toBeVisible();
+  causedHere(problems);
   await page.unroute("**/api/recipes/search");
   await page.route("**/api/recipes/search", (route) =>
     route.fulfill({ json: { ok: false, code: "config" } }),
@@ -612,7 +671,9 @@ test("a search that cannot be sent, and a search without AI", async ({
 test("the other phone throws it away while it is being read", async ({
   page,
   secondPhone,
+  problems,
 }) => {
+  watch(secondPhone.context(), problems);
   const id = await open(page, { from: "link", url: LINK });
   await secondPhone.goto(`/imports/${id}`);
   await secondPhone.getByRole("button", { name: "Cancel" }).click();
@@ -627,12 +688,14 @@ test("the other phone throws it away while it is being read", async ({
 test("both phones save the same review: one recipe", async ({
   page,
   secondPhone,
+  problems,
 }) => {
+  watch(secondPhone.context(), problems);
   // Without live updates this phone cannot know that the other one was faster.
   await secondPhone.routeWebSocket(/realtime/, () => {});
   const id = await open(page, { from: "link", url: LINK });
   await secondPhone.goto(`/imports/${id}`);
-  await expect(review(page)).toHaveValue("Chicken fajitas");
+  await expect(review(page)).toHaveValue(TITLE);
   await review(secondPhone).fill("My soup");
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}$/);
@@ -641,9 +704,7 @@ test("both phones save the same review: one recipe", async ({
     secondPhone.getByText("This was saved on the other phone already."),
   ).toBeVisible();
   await expect(secondPhone).toHaveURL(page.url());
-  await expect(
-    secondPhone.getByRole("heading", { name: "Chicken fajitas" }),
-  ).toBeVisible();
+  await expect(secondPhone.getByRole("heading", { name: TITLE })).toBeVisible();
   expect(await fajitas()).toHaveLength(1);
 });
 
@@ -668,7 +729,8 @@ test("photos of food at home become a review of what is there", async ({
   if (draft.type !== "stock") throw new Error("not a stock draft");
   expect(draft.items).toHaveLength(6);
   await expect(page.getByRole("button", { name: /Save/ })).toBeVisible();
-  await expect(page.getByText(/broccoli/i).first()).toBeVisible();
+  await expect(page.getByText(FROM_PHOTO)).toBeVisible();
+  await look(page, "stock");
 });
 
 test("somebody else's import is not there, and an address that is none", async ({

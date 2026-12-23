@@ -50,7 +50,7 @@ const reviewFood = (food: SavedFood): ReviewFood => ({
 });
 
 const NO_AMOUNT_NEEDED =
-  /\b(to taste|for (?:serving|frying|greasing|garnish|dusting|sprinkling|the pan)|to serve|garnish|optional|pinch|dash|as needed)\b/i;
+  /\b(to taste|for (?:serving|frying|greasing|garnish|dusting|drizzling|sprinkling|the pan)|to serve|garnish|optional|pinch|dash|sprigs?|as needed|cooking spray)\b/i;
 
 function questionFor(
   row: Row,
@@ -215,7 +215,7 @@ const unread = (text: string): Row => ({
   name:
     text
       .replace(/\([^()]*\)/g, " ")
-      .replace(/^[\s\d½⅓⅔¼¾⅛.,/⁄–-]+/, "")
+      .replace(/^[\s\d½⅓⅔¼¾⅛.,/⁄–-]+(?:inch|cm|oz|ounce|g|lb|pound)?\b/i, "")
       .replace(/,.*$/, "")
       .replace(/\s+/g, " ")
       .trim()
@@ -224,6 +224,35 @@ const unread = (text: string): Row => ({
   unit: "to_taste",
   unclear: true,
 });
+
+const SALT_AND_PEPPER =
+  /^(?:(?:kosher|sea|fine|coarse|flaky|table)\s+)*salt\s*(?:and|&|\+|,)\s*(?:(?:freshly|fresh|ground|cracked|black)\s+)*pepper\b/i;
+
+/** Lines of a page read by code alone. "For the sauce:" is the name of a part, not a food. */
+function partsByCode(title: string, lines: string[]): Part[] {
+  const parts: Part[] = [{ name: title, role: "mixed", rows: [] }];
+  for (const text of lines) {
+    const heading = /^(?:for (?:the )?)?([^\d:]{2,60}):$/i.exec(
+      text.trim(),
+    )?.[1];
+    if (heading) {
+      const name = heading.charAt(0).toUpperCase() + heading.slice(1);
+      parts.push({ name, role: "mixed", rows: [] });
+      continue;
+    }
+    const read = parseIngredientLine(text);
+    parts
+      .at(-1)
+      ?.rows.push(
+        ...(SALT_AND_PEPPER.test(text.trim())
+          ? ["Salt", "Black pepper"].map(
+              (name): Row => ({ text, name, quantity: null, unit: "to_taste" }),
+            )
+          : [read ? { ...read, text } : unread(text)]),
+      );
+  }
+  return parts;
+}
 
 /** From a page with recipe data. `sorted` null = AI was not available: code reads the lines it can and asks about the others. */
 export function reviewPage(
@@ -250,17 +279,7 @@ export function reviewPage(
       parts[0] ??= { name: title, role: "mixed", rows: [] };
       parts[0].rows.push(...lost.map(unread));
     }
-  } else
-    parts = [
-      {
-        name: title,
-        role: "mixed",
-        rows: page.lines.map((text) => {
-          const read = parseIngredientLine(text);
-          return read ? { ...read, text } : unread(text);
-        }),
-      },
-    ];
+  } else parts = fewParts(partsByCode(title, page.lines));
   const titles =
     sorted?.stepTitles.length === page.steps.length ? sorted.stepTitles : [];
   return {

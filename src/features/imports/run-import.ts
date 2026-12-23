@@ -42,11 +42,15 @@ export async function claimImport(id: string, db: Db): Promise<Claim | null> {
   return data;
 }
 
+/** The page that has to be opened. Pasted text keeps the link of its page, but nobody opens it. */
+const pageOf = ({ source_type, source_url }: ImportRow) =>
+  source_type === "link" || source_type === "search" ? source_url : null;
+
 /** Never throws: it runs after the answer is sent, so the row is the only place where a problem can be told. */
 export async function runImport(
   claim: Claim,
   db: Db,
-  world: World = theWorld(),
+  world: World = theWorld(pageOf(claim)),
 ): Promise<void> {
   let result: Awaited<ReturnType<typeof readImport>>;
   try {

@@ -33,9 +33,12 @@ type Reviewed = { review: RecipeReview; form: RecipeForm };
 export function RecipeReviewScreen({
   about,
   recipes,
+  sample,
 }: {
   about: ImportState;
   recipes: RecipeReview[];
+  /** Set when nothing of this was really read. */
+  sample: string | null;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -60,6 +63,7 @@ export function RecipeReviewScreen({
     <OneRecipe
       key={item.id}
       about={about}
+      sample={sample}
       review={item}
       place={place}
       button={isLast ? "Save" : "Next recipe"}
@@ -72,6 +76,7 @@ export function RecipeReviewScreen({
 
 function OneRecipe({
   about,
+  sample,
   review,
   place,
   button,
@@ -80,6 +85,7 @@ function OneRecipe({
   onSkip,
 }: {
   about: ImportState;
+  sample: string | null;
   review: RecipeReview;
   place: string | null;
   button: string;
@@ -106,6 +112,7 @@ function OneRecipe({
             {review.servings === null && form.servings === USUAL_SERVINGS
               ? ". It does not say for how many."
               : null}
+            {sample ? <span className="small block">{sample}</span> : null}
           </>
         }
       />
