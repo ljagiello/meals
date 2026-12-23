@@ -918,7 +918,7 @@ isOneToOne: false
                   ]
                 },"shopping_lines": {
                   Row: {
-                    "aisle": string,"before_g": number,"bought_g": number,"checked_at": string | null,"checked_by": string | null,"closed_at": string | null,"density_g_per_ml": number | null,"frozen_g": number,"household_id": string,"id": string,"is_needed": boolean | null,"is_suggested_store": boolean | null,"label": string,"list_id": string,"location": string | null,"need_g": number,"note": string | null,"pack_g": number | null,"piece_g": number | null,"product_id": string | null,"source": string,"state": string,"store_id": string | null,"store_name": string | null,"store_position": number | null,"updated_at": string
+                    "aisle": string,"amount_open": boolean | null,"before_g": number,"bought_g": number,"checked_at": string | null,"checked_by": string | null,"closed_at": string | null,"density_g_per_ml": number | null,"frozen_g": number,"household_id": string,"id": string,"is_needed": boolean | null,"is_suggested_store": boolean | null,"label": string,"list_id": string,"location": string | null,"need_g": number,"note": string | null,"pack_g": number | null,"piece_g": number | null,"product_id": string | null,"source": string,"state": string,"store_id": string | null,"store_name": string | null,"store_position": number | null,"updated_at": string
                   }
                   ComputedFields: never
                   Relationships: [
