@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { BrowserContext, Page } from "@playwright/test";
+import { z } from "zod";
 import { productJson } from "../src/domain/rpc";
 import { ImportDraft } from "../src/features/imports/ai/read-photos";
 import { newFood } from "../src/features/imports/food-facts";
@@ -314,6 +315,50 @@ test("a food with another name here: the answer is used and remembered", async (
   await open(page, { from: "link", url: LINK });
   await expect(page.getByText("Seasoning", { exact: true })).toBeVisible();
   await expect(page.getByText("Which one?")).toBeHidden();
+});
+
+test("what is typed without return is not lost: Done, Save, another food", async ({
+  page,
+}) => {
+  const [added, other] = ["Flumpkin", "Flumpkin seasoning"];
+  await open(page, { from: "link", url: LINK });
+  await page.getByRole("button", { name: /How many/ }).click();
+  await page.getByLabel("Another food").fill(other);
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Done", exact: true })
+    .click();
+  await expect(page.getByRole("dialog")).toBeHidden();
+  const list = page.getByRole("region", { name: "Ingredients" });
+  await expect(list.getByText(other, { exact: true })).toBeVisible();
+
+  await edit(page);
+  await page.getByLabel("Add an ingredient").first().fill(`200 g ${added}`);
+  await page.getByLabel("Add a step").fill("Stir in the flumpkin.");
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(list.getByText(added, { exact: true })).toBeVisible();
+  await expect(page.getByText("Stir in the flumpkin.")).toBeVisible();
+
+  // An amount without a food waits in its field.
+  await edit(page);
+  await page.getByLabel("Add an ingredient").first().fill("300 g");
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await page.getByRole("button", { name: "Which food?" }).click();
+  const field = page.getByLabel("Add an ingredient").first();
+  await expect(field).toHaveValue("300 g");
+  await look(page, "recipe-typed");
+
+  // Straight from the editor.
+  await field.fill("1 tsp flumpkin salt");
+  await page.getByLabel("Add a step").fill("Serve it.");
+  await page.getByRole("button", { name: "Save" }).click();
+  await saved(page);
+  const names = (await savedLines()).map((line) => line.products.name);
+  expect(names).toEqual(
+    expect.arrayContaining([added, other, "Flumpkin salt"]),
+  );
+  await expect(page.getByText("Stir in the flumpkin.")).toBeVisible();
+  await expect(page.getByText("Serve it.")).toBeVisible();
 });
 
 test("the same request twice is one import", async ({ page }) => {
@@ -885,6 +930,17 @@ test("a failed save keeps what was changed", async ({ page, problems }) => {
   await open(page, { from: "link", url: LINK });
   await edit(page);
   await titleField(page).fill("My soup");
+  await page.getByLabel("Add an ingredient").first().fill("200 g flumpkin");
+  const sent: string[][] = [];
+  const Foods = z.object({
+    p: z.object({ products: z.array(z.object({ id: z.string() })) }),
+  });
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.url().includes("save_import"))
+      sent.push(
+        Foods.parse(request.postDataJSON()).p.products.map(({ id }) => id),
+      );
+  });
   await page.route("**/rpc/save_import", (route) =>
     route.fulfill({ status: 400, json: { code: "P0001", message: "refused" } }),
   );
@@ -895,6 +951,10 @@ test("a failed save keeps what was changed", async ({ page, problems }) => {
   await page.unroute("**/rpc/save_import");
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByRole("heading", { name: "My soup" })).toBeVisible();
+  // What was typed became a food once: the answer to the first try could have been lost on the way.
+  expect(sent).toHaveLength(2);
+  expect(sent[0]?.length).toBeGreaterThan(1);
+  expect(sent[1]).toEqual(sent[0]);
 });
 
 test("a search that cannot be sent, and a search without AI", async ({

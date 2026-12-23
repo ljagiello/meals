@@ -1,11 +1,16 @@
 "use client";
 
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { setDraft, useDraft } from "@/features/recipes/draft";
 import { RecipeEditor } from "@/features/recipes/recipe-editor";
-import { missingIn, type RecipeForm } from "@/features/recipes/recipe-form";
+import {
+  missingIn,
+  type RecipeForm,
+  takeTyped,
+} from "@/features/recipes/recipe-form";
+import { foodsQuery } from "@/features/recipes/recipe-query";
 import { useSettle } from "@/lib/live-query";
 import { failureText } from "@/lib/outcome";
 import { ClosedSection } from "@/ui/closed-section";
@@ -96,6 +101,7 @@ function OneRecipe({
 }) {
   const [read] = useState(() => formOf(review, about));
   const form = useDraft(review.id) ?? read;
+  const { data: foods = [] } = useQuery(foodsQuery);
   const [isEditing, setEditing] = useState(false);
   const missing = missingIn(form);
   const { protein } = review;
@@ -118,6 +124,7 @@ function OneRecipe({
           type="button"
           className="link"
           onClick={() => {
+            if (isEditing) change(takeTyped(form, foods));
             setEditing(!isEditing);
             window.scrollTo(0, 0);
           }}
@@ -167,8 +174,13 @@ function OneRecipe({
           type="button"
           className="main"
           disabled={isSaving || (isEditing && missing !== null)}
-          // What is missing can only be typed into the editor.
-          onClick={() => (missing ? setEditing(true) : onDone(form))}
+          onClick={() => {
+            // What is missing can only be typed into the editor.
+            if (missing) return setEditing(true);
+            const next = takeTyped(form, foods);
+            change(next); // a second try is the same save, with the same new foods
+            onDone(next);
+          }}
         >
           {(isEditing ? null : missing) ?? (isSaving ? "Saving" : button)}
         </button>

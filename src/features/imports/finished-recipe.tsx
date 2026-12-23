@@ -8,10 +8,10 @@ import { amountLines, lineText } from "@/features/recipes/amounts";
 import { Ingredient } from "@/features/recipes/recipe-editor-sheets";
 import {
   changePart,
+  closeLine,
   type FormIngredient,
   foodsFor,
   type RecipeForm,
-  stepsFollow,
 } from "@/features/recipes/recipe-form";
 import { foodsQuery } from "@/features/recipes/recipe-query";
 import { Row } from "@/ui/row";
@@ -45,8 +45,7 @@ export function FinishedRecipe({
   const close = () => {
     sheet.close();
     if (!sheet.about) return;
-    // Not while typing: "6" on the way to "600" is no amount.
-    const next = stepsFollow(form, sheet.about);
+    const next = closeLine(form, sheet.about, foods);
     if (next !== form) onChange(next);
   };
   const minutes = form.totalMinutes;
