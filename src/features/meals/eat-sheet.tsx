@@ -8,7 +8,7 @@ import { ChangeMeal } from "./change-meal";
 import { EATING_OUT, isEveryoneOut, type Meal, nameOf } from "./meal";
 import { PersonAte } from "./person-ate";
 import { useKept } from "./use-kept";
-import { useMeal } from "./use-meals";
+import { useLiveMeals, useMeal } from "./use-meals";
 import { ateWords, mealTitle } from "./words";
 
 /** "Something was different": what each person really ate at one meal. Opens from Plates, Earlier meals and a day in Nutrition. Owner: meals. */
@@ -46,6 +46,7 @@ export function EatSheet({
       }}
       title={title}
     >
+      <Live />
       {meal === null ? (
         <p className="pl-axis">This meal is no longer planned.</p>
       ) : !meal ? null : eater ? (
@@ -68,6 +69,12 @@ export function EatSheet({
       )}
     </Sheet>
   );
+}
+
+/** Listens while the sheet is open: Plates and Nutrition listen to other things. */
+function Live() {
+  useLiveMeals();
+  return null;
 }
 
 function Everybody({

@@ -51,10 +51,13 @@ export type MealAt = {
 export function ChangeMealSheet({
   at,
   onClose,
+  past,
 }: {
   /** null = closed. */
   at: MealAt | null;
   onClose: () => void;
+  /** The day is over: the earlier meals as the page shows them. */
+  past?: Meal[];
 }) {
   const { today } = useHousehold();
   const kept = useKept(at);
@@ -64,7 +67,9 @@ export function ChangeMealSheet({
       onClose={onClose}
       title={kept && mealTitle(today, kept.date, kept.slot)}
     >
-      {kept ? <ChangeMeal {...kept} /> : null}
+      {kept ? (
+        <ChangeMeal {...kept} past={past} wasEaten={past !== undefined} />
+      ) : null}
     </Sheet>
   );
 }
@@ -90,11 +95,13 @@ export function ChangeMeal({
   slot,
   mealId,
   wasEaten = false,
-}: MealAt & { wasEaten?: boolean }) {
+  past = [],
+}: MealAt & { wasEaten?: boolean; past?: Meal[] }) {
   const { today, eaters, userId } = useHousehold();
   const { situation: coming } = useSituation();
   const one = useMeal(mealId);
-  const meal = one.meal ?? mealAt(coming.meals, date, slot) ?? null;
+  const meal =
+    one.meal ?? mealAt([...coming.meals, ...past], date, slot) ?? null;
   const all = [...one.linked, ...coming.meals];
   const situation = { ...coming, meals: all };
   const { planning, load } = usePlanning(date);

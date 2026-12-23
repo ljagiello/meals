@@ -6,28 +6,22 @@ import type { ReactNode } from "react";
 import { useSheet } from "@/features/kitchen/use-sheet";
 import { NotLoaded } from "@/features/recipes/not-loaded";
 import { useHousehold } from "@/lib/household";
-import { useRefetchOnChange } from "@/lib/live-query";
+import { useHour } from "@/lib/use-today";
 import { Page } from "@/ui/page";
 import { Row } from "@/ui/row";
 import { ChangeMealSheet, type MealAt } from "./change-meal";
-import { comingDays, type DayRow, emptyDays } from "./days";
+import { comingDays, type DayRow, emptyDays, stillToday } from "./days";
 import { EatSheet } from "./eat-sheet";
 import { EATING_OUT, isEveryoneOut, type Meal, mealAt, nameOf } from "./meal";
 import { PlanDaysSheet } from "./plan-days-sheet";
-import { usePlanning, useSituation } from "./use-meals";
+import { useLiveMeals, usePlanning, useSituation } from "./use-meals";
 import { exceptions, listOf, longDay, shortDay, whoIsOut } from "./words";
-
-/** What a meal, its people and its records are made of. */
-const TABLES = [
-  "planned_meals",
-  "planned_meal_eaters",
-  "intake_meals",
-] as const;
 
 /** The first tab: tonight, the coming days, and the way to everything else about food. */
 export function MealsScreen() {
-  const { today } = useHousehold();
-  useRefetchOnChange("meals", TABLES);
+  const { today, timezone } = useHousehold();
+  const hour = useHour(timezone);
+  useLiveMeals();
   const { situation, coming, isFailed, retry } = useSituation();
   usePlanning(today); // so that a sheet has its dishes when it opens
   const changing = useSheet<MealAt>();
@@ -43,6 +37,25 @@ export function MealsScreen() {
     else changing.show({ date, slot, mealId: meal?.plan.id ?? null });
   };
   const changeDinner = () => open(today, { slot: "dinner", meal: dinner });
+  const day = (date: string, rows: DayRow[]) =>
+    rows.length > 0 ? (
+      <section
+        key={date}
+        className="day"
+        aria-label={date === today ? "Today" : longDay(date)}
+      >
+        {rows.map((row, i) => (
+          <MealRow
+            key={row.slot}
+            left={i > 0 ? null : date === today ? "Today" : shortDay(date)}
+            day={date === today ? "Today" : longDay(date)}
+            row={row}
+            note={row.meal ? exceptions(row.meal, situation.eaters, usual) : ""}
+            onOpen={() => open(date, row)}
+          />
+        ))}
+      </section>
+    ) : null;
   return (
     <Page tabs>
       {isFailed ? <NotLoaded retry={retry} /> : null}
@@ -69,24 +82,10 @@ export function MealsScreen() {
               )}
             </div>
           </section>
+          {day(today, hour === null ? [] : stillToday(known, today, hour))}
           {comingDays(known, today).map(({ date, rows }) =>
             rows !== "empty" ? (
-              <section key={date} className="day" aria-label={longDay(date)}>
-                {rows.map((row, i) => (
-                  <MealRow
-                    key={row.slot}
-                    left={i === 0 ? shortDay(date) : null}
-                    day={longDay(date)}
-                    row={row}
-                    note={
-                      row.meal
-                        ? exceptions(row.meal, situation.eaters, usual)
-                        : ""
-                    }
-                    onOpen={() => open(date, row)}
-                  />
-                ))}
-              </section>
+              day(date, rows)
             ) : isTonightEmpty ? null : (
               <div key={date} className="day">
                 <Row

@@ -12,6 +12,8 @@ export type Coming = MealList & {
   hasRecipes: boolean;
 };
 
+export type Earlier = MealList & { since: IsoDate | null; hasMore: boolean };
+
 /** Today and everything after it. */
 export async function loadComing(
   supabase: Client,
@@ -31,12 +33,12 @@ export async function loadComing(
   };
 }
 
-/** The meals of `from` to today, and whether there are older ones. */
+/** The meals of `since` to today, and whether there are older ones. Without older ones, `since` is the first day of all, null if there is none. */
 export async function loadEarlier(
   supabase: Client,
   from: IsoDate,
   today: IsoDate,
-): Promise<MealList & { hasMore: boolean }> {
+): Promise<Earlier> {
   const [meals, older] = await Promise.all([
     supabase
       .from("planned_meals")
@@ -47,9 +49,12 @@ export async function loadEarlier(
   ]);
   if (meals.error) throw meals.error;
   if (older.error) throw older.error;
+  const list = meals.data.map(toMeal).sort(byTime);
+  const hasMore = older.data.length > 0;
   return {
-    meals: meals.data.map(toMeal).sort(byTime),
-    hasMore: older.data.length > 0,
+    meals: list,
+    since: hasMore ? from : (list[0]?.plan.date ?? null),
+    hasMore,
   };
 }
 

@@ -4,63 +4,77 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useSheet } from "@/features/kitchen/use-sheet";
 import { NotLoaded } from "@/features/recipes/not-loaded";
-import type { IsoDate } from "@/lib/dates";
 import { useHousehold } from "@/lib/household";
-import { useRefetchOnChange } from "@/lib/live-query";
+import { useHour } from "@/lib/use-today";
 import { BackBar, Heading, Page } from "@/ui/page";
 import { Row } from "@/ui/row";
+import { ChangeMealSheet, type MealAt } from "./change-meal";
+import { earlierDays } from "./days";
 import { EatSheet } from "./eat-sheet";
-import { EATING_OUT, isEveryoneOut, type Meal, nameOf } from "./meal";
-import { earlierQuery, useSituation } from "./use-meals";
+import { EATING_OUT, isEveryoneOut, nameOf } from "./meal";
+import { earlierQuery, useLiveMeals, useSituation } from "./use-meals";
 import { longDay, remarks, shortDay } from "./words";
 
-const TABLES = [
-  "planned_meals",
-  "planned_meal_eaters",
-  "intake_meals",
-] as const;
 /** Two weeks at a time. */
 const STEP = 14;
 
-/** What was on the table: today's breakfast and lunch, then day by day back. */
+/** What was on the table: today's breakfast and lunch, then day by day back. A meal nobody planned can be filled in. */
 export function EarlierScreen() {
-  const { today, eaters } = useHousehold();
-  useRefetchOnChange("meals", TABLES);
-  const [days, setDays] = useState(STEP);
+  const { today, eaters, timezone } = useHousehold();
+  const hour = useHour(timezone) ?? 0;
+  useLiveMeals();
+  const [length, setLength] = useState(STEP);
   const { data, isError, refetch } = useQuery({
-    ...earlierQuery(today, days),
+    ...earlierQuery(today, length),
     placeholderData: (old) => old, // the days that are there stay while older ones are fetched
   });
-  const { coming } = useSituation();
+  // Who usually eats elsewhere: without it, every lunch at school would look like a meal nobody planned.
+  const { coming, isFailed, retry } = useSituation();
   const eating = useSheet<string>();
-  const byDay = new Map<IsoDate, Meal[]>();
-  for (const meal of data?.meals ?? []) {
-    const { date, slot } = meal.plan;
-    if (date === today && slot === "dinner") continue; // that one is on the first page until midnight
-    byDay.set(date, [...(byDay.get(date) ?? []), meal]);
-  }
-  const dates = [...byDay.keys()].sort().reverse();
+  const adding = useSheet<MealAt>();
+  const usual = coming?.usual ?? [];
+  const days =
+    data && coming
+      ? earlierDays(
+          { meals: data.meals, eaters, usual },
+          { today, hour, since: data.since },
+        )
+      : [];
   return (
     <Page>
       <BackBar href="/" />
       <Heading>Earlier meals</Heading>
-      {data || !isError ? null : <NotLoaded retry={() => void refetch()} />}
-      {dates.map((date) => (
+      {(isError && !data) || isFailed ? (
+        <NotLoaded
+          retry={() => {
+            void refetch();
+            retry();
+          }}
+        />
+      ) : null}
+      {days.map(({ date, rows }) => (
         <section key={date} className="day" aria-label={longDay(date)}>
-          {byDay.get(date)?.map((meal, i) => {
-            const isOut = isEveryoneOut(meal);
-            const name = isOut ? EATING_OUT : nameOf(meal);
-            const note = remarks(meal, eaters, coming?.usual ?? []);
-            const { id, slot } = meal.plan;
+          {rows.map(({ slot, meal }, i) => {
+            const isOut = meal !== null && isEveryoneOut(meal);
+            const name = !meal
+              ? "Nothing planned"
+              : isOut
+                ? EATING_OUT
+                : nameOf(meal);
+            const note = meal ? remarks(meal, eaters, usual) : "";
             return (
               <Row
-                key={id}
+                key={slot}
                 left={i === 0 ? shortDay(date) : null}
                 leftStrong
-                strong={slot === "dinner" && !isOut}
-                dim={isOut}
+                strong={slot === "dinner" && meal !== null && !isOut}
+                dim={!meal || isOut}
                 note={note || undefined}
-                onClick={() => eating.show(id)}
+                onClick={() =>
+                  meal
+                    ? eating.show(meal.plan.id)
+                    : adding.show({ date, slot, mealId: null })
+                }
                 aria-label={`${shortDay(date)}, ${slot}: ${name}${note ? `, ${note}` : ""}`}
               >
                 {name}
@@ -69,10 +83,10 @@ export function EarlierScreen() {
           })}
         </section>
       ))}
-      {data ? (
+      {data && coming ? (
         <div className="day pl-axis">
-          <p className={dates.length > 0 ? "small" : undefined}>
-            {dates.length > 0
+          <p className={days.length > 0 ? "small" : undefined}>
+            {days.length > 0
               ? "Tap a meal if somebody ate more, less or something else."
               : "Nothing here yet."}
           </p>
@@ -80,7 +94,7 @@ export function EarlierScreen() {
             <button
               type="button"
               className="link"
-              onClick={() => setDays(days + STEP)}
+              onClick={() => setLength(length + STEP)}
             >
               Show more
             </button>
@@ -90,6 +104,11 @@ export function EarlierScreen() {
       <EatSheet
         mealId={eating.open ? eating.about : null}
         onClose={eating.close}
+      />
+      <ChangeMealSheet
+        at={adding.open ? adding.about : null}
+        onClose={adding.close}
+        past={data?.meals ?? []}
       />
     </Page>
   );

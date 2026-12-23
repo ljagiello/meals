@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { SLOTS } from "@/domain/drafts";
 import { addDays } from "@/lib/dates";
-import { comingDays, emptyDays, openMeals, placesFor } from "./days";
+import {
+  comingDays,
+  earlierDays,
+  emptyDays,
+  openMeals,
+  placesFor,
+  stillToday,
+} from "./days";
 import type { Meal } from "./meal";
 import { planOpen, type UsualMeal, weekdayOf } from "./planner";
 import { eaters, planning, stored } from "./test/sample";
@@ -132,4 +139,87 @@ it("writes dates and titles the American way", () => {
   expect(mealTitle(TODAY, day(2), "dinner")).toBe("Thursday dinner");
   expect(when(TODAY, TODAY, "dinner")).toBe("tonight");
   expect(when(TODAY, day(2), "breakfast")).toBe("on Thursday");
+});
+
+const words = (rows: { slot: string; meal: Meal | null }[]) =>
+  rows.map(({ slot, meal }) => (meal ? slot : `${slot}?`));
+
+describe("what is still ahead today", () => {
+  const at = (hour: number, meals = plan(0), usual: UsualMeal[] = []) =>
+    words(stillToday(known(meals, usual), TODAY, hour));
+
+  it("drops breakfast at 10 and lunch at 14; the dinner has its own place", () => {
+    expect(at(0)).toEqual(["breakfast", "lunch"]);
+    expect(at(9)).toEqual(["breakfast", "lunch"]);
+    expect(at(10)).toEqual(["lunch"]);
+    expect(at(13)).toEqual(["lunch"]);
+    expect(at(14)).toEqual([]);
+    expect(at(23)).toEqual([]);
+  });
+
+  it("shows a meal nobody planned as open, but not one nobody eats at home", () => {
+    const dinner = plan(0).filter((m) => m.plan.slot === "dinner");
+    expect(at(7, dinner)).toEqual(["breakfast?", "lunch?"]);
+    expect(at(7, dinner, nobodyHome("lunch", [0]))).toEqual(["breakfast?"]);
+    expect(at(11, dinner, nobodyHome("lunch", [0]))).toEqual([]);
+  });
+
+  it("is not there on a day without any plan", () => {
+    expect(at(7, [])).toEqual([]);
+    expect(at(7, plan(-1, 1))).toEqual([]);
+  });
+});
+
+describe("the earlier days", () => {
+  const list = (
+    meals: Meal[],
+    since: string | null,
+    hour = 15,
+    usual: UsualMeal[] = [],
+  ) =>
+    earlierDays(known(meals, usual), { today: TODAY, hour, since }).map(
+      ({ date, rows }) => [date, words(rows)],
+    );
+
+  it("newest first, today without the dinner, and nothing that is still to come", () => {
+    expect(list(plan(-2, -1, 0, 1), day(-2))).toEqual([
+      [TODAY, ["breakfast", "lunch"]],
+      [day(-1), [...SLOTS]],
+      [day(-2), [...SLOTS]],
+    ]);
+  });
+
+  it("an open meal can be filled in once its time is over, also on a day without any plan", () => {
+    const meals = plan(-3, -1).filter(
+      (m) => m.plan.date !== day(-1) || m.plan.slot === "dinner",
+    );
+    const past = [
+      [day(-1), ["breakfast?", "lunch?", "dinner"]],
+      [day(-2), ["breakfast?", "lunch?", "dinner?"]],
+      [day(-3), [...SLOTS]],
+    ];
+    expect(list(meals, day(-3), 9)).toEqual(past);
+    expect(list(meals, day(-3), 10)).toEqual([
+      [TODAY, ["breakfast?"]],
+      ...past,
+    ]);
+    expect(list(meals, day(-3), 14)).toEqual([
+      [TODAY, ["breakfast?", "lunch?"]],
+      ...past,
+    ]);
+  });
+
+  it("a meal nobody eats at home is not missing", () => {
+    const usual = nobodyHome("lunch", [-1, -2]);
+    const meals = plan(-2).filter((m) => m.plan.slot !== "lunch");
+    expect(list(meals, day(-2), 0, usual)).toEqual([
+      [day(-1), ["breakfast?", "dinner?"]],
+      [day(-2), ["breakfast", "dinner"]],
+    ]);
+  });
+
+  it("nothing before the first meal of all, and nothing without any", () => {
+    expect(list(plan(-1), day(-1), 0)).toEqual([[day(-1), [...SLOTS]]]);
+    expect(list([], null)).toEqual([]);
+  });
 });

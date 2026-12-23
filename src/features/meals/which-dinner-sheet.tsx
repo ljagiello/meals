@@ -11,7 +11,7 @@ import { placesFor } from "./days";
 import { EATING_OUT, isEveryoneOut, type Meal, mealAt, nameOf } from "./meal";
 import { openSlots, planMeal, planOpen } from "./planner";
 import { usePlannedChange } from "./use-change";
-import { usePlanning, useSituation } from "./use-meals";
+import { useLiveMeals, usePlanning, useSituation } from "./use-meals";
 import { shortDay, when } from "./words";
 
 /** "Plan it" on a recipe: the coming dinners, one tap puts the dish there. Owner: meals. */
@@ -48,6 +48,7 @@ function WhichMeal({
   slot: (typeof SLOTS)[number];
 }) {
   const { today, eaters } = useHousehold();
+  useLiveMeals(); // the page around it listens to recipes only
   const { situation, coming } = useSituation();
   const { load } = usePlanning(today);
   const change = usePlannedChange(load);

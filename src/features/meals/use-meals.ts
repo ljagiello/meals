@@ -4,11 +4,21 @@ import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { addDays, type IsoDate } from "@/lib/dates";
 import { useHousehold } from "@/lib/household";
+import { useRefetchOnChange } from "@/lib/live-query";
 import { createClient } from "@/lib/supabase/client";
 import { loadComing, loadEarlier, loadOne, type MealList } from "./load-meals";
 import { loadDaySlots, loadKnowledge } from "./load-planning";
 import type { Meal } from "./meal";
 import type { Planning } from "./planner";
+
+/** What a meal, its people and its records are made of. */
+const TABLES = [
+  "planned_meals",
+  "planned_meal_eaters",
+  "intake_meals",
+] as const;
+/** Fetch the meals again when the other phone changes one. Every page and every sheet that shows meals calls it. */
+export const useLiveMeals = () => useRefetchOnChange("meals", TABLES);
 
 /** Every list of planned meals on this phone. A change shows in all of them at once. */
 export const LISTS = ["meals", "list"] as const;

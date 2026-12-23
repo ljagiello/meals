@@ -46,12 +46,63 @@ export const openMeals = (
   );
 
 export type DayRow = { slot: Slot; meal: Meal | null };
+/** What is planned on one day, and the meals nobody planned though somebody eats at home. */
+const rowsOf = (
+  { meals, eaters, usual }: Known,
+  date: IsoDate,
+  slots: readonly Slot[] = SLOTS,
+): DayRow[] => {
+  const open = openSlots(usual, { eaters, meals }, date, slots);
+  return slots.flatMap((slot): DayRow[] => {
+    const meal = mealAt(meals, date, slot) ?? null;
+    return meal || open.includes(slot) ? [{ slot, meal }] : [];
+  });
+};
+
+/** Today's breakfast and lunch while they are still ahead. The dinner has its place at the top of the page. */
+export const stillToday = (
+  known: Known,
+  today: IsoDate,
+  hour: number,
+): DayRow[] =>
+  known.meals.some((m) => m.plan.date === today)
+    ? rowsOf(
+        known,
+        today,
+        SLOTS.filter((slot) => slot !== "dinner" && !isOver(slot, hour)),
+      )
+    : [];
+
+/**
+ * What was on the table, the newest day first, from `since` on. A past meal nobody planned is null: it can still be filled in. Today without
+ * the dinner, which is on the first page until midnight.
+ */
+export function earlierDays(
+  known: Known,
+  {
+    today,
+    hour,
+    since,
+  }: { today: IsoDate; hour: number; since: IsoDate | null },
+): { date: IsoDate; rows: DayRow[] }[] {
+  const days: { date: IsoDate; rows: DayRow[] }[] = [];
+  for (let date = today; since && date >= since; date = addDays(date, -1)) {
+    const rows = rowsOf(known, date).filter(
+      ({ slot, meal }) =>
+        date !== today ||
+        (slot !== "dinner" && (meal !== null || isOver(slot, hour))),
+    );
+    if (rows.length > 0) days.push({ date, rows });
+  }
+  return days;
+}
+
 /** The days from tomorrow on, and among them the first empty one. A meal is null if nobody planned it. */
 export function comingDays(
   known: Known,
   today: IsoDate,
 ): { date: IsoDate; rows: DayRow[] | "empty" }[] {
-  const { meals, eaters, usual } = known;
+  const { meals } = known;
   const firstEmpty = emptyDays(known, today).find((date) => date !== today);
   const last =
     meals
@@ -62,14 +113,9 @@ export function comingDays(
   for (let i = 1; i <= HORIZON; i++) {
     const date = addDays(today, i);
     if (date === firstEmpty) days.push({ date, rows: "empty" });
-    else if (meals.some((m) => m.plan.date === date)) {
-      const open = openSlots(usual, { eaters, meals }, date);
-      const rows = SLOTS.flatMap((slot): DayRow[] => {
-        const meal = mealAt(meals, date, slot) ?? null;
-        return meal || open.includes(slot) ? [{ slot, meal }] : [];
-      });
-      days.push({ date, rows });
-    } else if (date > last && (!firstEmpty || date > firstEmpty)) break;
+    else if (meals.some((m) => m.plan.date === date))
+      days.push({ date, rows: rowsOf(known, date) });
+    else if (date > last && (!firstEmpty || date > firstEmpty)) break;
   }
   return days;
 }

@@ -17,6 +17,7 @@ import { type Ate, howOf, isOut } from "@/features/meals/eaten";
 import { loadOne } from "@/features/meals/load-meals";
 import { loadDaySlots, loadKnowledge } from "@/features/meals/load-planning";
 import {
+  isEveryoneOut,
   MEAL_COLUMNS,
   type Meal,
   nameOf,
@@ -33,7 +34,7 @@ import {
 import { resized } from "@/features/meals/resize";
 import { resizePlannedMeals } from "@/features/meals/resize-meals";
 import { dayAndNumber, longDay, shortDay } from "@/features/meals/words";
-import { addDays, type IsoDate, planDates, todayIn } from "@/lib/dates";
+import { addDays, hourIn, type IsoDate, planDates, todayIn } from "@/lib/dates";
 import type { Eater, Household } from "@/lib/household";
 import type { Database } from "@/lib/supabase/database.types";
 import { type Client, signIn } from "../tests/support/local";
@@ -69,6 +70,8 @@ test.beforeEach(async ({ context }) => {
     "reactions",
     "shopping_lists",
     "usual_meals",
+    "stock_uses",
+    "stock_items",
   ] as const)
     await db
       .from(table)
@@ -77,6 +80,26 @@ test.beforeEach(async ({ context }) => {
       .throwOnError();
   await db.from("recipes").delete().like("title", "Test: %").throwOnError();
   await db.from("products").delete().like("name", "Test food %").throwOnError();
+  // The same food at home every time: every other one was counted, of the rest there is some.
+  const { data: foods } = await db
+    .from("products")
+    .select("id")
+    .order("name")
+    .limit(16)
+    .throwOnError();
+  await db
+    .from("stock_items")
+    .insert(
+      foods.map(({ id }, i) => ({
+        product_id: id,
+        location: "cupboard",
+        amount: i % 2 ? null : 5000,
+        unit: i % 2 ? null : "g",
+        is_rough: i % 2 === 1,
+        counted_at: `${day(-20)}T12:00:00Z`,
+      })),
+    )
+    .throwOnError();
   // The sample targets start today. Here they hold for the days before, too.
   await db
     .from("eater_targets")
@@ -157,33 +180,47 @@ test.describe("every change can be taken back, to the gram", () => {
     ]);
     return {
       meals: (await allMeals()).map(plain),
-      stock: sorted(stock.data),
+      stock: stock.data.toSorted((a, b) =>
+        `${a.product_id} ${a.location}`.localeCompare(
+          `${b.product_id} ${b.location}`,
+        ),
+      ),
       shopping: sorted(shopping.data),
       reactions: sorted(reactions.data),
       numbers: sorted(numbers),
     };
   }
-  /** The numbers of the screen and of the database, apart from the last decimals. What each record says is compared in words. */
-  const roughly = (meal: Meal) => ({
+  /** The numbers of the screen and of the database; `about` allows for the decimals the database does not keep. What each record says is compared in words. */
+  const compared = (
+    meal: Meal,
+    about: (n: number, digits: number) => unknown,
+  ) => ({
     ...plain({
       ...meal,
       records: [],
       plan: {
         ...meal.plan,
-        components: meal.plan.components.map(
-          ({ cookedG, batchFactor, ...part }) => ({
-            ...part,
-            cookedG: Math.round(cookedG),
-            batchFactor: Math.round(batchFactor * 100),
-            kcal: Math.round(part.kcal),
-            proteinG: Math.round(part.proteinG),
-            carbsG: Math.round(part.carbsG),
-            fatG: Math.round(part.fatG),
-            fiberG: Math.round(part.fiberG),
-          }),
-        ),
+        components: meal.plan.components.map((part) => ({
+          ...part,
+          cookedG: 0,
+          batchFactor: 0,
+          kcal: 0,
+          proteinG: 0,
+          carbsG: 0,
+          fatG: 0,
+          fiberG: 0,
+        })),
       },
     }),
+    parts: meal.plan.components.map((part) => ({
+      cookedG: about(part.cookedG, 0),
+      batchFactor: about(part.batchFactor, 2),
+      kcal: about(part.kcal, 0),
+      proteinG: about(part.proteinG, 0),
+      carbsG: about(part.carbsG, 0),
+      fatG: about(part.fatG, 0),
+      fiberG: about(part.fiberG, 0),
+    })),
     said: eaters.map(({ id }) => howOf(meal, id)),
   });
   /** Does it and takes it back. The screen must show at once what the database will hold. */
@@ -201,10 +238,23 @@ test.describe("every change can be taken back, to the gram", () => {
         .eq("id", id)
         .single()
         .throwOnError();
-      expect(roughly(shown)).toEqual(roughly(toMeal(data)));
+      expect(compared(toMeal(data), (n) => n)).toEqual(
+        compared(shown, (n, digits) => expect.closeTo(n, digits)),
+      );
     }
     await run(one(change.undo)());
-    expect(await everything()).toEqual(before);
+    const { stock, ...rest } = await everything();
+    const { stock: stockBefore, ...restBefore } = before;
+    expect(rest).toEqual(restBefore);
+    // Food that went out and came back: the database keeps hundredths of a pack, and counts it as "roughly" from then on.
+    expect(stock).toEqual(
+      stockBefore.map((food) => ({
+        ...food,
+        est_g: food.est_g === null ? null : expect.closeTo(food.est_g, -1),
+        low_g: expect.anything(),
+        high_g: food.est_g === null ? food.high_g : expect.anything(),
+      })),
+    );
     return after;
   }
   const otherDish = (meal: Meal, all: Meal[]) =>
@@ -290,17 +340,20 @@ test.describe("every change can be taken back, to the gram", () => {
       await run(out);
       const away = (await loadOne(db, id)).meals;
       const now = one(away.find((m) => m.plan.id === id));
-      const back = joinMeal(planning, situation(away), now, who);
+      const back = joinMeal(planning, situation(await allMeals()), now, who);
       await thereAndBack(join(now, who, back, away, ""), id);
       await run(join(now, who, back, away, ""));
-      const { data: pot } = await db
-        .from("planned_components")
-        .select("position, cooked_g")
-        .eq("planned_meal_id", dinner.plan.id)
-        .throwOnError();
-      expect(
-        pot.toSorted((a, b) => a.position - b.position).map((p) => p.cooked_g),
-      ).toEqual(bigger.components.map((c) => expect.closeTo(c.cookedG, 0)));
+      // The pot is always as big as the plates of both meals.
+      const both = (await loadOne(db, id)).meals.map((m) => m.plan);
+      const source = one(both.find((plan) => plan.id === dinner.plan.id));
+      for (const part of source.components)
+        expect(part.cookedG).toBeCloseTo(
+          both
+            .flatMap((plan) => plan.portions)
+            .filter((p) => p.position === part.position)
+            .reduce((sum, p) => sum + p.grams, 0),
+          0,
+        );
     }
   });
 
@@ -715,6 +768,19 @@ async function otherName(page: Page, but?: string) {
   const names = await free.locator(".what").allTextContents();
   return one(names.find((name) => name !== but));
 }
+/** Today at this time at home, wherever this computer is. */
+const todayAt = (hour: number, minute: number): Date => {
+  const { timezone } = household;
+  const noon = Date.parse(`${today}T12:00:00Z`);
+  const starts = Array.from({ length: 49 }, (_, i) => noon + (i - 24) * 3.6e6);
+  const start = one(
+    starts.find((t) => {
+      const at = new Date(t);
+      return todayIn(timezone, at) === today && hourIn(timezone, at) === hour;
+    }),
+  );
+  return new Date(start + minute * 60_000);
+};
 const SMALL = { width: 360, height: 640 };
 /** On this phone and on a small one. */
 async function looksRight(page: Page) {
@@ -758,6 +824,94 @@ test.describe("Meals", () => {
         href,
       );
     await looksRight(page);
+  });
+
+  test("breakfast and lunch of today are there until 10 and 14, also while the page stays open", async ({
+    page,
+  }) => {
+    const block = page.getByRole("region", { name: "Today" });
+    const rows = block.getByRole("button");
+    const [breakfast, lunch] = [
+      nameOf(await mealOn(today, "breakfast")),
+      nameOf(await mealOn(today, "lunch")),
+    ];
+    await page.clock.install({ time: todayAt(9, 58) });
+    await page.goto(HOME);
+    await expect(rows).toHaveText([`Today${breakfast}`, lunch]);
+    // Between tonight and tomorrow, and the dinner is not in it.
+    await expect(page.locator("main section").nth(0)).toContainText("Tonight");
+    await expect(page.locator("main section").nth(1)).toContainText("Today");
+    await expect(page.locator("main section").nth(2)).toContainText(
+      shortDay(day(1)),
+    );
+    await looksRight(page);
+
+    // Nobody touches the phone.
+    await page.clock.pauseAt(todayAt(9, 59));
+    await expect(rows).toHaveCount(2);
+    await page.clock.runFor(61_000);
+    await expect(rows).toHaveText([`Today${lunch}`]);
+    await looksRight(page);
+    await page.clock.pauseAt(todayAt(13, 59));
+    await expect(rows).toHaveText([`Today${lunch}`]);
+    await page.clock.runFor(61_000);
+    await expect(block).toHaveCount(0);
+    await expect(page.locator("main").getByText("Today")).toHaveCount(0);
+    await expect(page.locator("main h1")).toHaveText(
+      (await mealOn(today)).plan.title,
+    );
+    await looksRight(page);
+  });
+
+  for (const [hour, minute, count] of [
+    [9, 59, 2],
+    [10, 0, 1],
+    [13, 59, 1],
+    [14, 0, 0],
+  ] as const)
+    test(`opened at ${hour}:${String(minute).padStart(2, "0")}, ${count} of today's meals are ahead`, async ({
+      page,
+    }) => {
+      await page.clock.setFixedTime(todayAt(hour, minute));
+      await page.goto(HOME);
+      await expect(rowOf(page, day(1), "dinner")).toBeVisible();
+      await expect(
+        page.getByRole("region", { name: "Today" }).getByRole("button"),
+      ).toHaveCount(count);
+    });
+
+  test("today's lunch can be changed, and planned if nobody did", async ({
+    page,
+  }) => {
+    await page.clock.setFixedTime(todayAt(11, 30));
+    await page.goto(HOME);
+    const row = page.getByRole("button", { name: "Today, lunch:" });
+    await row.click();
+    await expect(sheet(page).getByRole("heading").first()).toHaveText(
+      "Lunch today",
+    );
+    const name = await otherName(page);
+    await dish(page, name).click();
+    await expect(toast(page)).toContainText(`${name} today`);
+    expect(nameOf(await mealOn(today, "lunch"))).toBe(name);
+    await sheet(page).getByRole("button", { name: "Done" }).click();
+    await expect(row).toContainText(name);
+
+    await db
+      .from("planned_meals")
+      .delete()
+      .eq("id", (await mealOn(today, "lunch")).plan.id)
+      .throwOnError();
+    await page.reload();
+    await expect(row).toHaveText("TodayNothing planned");
+    await looksRight(page);
+    await row.click();
+    const next = await otherName(page);
+    await dish(page, next).click();
+    await expect(toast(page)).toContainText(next);
+    await sheet(page).getByRole("button", { name: "Done" }).click();
+    await expect(row).toContainText(next);
+    expect(nameOf(await mealOn(today, "lunch"))).toBe(next);
   });
 
   test("another dish: at once, with Undo and Not for a while", async ({
@@ -823,13 +977,15 @@ test.describe("Meals", () => {
       expect(part.cookedG).toBeLessThan(one(before.plan.components[i]).cookedG);
 
     // Quickly, one after the other, without waiting for an answer.
+    let answers = 0;
+    page.on("response", (response) => {
+      if (/rpc\/(save_plan|cancel_for_eater)/.test(response.url())) answers++;
+    });
     await seat(first).click();
     await seat(first).click();
     await seat(first).click();
     await expect(seat(first)).toBeChecked();
-    await expect
-      .poll(async () => (await mealOn(today)).plan.portions.length)
-      .toBe(before.plan.portions.length);
+    await expect.poll(() => answers).toBe(3);
     const back = await mealOn(today);
     for (const [i, part] of back.plan.components.entries())
       expect(part.cookedG).toBeCloseTo(
@@ -1239,21 +1395,146 @@ test.describe("Earlier meals", () => {
   });
 });
 
-test("a recipe goes to a dinner; a second tap moves it, and an empty day is filled around it", async ({
-  page,
-}) => {
+test.describe("a past meal nobody planned", () => {
+  const forget = async (date: IsoDate, slot: Slot) =>
+    db
+      .from("planned_meals")
+      .delete()
+      .eq("id", (await mealOn(date, slot)).plan.id)
+      .throwOnError();
+  const row = (page: Page, date: IsoDate, slot: Slot) =>
+    page.getByRole("button", { name: `${shortDay(date)}, ${slot}:` });
+  const done = (page: Page) =>
+    sheet(page).getByRole("button", { name: "Done" }).click();
+
+  test("a dish from the recipes is filled in, then what one person ate, and Undo empties it again", async ({
+    page,
+  }) => {
+    await forget(day(-1), "lunch");
+    const others = await allMeals();
+    await page.goto("/earlier");
+    const lunch = row(page, day(-1), "lunch");
+    await expect(lunch).toHaveText("Nothing planned");
+    await expect(lunch).toHaveAttribute("data-dim", "true");
+    await expect(page.getByText("Nothing planned")).toHaveCount(1);
+    await looksRight(page);
+
+    await lunch.click();
+    await expect(sheet(page).getByRole("heading").first()).toHaveText(
+      `${longDay(day(-1))} lunch`,
+    );
+    await expect(
+      sheet(page).getByRole("textbox", { name: "Something else" }),
+    ).toBeVisible();
+    const name = await otherName(page);
+    await looksRight(page);
+    await dish(page, name).click();
+    await expect(dish(page, name)).toBeChecked();
+    await expect(toast(page)).toContainText(`${name} on ${longDay(day(-1))}`);
+    const meal = await mealOn(day(-1), "lunch");
+    expect(nameOf(meal)).toBe(name);
+    expect(new Set(meal.plan.portions.map((p) => p.eaterId)).size).toBe(
+      eaters.length,
+    );
+    await looksRight(page);
+    await undo(page);
+    await expect(dish(page, name)).not.toBeChecked();
+    await expect.poll(allMeals).toEqual(others);
+
+    await dish(page, name).click();
+    await expect(toast(page)).toContainText(name);
+    await done(page);
+    await expect(lunch).toContainText(name);
+    await lunch.click();
+    const who = one(eaters[2]).name;
+    await sheet(page).getByRole("button", { name: who }).click();
+    await dish(page, "Less").click();
+    await expect(toast(page)).toContainText(`${who}: less`);
+    await done(page);
+    await expect(lunch).toContainText(`${who} less`);
+    expect(howOf(await mealOn(day(-1), "lunch"), one(eaters[2]).id)).toEqual({
+      how: "less",
+    });
+  });
+
+  test("typed words, somebody who was not there, and everybody somewhere else", async ({
+    page,
+  }) => {
+    for (const slot of SLOTS) await forget(day(-2), slot);
+    await page.goto("/earlier");
+    await expect(page.getByText("Nothing planned")).toHaveCount(3);
+    await row(page, day(-2), "dinner").click();
+    const words = "Zzz from the freezer";
+    await sheet(page).getByRole("textbox").fill(words);
+    await sheet(page).getByRole("textbox").press("Enter");
+    await expect(dish(page, words)).toBeChecked();
+    const who = one(eaters[0]).name;
+    await sheet(page).getByRole("checkbox", { name: who }).click();
+    await expect(toast(page)).toContainText(`${who} ate out`);
+    await done(page);
+    await expect(row(page, day(-2), "dinner")).toHaveText(`${words}${who} out`);
+    expect((await mealOn(day(-2))).plan).toMatchObject({
+      recipeId: null,
+      title: words,
+    });
+
+    await row(page, day(-2), "lunch").click();
+    await dish(page, "Ate somewhere else").click();
+    await expect(toast(page)).toContainText("Eating out");
+    await done(page);
+    await expect(row(page, day(-2), "lunch")).toHaveText("Eating out");
+    expect(isEveryoneOut(await mealOn(day(-2), "lunch"))).toBe(true);
+    await expect(page.getByText("Nothing planned")).toHaveCount(1);
+    await looksRight(page);
+  });
+
+  test("today's lunch counts as missing only after 14:00, and a refused write empties the row again", async ({
+    page,
+  }) => {
+    await forget(today, "lunch");
+    await page.clock.install({ time: todayAt(13, 58) });
+    await page.goto("/earlier");
+    await expect(row(page, today, "breakfast")).toBeVisible();
+    await expect(row(page, today, "lunch")).toHaveCount(0);
+    await page.clock.pauseAt(todayAt(13, 59));
+    await page.clock.runFor(61_000);
+    await expect(row(page, today, "lunch")).toHaveText("Nothing planned");
+    await expect(row(page, today, "dinner")).toHaveCount(0);
+    await page.clock.resume();
+
+    await page.route("**/rpc/save_plan", (route) =>
+      route.fulfill({ status: 400, json: { code: "22000", message: "no" } }),
+    );
+    await row(page, today, "lunch").click();
+    const name = await otherName(page);
+    await dish(page, name).click();
+    await expect(toast(page)).toContainText("Not saved");
+    await expect(dish(page, name)).not.toBeChecked();
+    await done(page);
+    await expect(row(page, today, "lunch")).toHaveText("Nothing planned");
+  });
+});
+
+/** A dinner recipe that is not on the table tonight, tomorrow or the day after. */
+async function freeDinner(): Promise<string> {
   const planned = await Promise.all(
     [0, 1, 2, 3].map(async (n) => (await mealOn(day(n))).plan.recipeId),
   );
-  const free = one(
+  return one(
     planning.dishes.find(
       (d) =>
         d.candidate.slots.includes("dinner") && !planned.includes(d.recipe.id),
     ) ?? planning.dishes.find((d) => d.recipe.id === planned[3]),
-  );
-  const name = nameOfRecipe(free.recipe.id);
+  ).recipe.id;
+}
+
+test("a recipe goes to a dinner; a second tap moves it, and an empty day is filled around it", async ({
+  page,
+}) => {
+  const recipeId = await freeDinner();
+  const name = nameOfRecipe(recipeId);
   const before = await mealOn(day(1));
-  await page.goto(`/recipes/${free.recipe.id}`);
+  await page.goto(`/recipes/${recipeId}`);
   await page.getByRole("button", { name: "Plan it" }).click();
   const place = (left: string) =>
     sheet(page).getByRole("radio").filter({ hasText: left });
@@ -1296,6 +1577,34 @@ test.describe("two phones", () => {
     await expect(there).toContainText(`${one(eaters[2]).name} out`, {
       timeout: 5000,
     });
+  });
+
+  test("a sheet follows the other phone on pages that show no meals themselves", async ({
+    page,
+    secondPhone,
+  }) => {
+    await secondPhone.goto(`/recipes/${await freeDinner()}`);
+    await secondPhone.getByRole("button", { name: "Plan it" }).click();
+    const place = sheet(secondPhone)
+      .getByRole("radio")
+      .filter({ hasText: shortDay(day(1)) });
+    await expect(place).toBeVisible();
+    await secondPhone.waitForTimeout(1500); // connected
+    await page.goto(HOME);
+    await rowOf(page, day(1), "dinner").click();
+    const name = await otherName(page);
+    await dish(page, name).click();
+    await expect(place).toContainText(name, { timeout: 5000 });
+    await sheet(page).getByRole("button", { name: "Done" }).click();
+
+    const who = one(eaters[1]);
+    await secondPhone.goto(`/plates/${(await mealOn(today)).plan.id}`);
+    await secondPhone.getByText("Something was different").click();
+    const said = sheet(secondPhone).getByRole("button", { name: who.name });
+    await expect(said).toContainText("as planned");
+    await secondPhone.waitForTimeout(1500);
+    await run(recordEaten(await mealOn(today), who.id, { how: "less" }, ""));
+    await expect(said).toContainText("less", { timeout: 5000 });
   });
 
   test("a tap on an outdated meal changes nothing and says why", async ({
