@@ -104,47 +104,73 @@ const record =
 // ---- what the screens show meanwhile --------------------------------------------------------------------------------
 
 type Look = Pick<Meal, "shortTitle" | "minutes">;
-/** The meal as it will come back from the database. */
-export const shown = (
+const isDish = ({ status }: EatenRecord) =>
+  status === "as_planned" || status === "changed";
+/** The meal as it will come back from the database. Somebody's record of eating the dish makes it a cooked one. */
+const shown = (
   plan: PlannedMealInput,
   look: Look,
-  before?: Meal,
+  records: EatenRecord[] = [],
 ): Meal => ({
   shortTitle: look.shortTitle,
   minutes: look.minutes,
   plan: { ...plan, expected: null },
-  status: "planned",
+  status: records.some(isDish) ? "cooked" : "planned",
   partIds: {},
-  records: before?.records ?? [],
+  records,
 });
 const swap =
   (next: Meal) =>
   (meals: Meal[]): Meal[] =>
     meals.map((meal) => (meal.plan.id === next.plan.id ? next : meal));
 
-/** Puts these meals back exactly as they were. `now` = the changed one as it should stand in the database before. */
-function backTo(before: Meal, now: Meal, linked: Meal[]): Step[] {
-  const expected = (meal: Meal) =>
-    seen(meal.plan.id === now.plan.id ? now : meal);
-  const back = linked.map((meal) => ({
-    ...meal.plan,
-    expected: expected(meal),
-  }));
-  // save_plan() brings a meal back; one that was canceled before has to be canceled again.
-  return before.status === "cancelled"
-    ? [savePlan(back), cancelMeal({ ...before, status: "planned" })]
-    : [savePlan(back)];
-}
-/** The meals an Undo has to write: this one, and those tied to it that nobody ate yet. What was eaten does not change any more. */
-const toRestore = (all: Meal[], meal: Meal) =>
-  linkedMeals(all, meal).filter((m) => m === meal || m.status === "planned");
-const undoOf =
-  (before: Meal, now: Meal, linked: Meal[], more: Step[] = []) =>
-  (): Change => ({
-    steps: [...backTo(before, now, linked), ...more],
+/**
+ * The database plans no meal again that somebody recorded as eaten. So those records go first, and those that still hold for the
+ * meal as it is afterwards are written again.
+ */
+const rewrite = (from: Meal, to: Meal, write: Step[]): Step[] => {
+  const before = from.records.filter(isDish);
+  const after = to.records.filter(isDish);
+  return [
+    ...(before.length > 0
+      ? [
+          record(from, (m) =>
+            before.map((r) => entryFor(m, r.eaterId, { how: "planned" })),
+          ),
+        ]
+      : []),
+    ...(from.status === "cooked" ? [unconfirm(from.plan.id)] : []),
+    ...write,
+    ...(after.length > 0
+      ? [record(to, (m) => after.map((r) => entryAgain(m, r)))]
+      : []),
+  ];
+};
+
+/** Undo: puts the meal back exactly as it was, and those tied to it that nobody ate yet. What was eaten does not change any more. */
+const undoOf = (before: Meal, now: Meal, all: Meal[]) => (): Change => {
+  const linked = linkedMeals(all, before).filter(
+    (m) => m === before || m.status === "planned",
+  );
+  const back = savePlan(
+    linked.map((meal) => ({
+      ...meal.plan,
+      expected: seen(meal === before ? now : meal),
+    })),
+  );
+  return {
+    // save_plan() brings a meal back; one that was canceled before has to be canceled again.
+    steps: rewrite(
+      now,
+      before,
+      before.status === "cancelled"
+        ? [back, cancelMeal({ ...before, status: "planned" })]
+        : [back],
+    ),
     show: (meals) => linked.reduce((list, meal) => swap(meal)(list), meals),
     text: null,
-  });
+  };
+};
 
 // ---- the changes ----------------------------------------------------------------------------------------------------
 
@@ -185,8 +211,8 @@ export function addMeals(
 }
 
 /**
- * Another dish for a meal that is there. `all` = the meals tied to it as leftovers, as they are now.
- * If somebody recorded what they ate of the old dish, that has to go first; Undo writes it again.
+ * Another dish for a meal that is there. `all` = the meals tied to it as leftovers, as they are now. What somebody recorded about
+ * the old dish does not hold for the new one.
  */
 export function replaceDish(
   meal: Meal,
@@ -195,25 +221,11 @@ export function replaceDish(
   all: Meal[],
   text: string,
 ): Change {
-  const linked = toRestore(all, meal);
-  const eaten = meal.records.filter((r) => isDish(r.status));
-  const now = shown(plan, look, {
-    ...meal,
-    records: meal.records.filter((r) => !eaten.includes(r)),
-  });
-  const clear: Step[] =
-    meal.status === "cooked"
-      ? [
-          ...(eaten.length > 0
-            ? [
-                record(meal, (m) =>
-                  eaten.map((r) => entryFor(m, r.eaterId, { how: "planned" })),
-                ),
-              ]
-            : []),
-          unconfirm(meal.plan.id),
-        ]
-      : [];
+  const now = shown(
+    plan,
+    look,
+    meal.records.filter((r) => !isDish(r)),
+  );
   // A canceled meal is brought back; replace_meal() refuses that.
   const write: Step =
     meal.status === "cancelled"
@@ -221,19 +233,15 @@ export function replaceDish(
       : (supabase) =>
           done(
             supabase.rpc("replace_meal", {
-              p_expected: seenJson({ ...seen(meal), status: "planned" }),
+              p_expected: seenJson(seen(meal)),
               p_meal: mealJson(plan),
             }),
           );
-  const again =
-    eaten.length > 0
-      ? [record(meal, (m) => eaten.map((r) => entryAgain(m, r)))]
-      : [];
   return {
-    steps: [...clear, write],
+    steps: rewrite(meal, now, [write]),
     show: swap(now),
     text,
-    undo: undoOf(meal, now, linked, again),
+    undo: undoOf(meal, now, all),
   };
 }
 
@@ -243,12 +251,13 @@ export function cancelForAll(meal: Meal, all: Meal[], text: string): Change {
     ...meal,
     plan: withNobody(meal.plan),
     status: "cancelled",
+    records: meal.records.filter((r) => !isDish(r)),
   };
   return {
-    steps: [cancelMeal(meal)],
+    steps: rewrite(meal, now, [cancelMeal(meal)]),
     show: swap(now),
     text,
-    undo: undoOf(meal, now, toRestore(all, meal)),
+    undo: undoOf(meal, now, all),
   };
 }
 
@@ -261,50 +270,36 @@ export function leave(
   text: string,
 ): Change {
   const plan = leaveMeal(meal.plan, eaterId, guess);
-  const now: Meal = {
-    ...meal,
+  const after = shown(
     plan,
+    meal,
+    meal.records.filter((r) => r.eaterId !== eaterId || !isDish(r)),
+  );
+  const now: Meal = {
+    ...after,
+    partIds: meal.partIds,
     status: plan.eaters.every((e) => e.status === "away")
       ? "cancelled"
-      : meal.status,
+      : after.status,
   };
+  const write: Step = (supabase) =>
+    done(
+      supabase.rpc("cancel_for_eater", {
+        p_meal_id: meal.plan.id,
+        p_expected: seenJson(seen(meal)),
+        p_eater_id: eaterId,
+        p_estimate: guess ? guessJson(guess) : null,
+      }),
+      "cancelled",
+    );
   return {
-    steps: [
-      (supabase) =>
-        done(
-          supabase.rpc("cancel_for_eater", {
-            p_meal_id: meal.plan.id,
-            p_expected: seenJson(seen(meal)),
-            p_eater_id: eaterId,
-            p_estimate: guess ? guessJson(guess) : null,
-          }),
-          "cancelled",
-        ),
-    ],
+    steps: rewrite(meal, now, [write]),
     show: swap(now),
     text,
-    undo: undoOf(meal, now, toRestore(all, meal)),
+    undo: undoOf(meal, now, all),
   };
 }
 
-/** Somebody eats at home after all: `plan` comes from joinMeal(). */
-export function join(
-  meal: Meal,
-  plan: PlannedMealInput,
-  all: Meal[],
-  text: string,
-): Change {
-  const now = { ...shown(plan, meal, meal), partIds: meal.partIds };
-  return {
-    steps: [savePlan([plan])],
-    show: swap(now),
-    text,
-    undo: undoOf(meal, now, toRestore(all, meal)),
-  };
-}
-
-const isDish = (status: EatenRecord["status"]) =>
-  status === "as_planned" || status === "changed";
 /** The record of one person. If nobody ate of the dish any more, it counts as planned again, not as cooked. */
 const write = (
   meal: Meal,
@@ -393,41 +388,32 @@ export function recordEaten(
   };
 }
 
-/** Somebody who was marked as eating out ate here after all. */
-export function ateHere(
+/** Somebody eats at home after all, or ate here: `plan` comes from joinMeal(). What was recorded about them no longer holds. */
+export function join(
   meal: Meal,
   eaterId: string,
   plan: PlannedMealInput,
   all: Meal[],
   text: string,
 ): Change {
-  const change = join(meal, plan, all, text);
-  const before = recordOf(meal, eaterId);
-  if (!before) return change;
-  const now: Meal = { ...meal, plan, status: "planned" };
+  const own = recordOf(meal, eaterId);
+  const records = meal.records.filter((r) => r !== own);
+  const now = { ...shown(plan, meal, records), partIds: meal.partIds };
+  const undo = undoOf(meal, now, all);
   return {
-    ...change,
-    steps: [...change.steps, ...forget(now, eaterId)],
-    show: (meals) =>
-      change.show(meals).map((m) =>
-        m.plan.id === meal.plan.id
-          ? {
-              ...m,
-              records: m.records.filter((r) => r.eaterId !== eaterId),
-            }
-          : m,
-      ),
-    undo: () => {
-      const undo = change.undo?.();
-      return {
-        steps: [
-          ...(undo?.steps ?? []),
-          record(meal, (m) => [entryAgain(m, before)]),
-        ],
-        show: swap(meal),
-        text: null,
-      };
-    },
+    steps: [
+      ...rewrite(meal, now, [savePlan([plan])]),
+      ...(own ? forget(now, eaterId) : []),
+    ],
+    show: swap(now),
+    text,
+    undo: () => ({
+      ...undo(),
+      steps: [
+        ...undo().steps,
+        ...(own ? [record(meal, (m) => [entryAgain(m, own)])] : []),
+      ],
+    }),
   };
 }
 

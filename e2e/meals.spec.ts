@@ -4,7 +4,6 @@ import { mealJson, seenJson } from "@/domain/rpc";
 import { readHousehold } from "@/features/household/read-household";
 import {
   addMeals,
-  ateHere,
   type Change,
   cancelForAll,
   join,
@@ -63,6 +62,12 @@ test.beforeEach(async ({ context }) => {
       .not("household_id", "is", null)
       .throwOnError();
   await db.from("recipes").delete().like("title", "Test: %").throwOnError();
+  // The sample targets start today. Here they hold for the days before, too.
+  await db
+    .from("eater_targets")
+    .update({ effective_from: day(-60) })
+    .gt("effective_from", day(-60))
+    .throwOnError();
   planning = await know();
   const open = planDates(day(-PAST), PAST + 1 + COMING).flatMap((date) =>
     SLOTS.map((slot) => ({ date, slot })),
@@ -283,7 +288,10 @@ test.describe("every change can be taken back, to the gram", () => {
       canceled,
       one(ids()[0]),
     );
-    await thereAndBack(join(canceled, back, [canceled], ""), canceled.plan.id);
+    await thereAndBack(
+      join(canceled, one(ids()[0]), back, [canceled], ""),
+      canceled.plan.id,
+    );
   });
 
   test("one person leaves and comes back, one after the other until nobody is left", async () => {
@@ -296,7 +304,7 @@ test.describe("every change can be taken back, to the gram", () => {
       const now = await mealOn(day(1));
       expect(now.status).toBe(i === 2 ? "cancelled" : "planned");
       const back = joinMeal(planning, situation([now]), now, id);
-      await thereAndBack(join(now, back, [now], ""), now.plan.id);
+      await thereAndBack(join(now, id, back, [now], ""), now.plan.id);
     }
   });
 
@@ -402,18 +410,32 @@ test.describe("every change can be taken back, to the gram", () => {
     expect(now.records).toHaveLength(1);
   });
 
-  test("somebody marked as out ate here after all", async () => {
-    const id = one(ids()[0]);
-    await run(leave(await mealOn(day(-1)), id, null, [], ""));
-    for (const recorded of [false, true]) {
-      if (recorded)
-        await run(
-          recordEaten(await mealOn(day(-1)), id, { how: "nothing" }, ""),
-        );
+  test("who ate it, after others had said how much they had", async () => {
+    const [first, second, third] = ids().map((id) => one(id));
+    const say = async (id: string, ate: Ate) =>
+      run(recordEaten(await mealOn(day(-1)), id, ate, ""));
+    await say(one(second), { how: "less" });
+    await say(one(third), { how: "nothing" });
+    // Out and back in, with and without a record of their own.
+    for (const own of [null, "more", "nothing"] as const) {
+      if (own) await say(one(first), { how: own });
       const meal = await mealOn(day(-1));
-      const plan = joinMeal(planning, situation([meal]), meal, id);
-      await thereAndBack(ateHere(meal, id, plan, [meal], ""), meal.plan.id);
+      const out = leave(meal, one(first), null, [meal], "");
+      await thereAndBack(out, meal.plan.id);
+      await run(out);
+      const away = await mealOn(day(-1));
+      expect(howOf(away, one(second))).toEqual({ how: "less" });
+      const plan = joinMeal(planning, situation([away]), away, one(first));
+      const back = join(away, one(first), plan, [away], "");
+      await thereAndBack(back, meal.plan.id);
+      await run(back);
+      const again = await mealOn(day(-1));
+      expect(howOf(again, one(first))).toBeNull();
+      expect(howOf(again, one(second))).toEqual({ how: "less" });
+      expect(howOf(again, one(third))).toEqual({ how: "nothing" });
     }
+    const meal = await mealOn(day(-1));
+    await thereAndBack(cancelForAll(meal, [meal], ""), meal.plan.id);
   });
 
   test("not for a while", async () => {
@@ -456,7 +478,7 @@ test.describe("every change can be taken back, to the gram", () => {
       replaceDish(old, plan, look, [old], ""),
       cancelForAll(old, [old], ""),
       leave(old, id, null, [old], ""),
-      join(old, { ...old.plan, expected: seen(old) }, [old], ""),
+      join(old, id, { ...old.plan, expected: seen(old) }, [old], ""),
       recordEaten(old, id, { how: "less" }, ""),
       one(cancelForAll(old, [old], "").undo)(),
       one(addMeals([{ plan: old.plan, look }], "").undo)(),

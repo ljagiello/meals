@@ -46,6 +46,9 @@ export const listOf = (names: string[]): string =>
 export const whoIsOut = (meal: Meal, eaters: Eater[]): Eater[] =>
   eaters.filter(({ id }) => isOut(meal, id));
 
+const everybody = (some: unknown[], eaters: Eater[]) =>
+  some.length > 1 && some.length === eaters.length;
+
 /** Next to a coming meal: only what is not as usual. A lunch at school every day is no news. */
 export function exceptions(
   meal: Meal,
@@ -83,7 +86,9 @@ export function remarks(
     return ate && ate.how !== "out" ? [{ name, word: WORD[ate.how] }] : [];
   });
   if (said.length === 0) return exceptions(meal, eaters, usual);
-  const names = listOf(said.map((s) => s.name));
+  const names = everybody(said, eaters)
+    ? "everyone"
+    : listOf(said.map((s) => s.name));
   const [first] = said;
   return said.every((s) => s.word === first?.word)
     ? `${names} ${first?.word}`

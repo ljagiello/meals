@@ -8,7 +8,7 @@ import {
 import { useHousehold } from "@/lib/household";
 import { AddField } from "@/ui/field";
 import { CheckRow, Choices } from "@/ui/row";
-import { ateHere, recordEaten } from "./changes";
+import { join, recordEaten } from "./changes";
 import { type Ate, howOf, isOut, sizeOf } from "./eaten";
 import { EATING_OUT, type EstimatedMeal, type Meal } from "./meal";
 import {
@@ -54,7 +54,7 @@ export function PersonAte({
   const here = () => {
     onDone();
     void plannedChange((planning) =>
-      ateHere(
+      join(
         meal,
         eater.id,
         joinMeal(planning, known, meal, eater.id),

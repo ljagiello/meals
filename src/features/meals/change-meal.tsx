@@ -203,6 +203,7 @@ export function ChangeMeal({
       isOut(meal, id)
         ? join(
             meal,
+            id,
             joinMeal(planning, situation, meal, id),
             all,
             `${name} ${wasEaten ? "ate" : "eats"} at home ${at}`,
