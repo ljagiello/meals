@@ -14,7 +14,8 @@ export function zoneName(timeZone: string): string {
     timeZone,
     timeZoneName: "longGeneric",
   }).formatToParts();
-  return parts.find((part) => part.type === "timeZoneName")?.value ?? timeZone;
+  const name = parts.find((part) => part.type === "timeZoneName")?.value;
+  return name?.replace("Hawaii-Aleutian Standard", "Hawaii") ?? timeZone;
 }
 
 /** Zones with one name are one choice; the zone in use wins, so it is always checked. */

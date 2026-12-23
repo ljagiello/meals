@@ -54,7 +54,7 @@ export function PersonSheet({
         open={open}
         onClose={close}
         closeLabel="Cancel"
-        title="Delete the food history?"
+        title="Delete the history?"
       >
         <p className="pl-axis">
           Everything {person.name} ate before today goes, for good.
