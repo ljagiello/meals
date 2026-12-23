@@ -57,6 +57,7 @@ Two files help: [`owner-snippets.sql`](owner-snippets.sql) (snippets A to D) and
     - Run block 1 of `outsider-tests.sql`: six rows, all `DENIED`. Then block 2: a red message that starts with `PASS`. It is red on purpose.
     - Under Authentication, only Google is on, new signups are off and both hooks are on.
 16. Open the app and answer the short setup. The other adult opens it afterwards and is asked "Which one are you?".
+17. Check that the phones hear each other: open Shopping on both and add a line on one. It must appear on the other within a few seconds, without touching that phone.
 
 On the iPhone: open the site in Safari, then Share > Add to Home Screen.
 
@@ -69,6 +70,7 @@ On the iPhone: open the site in Safari, then Share > Add to Home Screen.
 | The Vercel build fails and its log shows pnpm 9 | Set `ENABLE_EXPERIMENTAL_COREPACK=1` and deploy again ([Vercel](https://vercel.com/docs/package-managers)) |
 | No certificate after the CNAME exists | Run `dig CAA jagiello.dev`. If records exist, allow `letsencrypt.org` and `pki.goog` |
 | Vercel deploys a pull request | The `git` line in `vercel.json` is missing or not working. Only `main` may go live |
+| The other phone shows a change only after you come back to the app | Live updates don't arrive. In Supabase, look under Logs > Realtime, and under Database > Migrations for `realtime` |
 | "Not saved. Try again." after an update | The app was faster than the database change. Look under Database > Migrations in Supabase |
 
 ## Once it runs

@@ -76,7 +76,7 @@ let stew: Dish;
 const product = randomUUID();
 
 test.beforeAll(async () => {
-  await fill("phones", { food: false });
+  await fill("phones");
   a = await signIn(1);
   b = await signIn(2);
   const { data } = await a
@@ -275,7 +275,7 @@ test.describe("live updates", () => {
     for (const [who, open] of [
       ["signed out", signedOut],
       ["in no household", as("nobody", 1)],
-      ["neighbor", as("sample", 2)],
+      ["neighbor", as("setup", 2)], // nothing changes in that household meanwhile
     ] as const) {
       const refused = await listen(await open(), topic, true);
       expect(refused.joins[0], who).toContain("CHANNEL_ERROR: Unauthorized");
@@ -330,16 +330,23 @@ test.describe("live updates", () => {
         event: "change",
         payload: { table: "false alarm" },
       });
-    const answer = await fetch(`${url}/realtime/v1/api/broadcast`, {
-      method: "POST",
-      headers: { apikey: publishable, "content-type": "application/json" },
-      body: JSON.stringify({
-        messages: [
-          { topic, event: "change", payload: { table: "x" }, private: true },
-        ],
-      }),
-    });
-    await answer.text();
+    const stranger = await (await as("nobody", 1)()).auth.getSession();
+    for (const token of [null, stranger.data.session?.access_token]) {
+      const answer = await fetch(`${url}/realtime/v1/api/broadcast`, {
+        method: "POST",
+        headers: {
+          apikey: publishable,
+          "content-type": "application/json",
+          ...(token ? { authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          messages: [
+            { topic, event: "change", payload: { table: "x" }, private: true },
+          ],
+        }),
+      });
+      await answer.text();
+    }
     await new Promise((done) => setTimeout(done, 2000));
     expect(member.heard).toHaveLength(3);
     for (const { who, heard, client } of ears) {

@@ -209,6 +209,16 @@ test("every function answers a member", async () => {
     })
     .throwOnError();
   await client
+    .rpc("undo_weight", {
+      p_planned_component_id: rows({ data: pot }).id,
+      p_was: {
+        cooked_g: rows({ data: pot }).cooked_g,
+        is_weighed: false,
+        remembered_g: null,
+      },
+    })
+    .throwOnError();
+  await client
     .rpc("refresh_planned_nutrition", {
       p_recipe_ids: [dinner.recipe_id ?? ""],
     })
@@ -248,31 +258,40 @@ test("every function answers a member", async () => {
   expect(eaten).toBe("recorded");
   const [swap] = await meals(addDays(today, 3));
   if (!swap) throw new Error("No meal to replace");
+  const soup = {
+    id: swap.id,
+    date: swap.date,
+    slot: swap.slot,
+    recipe_id: null,
+    title: "Soup",
+    leftover_of: null,
+    is_pinned: false,
+    extra_servings: 0,
+    expected: null,
+    eaters: people.map(({ id }) => ({
+      eater_id: id,
+      status: "eating",
+      estimate: null,
+    })),
+    components: [],
+    portions: [],
+    boosters: [],
+  } satisfies Json;
   const { data: replaced } = await client
-    .rpc("replace_meal", {
-      p_expected: swap,
-      p_meal: {
-        id: swap.id,
-        date: swap.date,
-        slot: swap.slot,
-        recipe_id: null,
-        title: "Soup",
-        leftover_of: null,
-        is_pinned: false,
-        extra_servings: 0,
-        expected: null,
-        eaters: people.map(({ id }) => ({
-          eater_id: id,
-          status: "eating",
-          estimate: null,
-        })),
-        components: [],
-        portions: [],
-        boosters: [],
-      },
-    })
+    .rpc("replace_meal", { p_expected: swap, p_meal: soup })
     .throwOnError();
   expect(replaced).toBe("replaced");
+  const expected = {
+    recipe_id: null,
+    title: "Soup",
+    date: swap.date,
+    slot: swap.slot,
+    eating: people.map(({ id }) => id),
+  };
+  const { data: resized } = await client
+    .rpc("resize_meals", { p_meals: [{ ...soup, expected }] })
+    .throwOnError();
+  expect(resized).toBe("saved");
   const { data: removed } = await client
     .rpc("remove_meals", {
       p_meals: [
@@ -467,6 +486,7 @@ test("nobody else gets anything out of a function, or changes anything with one"
     "[]",
     "not_found",
     "not_a_member",
+    "changed_by_someone_else",
     "removed",
     "already_set_up",
   ];
