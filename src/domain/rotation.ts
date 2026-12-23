@@ -32,8 +32,9 @@ export type Context = {
   slot: Slot;
   cooldownDays: number;
   eaterIds: string[]; // who eats this meal; people who are away have no say
-  neededDensity: number; // protein the adults need in this slot, in g per 100 kcal
-  plan: { recipeIds: string[]; mainProteinIds: string[] }; // the other planned days, without the meal being replaced
+  neededDensity: number; // protein the adults need in this slot, in g per 100 kcal; 0 = nobody has targets yet
+  // the other planned days, without the meal being replaced; dates[i] is the day of recipeIds[i]
+  plan: { recipeIds: string[]; mainProteinIds: string[]; dates?: (string | null)[] };
   home: Record<string, "have" | "check" | "list">; // productId -> from home_check(): at home, maybe at home, already on the list
   reactions: Reaction[];
 };
@@ -96,7 +97,11 @@ export function score(c: Candidate, x: Context): Scored {
   const fresh = c.ingredients.filter((i) => i.isFresh),
     at = fresh.map((i) => x.home[i.productId]);
   const parts = {
-    protein: Math.min(1, density / x.neededDensity),
+    // Without targets, or without numbers for the dish, protein says nothing: neither good nor bad.
+    protein:
+      x.neededDensity > 0 && c.kcal > 0
+        ? Math.min(1, density / x.neededDensity)
+        : 0.5,
     freshness:
       since === null
         ? 0.8
@@ -139,20 +144,73 @@ export function rank(list: Candidate[], x: Context): Scored[] {
     .sort((a, b) => b.score - a.score || a.title.localeCompare(b.title));
 }
 
-/** Fill open slots of the next days in date order. Planned and pinned meals are already in x.plan, so they only influence the choice. */
-export function fillDays(
-  open: { date: string; slot: Slot }[],
+/** Days between this date and the nearest other day that has or had the dish. */
+function daysApart(c: Candidate, x: Context): number {
+  const planned = x.plan.recipeIds.flatMap((id, i) =>
+    id === c.id ? [x.plan.dates?.[i] ?? null] : [],
+  );
+  const apart = [...planned, c.lastCookedOn].flatMap((date) =>
+    date === null ? [] : [Math.abs(days(x.date, date))],
+  );
+  return Math.min(Infinity, ...apart);
+}
+
+/**
+ * Everything that can be offered for one meal, best first: rank(), then the dishes that are planned on another day, the one farthest away
+ * first. A household with few recipes eats some of them twice a week; that beats an empty day. Never twice on the same day.
+ */
+export function options(list: Candidate[], x: Context): Scored[] {
+  const again = { ...x, plan: { ...x.plan, recipeIds: [] } };
+  const repeats = list
+    .filter(
+      (c) =>
+        x.plan.recipeIds.includes(c.id) &&
+        excluded(c, again) === null &&
+        daysApart(c, x) > 0,
+    )
+    .map((c) => ({ apart: daysApart(c, x), scored: score(c, x) }))
+    .sort(
+      (a, b) =>
+        // subtracting would give NaN when neither has a date
+        Number(b.apart > a.apart) - Number(b.apart < a.apart) ||
+        b.scored.score - a.scored.score ||
+        a.scored.title.localeCompare(b.scored.title),
+    );
+  return [...rank(list, x), ...repeats.map((r) => r.scored)];
+}
+
+type OpenMeal = { date: string; slot: Slot } & Partial<
+  Pick<Context, "eaterIds" | "neededDensity">
+>;
+/** With few recipes, dinner gets the best one. */
+const FIRST: Record<Slot, number> = { dinner: 0, lunch: 1, breakfast: 2 };
+
+/**
+ * Fill open slots of the next days, day by day. Planned and pinned meals are already in x.plan, so they only influence the choice.
+ * The answer has the order of `open`. pick = null: no dish suits, for example because the household has no breakfast yet.
+ */
+export function fillDays<T extends OpenMeal>(
+  open: T[],
   list: Candidate[],
   x: Omit<Context, "date" | "slot">,
-): { date: string; slot: Slot; pick: Scored | null }[] {
-  const plan = structuredClone(x.plan);
-  return open.map((o) => {
-    const pick = rank(list, { ...x, ...o, plan })[0] ?? null,
-      c = pick ? list.find((l) => l.id === pick.id) : undefined;
-    if (c) {
-      plan.recipeIds.push(c.id);
-      if (c.mainProteinId) plan.mainProteinIds.push(c.mainProteinId);
-    }
-    return { ...o, pick };
-  });
+): (T & { pick: Scored | null })[] {
+  const plan = {
+    recipeIds: [...x.plan.recipeIds],
+    mainProteinIds: [...x.plan.mainProteinIds],
+    dates: x.plan.recipeIds.map((_, i) => x.plan.dates?.[i] ?? null),
+  };
+  const picks = new Map<T, Scored | null>();
+  const order = [...open].sort(
+    (a, b) => a.date.localeCompare(b.date) || FIRST[a.slot] - FIRST[b.slot],
+  );
+  for (const o of order) {
+    const pick = options(list, { ...x, ...o, plan })[0] ?? null;
+    picks.set(o, pick);
+    const c = pick ? list.find((l) => l.id === pick.id) : undefined;
+    if (!c) continue;
+    plan.recipeIds.push(c.id);
+    plan.dates.push(o.date);
+    if (c.mainProteinId) plan.mainProteinIds.push(c.mainProteinId);
+  }
+  return open.map((o) => ({ ...o, pick: picks.get(o) ?? null }));
 }

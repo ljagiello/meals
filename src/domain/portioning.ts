@@ -38,29 +38,48 @@ export type Eater = {
 };
 export type MealSize = { kcal: number; proteinG: number };
 export type OtherMeal = { slot: Slot; macros: MealSize | null };
-/** What counts for the other meals of the day: what was recorded, else the plan or the estimate made for it, else unknown. */
-export function mealForSizing(d: {
-  state: string;
-  kcal: number | null;
-  proteinG: number | null;
-  plannedKcal: number | null;
-  plannedProteinG: number | null;
-}): MealSize | null {
-  if (d.kcal !== null && d.proteinG !== null)
-    return { kcal: d.kcal, proteinG: d.proteinG };
+/**
+ * What counts for the other meals of the day: what was recorded, else the plan or the estimate made for it, else unknown.
+ * A meal with food of unknown nutrition that adds up to less than half an ordinary one is unknown too: taken at its word, a dish without
+ * any numbers would be an empty plate, and the next meal would grow to make up for it.
+ */
+export function mealForSizing(
+  d: {
+    state: string;
+    kcal: number | null;
+    proteinG: number | null;
+    plannedKcal: number | null;
+    plannedProteinG: number | null;
+    /** Foods in this meal that have no nutrition. */
+    missingCount?: number;
+  },
+  ordinaryKcal = 0,
+): MealSize | null {
+  const size = (
+    kcal: number | null,
+    proteinG: number | null,
+  ): MealSize | null =>
+    kcal === null ||
+    proteinG === null ||
+    ((d.missingCount ?? 0) > 0 && kcal < ordinaryKcal / 2)
+      ? null
+      : { kcal, proteinG };
+  if (d.kcal !== null && d.proteinG !== null) return size(d.kcal, d.proteinG);
   if (d.state === "unknown" || d.state === "elsewhere") return null;
-  return d.plannedKcal !== null && d.plannedProteinG !== null
-    ? { kcal: d.plannedKcal, proteinG: d.plannedProteinG }
-    : null;
+  return size(d.plannedKcal, d.plannedProteinG);
 }
 /** One person's day as day_slots() returns it -> the meals around the one being planned. A slot with nothing planned stays open and keeps its share. */
 export const otherMeals = (
   day: ({ slot: Slot } & Parameters<typeof mealForSizing>[0])[],
   planning: Slot,
+  target?: DayTarget,
 ): OtherMeal[] =>
   day
     .filter((d) => d.slot !== planning && d.state !== "none")
-    .map((d) => ({ slot: d.slot, macros: mealForSizing(d) }));
+    .map((d) => ({
+      slot: d.slot,
+      macros: mealForSizing(d, (target?.kcalTarget ?? 0) * SLOT_SHARE[d.slot]),
+    }));
 export type Booster = {
   productId: string;
   name: string;
@@ -204,7 +223,9 @@ const limits = (c: PlanComponent): { lo: number; hi: number } => {
     hi: Math.max(b.min * c.servingG, Math.min(b.max * c.servingG, b.capG)),
   };
 };
-const step = (c: PlanComponent): number => c.pieceG ?? 5;
+/** Whole pieces, else 5 g. A spoon of dressing or a pinch of spice is finer: rounded to 5 g it would be cooked several times over. */
+const step = (c: PlanComponent): number =>
+  c.pieceG ?? (c.servingG >= 50 ? 5 : c.servingG >= 5 ? 1 : 0.1);
 const roundTo = (c: PlanComponent, g: number, up: boolean): number => {
   const s = step(c),
     { lo, hi } = limits(c);
@@ -394,7 +415,8 @@ export function suggestBoosters(
       let lessG = 0;
       if (over > 0) {
         if (!from) break;
-        lessG = Math.ceil((over / from.per100g.kcal) * 20) * 5;
+        const s = step(from);
+        lessG = Math.ceil((over / from.per100g.kcal) * (100 / s)) * s;
         if ((grams[from.id] ?? 0) - lessG < limits(from).lo) break;
       }
       const net =

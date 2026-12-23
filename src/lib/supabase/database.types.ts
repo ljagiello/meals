@@ -657,14 +657,14 @@ isOneToOne: false
                   ]
                 },"shopping_items": {
                   Row: {
-                    "aisle": string,"bought_g": number,"checked_at": string | null,"checked_by": string | null,"household_id": string,"id": string,"label": string,"list_id": string,"need_g": number,"note": string | null,"product_id": string | null,"source": string,"state": string,"store_id": string | null,"updated_at": string
+                    "aisle": string,"before_g": number,"bought_g": number,"checked_at": string | null,"checked_by": string | null,"frozen_g": number,"household_id": string,"id": string,"label": string,"list_id": string,"need_g": number,"note": string | null,"product_id": string | null,"source": string,"state": string,"stock_before": Json | null,"store_id": string | null,"suggested_store_id": string | null,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "aisle"?: string,"bought_g"?: number,"checked_at"?: string | null,"checked_by"?: string | null,"household_id"?: string,"id"?: string,"label": string,"list_id": string,"need_g"?: number,"note"?: string | null,"product_id"?: string | null,"source": string,"state"?: string,"store_id"?: string | null,"updated_at"?: string
+                    "aisle"?: string,"before_g"?: number,"bought_g"?: number,"checked_at"?: string | null,"checked_by"?: string | null,"frozen_g"?: number,"household_id"?: string,"id"?: string,"label": string,"list_id": string,"need_g"?: number,"note"?: string | null,"product_id"?: string | null,"source": string,"state"?: string,"stock_before"?: Json | null,"store_id"?: string | null,"suggested_store_id"?: string | null,"updated_at"?: string
                   }
                   Update: {
-                    "aisle"?: string,"bought_g"?: number,"checked_at"?: string | null,"checked_by"?: string | null,"household_id"?: string,"id"?: string,"label"?: string,"list_id"?: string,"need_g"?: number,"note"?: string | null,"product_id"?: string | null,"source"?: string,"state"?: string,"store_id"?: string | null,"updated_at"?: string
+                    "aisle"?: string,"before_g"?: number,"bought_g"?: number,"checked_at"?: string | null,"checked_by"?: string | null,"frozen_g"?: number,"household_id"?: string,"id"?: string,"label"?: string,"list_id"?: string,"need_g"?: number,"note"?: string | null,"product_id"?: string | null,"source"?: string,"state"?: string,"stock_before"?: Json | null,"store_id"?: string | null,"suggested_store_id"?: string | null,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -697,6 +697,18 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "stores"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "shopping_items_suggested_store_id_fkey"
+      columns: ["suggested_store_id"]
+isOneToOne: false
+      referencedRelation: "shopping_lines"
+      referencedColumns: ["store_id"]
+    },{
+      foreignKeyName: "shopping_items_suggested_store_id_fkey"
+      columns: ["suggested_store_id"]
+isOneToOne: false
+      referencedRelation: "stores"
+      referencedColumns: ["id"]
     }
                   ]
                 },"shopping_lists": {
@@ -716,6 +728,38 @@ isOneToOne: false
       columns: ["household_id"]
 isOneToOne: false
       referencedRelation: "households"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"shopping_visits": {
+                  Row: {
+                    "household_id": string,"id": string,"seen_at": string,"store_id": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "household_id"?: string,"id"?: string,"seen_at"?: string,"store_id": string,"user_id"?: string
+                  }
+                  Update: {
+                    "household_id"?: string,"id"?: string,"seen_at"?: string,"store_id"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "shopping_visits_household_id_fkey"
+      columns: ["household_id"]
+isOneToOne: false
+      referencedRelation: "households"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "shopping_visits_store_id_fkey"
+      columns: ["store_id"]
+isOneToOne: false
+      referencedRelation: "shopping_lines"
+      referencedColumns: ["store_id"]
+    },{
+      foreignKeyName: "shopping_visits_store_id_fkey"
+      columns: ["store_id"]
+isOneToOne: false
+      referencedRelation: "stores"
       referencedColumns: ["id"]
     }
                   ]
@@ -874,7 +918,7 @@ isOneToOne: false
                   ]
                 },"shopping_lines": {
                   Row: {
-                    "aisle": string,"bought_g": number,"checked_at": string | null,"checked_by": string | null,"density_g_per_ml": number | null,"household_id": string,"id": string,"is_needed": boolean | null,"is_suggested_store": boolean | null,"label": string,"list_id": string,"need_g": number,"note": string | null,"pack_g": number | null,"piece_g": number | null,"product_id": string | null,"source": string,"state": string,"store_id": string | null,"store_name": string | null,"store_position": number | null,"updated_at": string
+                    "aisle": string,"before_g": number,"bought_g": number,"checked_at": string | null,"checked_by": string | null,"closed_at": string | null,"density_g_per_ml": number | null,"frozen_g": number,"household_id": string,"id": string,"is_needed": boolean | null,"is_suggested_store": boolean | null,"label": string,"list_id": string,"location": string | null,"need_g": number,"note": string | null,"pack_g": number | null,"piece_g": number | null,"product_id": string | null,"source": string,"state": string,"store_id": string | null,"store_name": string | null,"store_position": number | null,"updated_at": string
                   }
                   ComputedFields: never
                   Relationships: [
@@ -921,8 +965,11 @@ isOneToOne: false
                 }
           }
           Functions: {
-            "answer_check":
-{ Args: { "p_enough": boolean,"p_item_id": string }; Returns: undefined
+            "add_shopping_item":
+{ Args: { "p_aisle"?: string,"p_id": string,"p_label": string,"p_note"?: string,"p_store_id"?: string }; Returns: string
+                           },
+"answer_check":
+{ Args: { "p_enough": boolean,"p_item_id": string }; Returns: Json
                            },
 "cancel_for_eater":
 { Args: { "p_eater_id": string,"p_estimate"?: Json,"p_expected": Json,"p_meal_id": string }; Returns: string
@@ -931,7 +978,7 @@ isOneToOne: false
 { Args: { "p_expected": Json,"p_meal_id": string }; Returns: string
                            },
 "check_item":
-{ Args: { "p_bought_g"?: number,"p_checked": boolean,"p_freeze_g"?: number,"p_item_id": string,"p_pack_g"?: number,"p_store_id"?: string }; Returns: undefined
+{ Args: { "p_at"?: string,"p_bought_g"?: number,"p_checked": boolean,"p_freeze_g"?: number,"p_item_id": string,"p_pack_g"?: number,"p_store_id"?: string }; Returns: undefined
                            },
 "claim_photo_cleanup":
 { Args: Record<PropertyKey, never>; Returns: boolean
@@ -966,6 +1013,9 @@ isOneToOne: false
               "id": string,"title": string
             }[]
                            },
+"freeze_item":
+{ Args: { "p_freeze_g": number,"p_item_id": string }; Returns: undefined
+                           },
 "home_check":
 { Args: { "p_dates": (string)[] }; Returns: {
               "aisle": string,"have_g": number,"last_seen_at": string,"name": string,"need_g": number,"product_id": string,"reserved_g": number,"short_g": number,"source": string,"state": string
@@ -998,6 +1048,15 @@ isOneToOne: false
                            },
 "refresh_planned_nutrition":
 { Args: { "p_recipe_ids": (string)[] }; Returns: string[]
+                           },
+"remove_meals":
+{ Args: { "p_meals": Json }; Returns: string
+                           },
+"remove_shopping_item":
+{ Args: { "p_item_id": string }; Returns: undefined
+                           },
+"reopen_shopping_list":
+{ Args: { "p_list_id": string }; Returns: undefined
                            },
 "replace_meal":
 { Args: { "p_expected": Json,"p_meal": Json,"p_reaction"?: Json }; Returns: string
@@ -1043,6 +1102,9 @@ isOneToOne: false
                            },
 "unconfirm_meal":
 { Args: { "p_meal_id": string }; Returns: string
+                           },
+"undo_answer":
+{ Args: { "p": Json }; Returns: undefined
                            },
 "weigh_component":
 { Args: { "p_cooked_g": number,"p_planned_component_id": string,"p_remember"?: boolean }; Returns: undefined

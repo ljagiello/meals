@@ -38,6 +38,8 @@ export const MealSeen = z.object({
 });
 export type MealSeen = z.infer<typeof MealSeen>;
 
+/** Per 100 g cooked. More than this is a broken weight, and more than the database column holds. */
+const per100 = (max: number) => z.number().min(0).max(max);
 /** One planned meal. The numbers come from portioning.ts and component_nutrition, the ids from the phone. */
 export const PlannedMealInput = z.object({
   id: z.uuid(),
@@ -64,23 +66,23 @@ export const PlannedMealInput = z.object({
       position: z.number().int(),
       name: z.string(),
       role: z.enum(["protein", "carb", "veg", "sauce", "mixed"]),
-      batchFactor: z.number().positive(),
-      cookedG: z.number().positive(),
+      batchFactor: z.number().min(0.001).max(999),
+      cookedG: z.number().min(0.1).max(1e6),
       cookedGMeasured: z.boolean(),
-      kcal: z.number(),
-      proteinG: z.number(),
-      carbsG: z.number(),
-      fatG: z.number(),
-      fiberG: z.number(),
+      kcal: per100(9999),
+      proteinG: per100(999),
+      carbsG: per100(999),
+      fatG: per100(999),
+      fiberG: per100(999),
       fiberPartial: z.boolean(),
-      missingCount: z.number().int(),
+      missingCount: z.number().int().min(0),
     }),
   ),
   portions: z.array(
     z.object({
       position: z.number().int(),
       eaterId: z.uuid(),
-      grams: z.number().min(0),
+      grams: z.number().min(0).max(99999),
       isLocked: z.boolean(),
     }),
   ),
@@ -88,7 +90,7 @@ export const PlannedMealInput = z.object({
     z.object({
       eaterId: z.uuid(),
       productId: z.uuid(),
-      grams: z.number().positive(),
+      grams: z.number().min(0.1).max(9999),
     }),
   ),
 });

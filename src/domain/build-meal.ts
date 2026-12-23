@@ -3,7 +3,6 @@ import type { ComponentRole, Slot } from "./drafts.ts";
 import type { MealGuess, MealSeen, PlannedMealInput } from "./plan.ts";
 import {
   type Booster,
-  type BoosterSuggestion,
   cookAmount,
   type Eater,
   type Macros,
@@ -19,10 +18,13 @@ export type RecipePart = {
   role: ComponentRole;
   /** The whole recipe, cooked. */
   cookedG: number;
+  /** The recipe knows its cooked weight. This says nothing about the pot of a meal that is still to be cooked. */
   cookedGMeasured: boolean;
   totals: Macros & { fiberG: number };
   fiberPartial: boolean;
   missingCount: number;
+  /** Share of this part's weight, 0 to 1, that comes from food without nutrition. */
+  unknownShare?: number;
   pieceG: number | null;
 };
 export type PlanRecipe = {
@@ -39,19 +41,67 @@ export type Diner = {
   sizing: Omit<Eater, "id"> | null;
 };
 
+/** Grams as the database keeps them, so that nothing changes when a meal is read back and saved again. */
+const tenth = (grams: number): number => Math.round(grams * 10) / 10;
+
+type Plate = {
+  eaterId: string;
+  grams: Record<string, number>;
+  /** Product -> grams. */
+  sides: Map<string, number>;
+};
+
 /** Used for a person or a dish that has no numbers to size by: an ordinary serving for everyone. */
 const ordinary = (parts: PlanComponent[]): Record<string, number> =>
-  Object.fromEntries(parts.map((part) => [part.id, Math.round(part.servingG)]));
+  Object.fromEntries(
+    parts.map((part) => [
+      part.id,
+      part.servingG >= 5 ? Math.round(part.servingG) : tenth(part.servingG),
+    ]),
+  );
+
+/** Food without nutrition above this share of a part: its calories are too low to size a plate by. A few basil leaves are not. */
+const MAX_UNKNOWN_SHARE = 0.1;
+/** No food has more in 100 g. */
+const MAX_KCAL = 950;
+
+const isAmount = (n: number): boolean => Number.isFinite(n) && n > 0;
+/** A part without a weight, such as "salt, to taste", cannot be put on a plate. The recipe keeps it; the plan leaves it out. */
+const weighable = (recipe: PlanRecipe): RecipePart[] =>
+  isAmount(recipe.servings)
+    ? recipe.parts.filter(
+        (part) => part.cookedG >= 1 && Number.isFinite(part.cookedG),
+      )
+    : [];
 
 export function planParts(recipe: PlanRecipe): PlanComponent[] {
-  return recipe.parts.map((part) => ({
+  return weighable(recipe).map((part) => ({
     id: part.recipeComponentId,
     name: part.name,
     role: part.role,
     per100g: macrosOf(part.totals, 1e4 / part.cookedG),
     servingG: part.cookedG / recipe.servings,
-    pieceG: part.pieceG,
+    pieceG: part.pieceG !== null && isAmount(part.pieceG) ? part.pieceG : null,
   }));
+}
+
+/**
+ * Can plates be sized by calories? The parts that grow and shrink with a person need numbers. A dish that is only salad or sauce needs
+ * them too, or everybody would get sides on top until the plate "reaches" its calories. Food without nutrition must never block a plan.
+ */
+function isMeasurable(recipe: PlanRecipe): boolean {
+  const parts = weighable(recipe);
+  const scaled = parts.filter((p) => p.role !== "veg" && p.role !== "sauce");
+  const deciding = scaled.length > 0 ? scaled : parts;
+  return (
+    deciding.length > 0 &&
+    deciding.every(
+      (part) =>
+        isAmount(part.totals.kcal) &&
+        (part.totals.kcal * 100) / part.cookedG <= MAX_KCAL &&
+        (part.unknownShare ?? 0) <= MAX_UNKNOWN_SHARE,
+    )
+  );
 }
 
 export function buildMeal(input: {
@@ -70,23 +120,25 @@ export function buildMeal(input: {
 }): PlannedMealInput {
   const { recipe, slot, extraServings = 0 } = input;
   const parts = planParts(recipe);
-  // Without calories there is nothing to scale by. Food without nutrition must never block a plan.
-  const measurable = parts.every((part) => part.per100g.kcal > 0);
+  const measurable = isMeasurable(recipe);
   const plates = input.diners
     .filter((diner) => !diner.away)
-    .map(({ eaterId, sizing }) => {
+    .map(({ eaterId, sizing }): Plate => {
       if (!sizing || !measurable)
-        return { eaterId, grams: ordinary(parts), sides: [] };
+        return { eaterId, grams: ordinary(parts), sides: new Map() };
       const plate = withSide(
         parts,
         { id: eaterId, ...sizing },
         slot,
         input.boosters,
       );
-      const sides: BoosterSuggestion[] = [
+      // The same food can be added for the calories and again for the protein: one entry per food, the database keeps one row.
+      const sides = new Map<string, number>();
+      for (const { productId, grams } of [
         ...plate.floorAdditions,
         ...(plate.side ? [plate.side] : []),
-      ];
+      ])
+        sides.set(productId, (sides.get(productId) ?? 0) + grams);
       return { eaterId, grams: plate.grams, sides };
     });
 
@@ -105,7 +157,7 @@ export function buildMeal(input: {
       status: diner.away ? "away" : "eating",
       estimate: diner.away ? diner.estimate : null,
     })),
-    components: recipe.parts.flatMap((part, position) => {
+    components: weighable(recipe).flatMap((part, position) => {
       const plan = parts[position];
       if (!plan) return [];
       const amount = cookAmount(
@@ -115,7 +167,7 @@ export function buildMeal(input: {
         extraServings,
       );
       // Everybody is away, and no leftovers are wanted: the meal is stored as if one serving were cooked.
-      const cookedG = amount.cookedG || plan.servingG;
+      const cookedG = tenth(amount.cookedG || plan.servingG);
       return {
         recipeComponentId: part.recipeComponentId,
         position,
@@ -123,7 +175,7 @@ export function buildMeal(input: {
         role: part.role,
         batchFactor: cookedG / part.cookedG,
         cookedG,
-        cookedGMeasured: part.cookedGMeasured,
+        cookedGMeasured: false,
         ...plan.per100g,
         fiberG: (part.totals.fiberG * 100) / part.cookedG,
         fiberPartial: part.fiberPartial,
@@ -134,12 +186,12 @@ export function buildMeal(input: {
       parts.map((part, position) => ({
         position,
         eaterId,
-        grams: grams[part.id] ?? 0,
+        grams: tenth(grams[part.id] ?? 0),
         isLocked: false,
       })),
     ),
     boosters: plates.flatMap(({ eaterId, sides }) =>
-      sides.map(({ productId, grams }) => ({ eaterId, productId, grams })),
+      [...sides].map(([productId, grams]) => ({ eaterId, productId, grams })),
     ),
   };
 }
