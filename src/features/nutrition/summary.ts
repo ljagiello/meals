@@ -86,7 +86,7 @@ export function usualRange(days: Day[]): { low: number; high: number } | null {
   return { low: Math.floor(low / 5) * 5, high: Math.ceil(high / 5) * 5 };
 }
 
-/** "21 meals: 15 as planned, 4 changed, 2 estimated". Every meal is counted once; an estimate is an estimate, whatever else it is. */
+/** Every meal is counted once; an estimate is an estimate, whatever else it is. */
 export function coverage(slots: Slot[]) {
   const meals = slots.filter(
     ({ state }) => state !== "none" && state !== "planned",
@@ -99,6 +99,24 @@ export function coverage(slots: Slot[]) {
     else count.changed++;
   }
   return { meals: meals.length, ...count };
+}
+
+/** "21 meals, all as planned." or "21 meals: 15 as planned, 4 changed, 2 estimated." */
+export function coverageLine(count: ReturnType<typeof coverage>): string {
+  const { meals } = count;
+  if (count.planned === meals)
+    return meals === 1
+      ? "1 meal, as planned."
+      : `${meals} meals, all as planned.`;
+  const parts = [
+    [count.planned, "as planned"],
+    [count.changed, "changed"],
+    [count.estimated, "estimated"],
+    [count.unknown, "unknown"],
+  ]
+    .filter(([n]) => n !== 0)
+    .map((part) => part.join(" "));
+  return `${meals} ${meals === 1 ? "meal" : "meals"}: ${parts.join(", ")}.`;
 }
 
 export type Source = {

@@ -8,7 +8,14 @@ import { KeepFresh } from "./keep-fresh";
 import { loadNutrition, readAddress } from "./load-nutrition";
 import { Fact, People } from "./parts";
 import { around, nutritionHref, type Period, periodOf } from "./period";
-import { averages, coverage, isKnown, shares, usualRange } from "./summary";
+import {
+  averages,
+  coverage,
+  coverageLine,
+  isKnown,
+  shares,
+  usualRange,
+} from "./summary";
 import { inEffect, isStartingValue } from "./targets";
 
 /** What was collected quietly, for one person and one week or month. Everything is an address, so the page is drawn on the server. */
@@ -157,19 +164,7 @@ export async function Nutrition({
       ) : null}
 
       {count.meals > 0 ? (
-        <p className="small pt-[26px]">
-          {count.meals === 1 ? "1 meal" : `${count.meals} meals`}:{" "}
-          {[
-            [count.planned, "as planned"],
-            [count.changed, "changed"],
-            [count.estimated, "estimated"],
-            [count.unknown, "unknown"],
-          ]
-            .filter(([n]) => n !== 0)
-            .map((part) => part.join(" "))
-            .join(", ")}
-          .
-        </p>
+        <p className="small pt-[26px]">{coverageLine(count)}</p>
       ) : null}
 
       <FoodsWithoutNutrition foods={data.foodsWithoutNutrition} />

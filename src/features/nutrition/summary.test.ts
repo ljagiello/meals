@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import {
   averages,
   coverage,
+  coverageLine,
   type Day,
   daysMissingFood,
   type Slot,
@@ -118,6 +119,28 @@ test("every meal is counted once", () => {
       slot("planned", { kcal: null }),
     ]),
   ).toEqual({ meals: 10, planned: 2, changed: 3, estimated: 3, unknown: 2 });
+});
+
+test("the line about the meals is short when all went as planned", () => {
+  const none = { changed: 0, estimated: 0, unknown: 0 };
+  expect(coverageLine({ meals: 21, planned: 21, ...none })).toBe(
+    "21 meals, all as planned.",
+  );
+  expect(coverageLine({ meals: 1, planned: 1, ...none })).toBe(
+    "1 meal, as planned.",
+  );
+  expect(
+    coverageLine({
+      meals: 21,
+      planned: 15,
+      changed: 4,
+      estimated: 2,
+      unknown: 0,
+    }),
+  ).toBe("21 meals: 15 as planned, 4 changed, 2 estimated.");
+  expect(coverageLine({ meals: 1, planned: 0, ...none, unknown: 1 })).toBe(
+    "1 meal: 1 unknown.",
+  );
 });
 
 const food = (name: string, proteinG: number): Source => ({

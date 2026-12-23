@@ -296,9 +296,11 @@ async function checkNumbers(
     changed ? `${changed} changed` : "",
     estimated ? `${estimated} estimated` : "",
   ].filter(Boolean);
-  await expect(
-    page.getByText(`${inRange.length} meals: ${parts.join(", ")}.`),
-  ).toBeVisible();
+  const line =
+    parts.length === 1
+      ? `${inRange.length} meals, all as planned.`
+      : `${inRange.length} meals: ${parts.join(", ")}.`;
+  await expect(page.getByText(line, { exact: true })).toBeVisible();
 }
 
 const WEEK = addDays(today, -7);
@@ -554,22 +556,19 @@ test("a day opens into its meals: skipped, changed and guessed", async ({
     .throwOnError();
   const dish = (slot: string) =>
     planned.find((meal) => meal.slot === slot)?.title ?? "missing";
-  await expect(row(0)).toContainText("0 g");
-  await expect(row(0)).toContainText(dish("breakfast"));
-  await expect(row(0)).toContainText("Ate nothing");
+  await expect(row(0)).toHaveText(`${dish("breakfast")}Ate nothing`);
   await expect(row(1)).toContainText(dish("lunch"));
   await expect(row(1)).toContainText("Changed");
-  await expect(row(1)).toContainText(`${Math.round(lunch.protein)} g`);
+  // Nothing on the left: a number there would read as grams of food.
+  await expect(row(1).locator(".left")).toBeEmpty();
   await expect(row(1)).toContainText(
-    `${tens(lunch.kcal)} kcal, ${Math.round(lunch.carbs)} g carbs, ${Math.round(lunch.fat)} g fat`,
+    `${Math.round(lunch.protein)} g protein, ${tens(lunch.kcal)} kcal, ${Math.round(lunch.carbs)} g carbs, ${Math.round(lunch.fat)} g fat`,
   );
   await expect(row(2)).toContainText("Elsewhere");
   await expect(row(2)).not.toContainText(dish("dinner"));
   // 960 kcal, 25% less and more, 10% to 20% of it from protein
   await expect(row(2)).toContainText("Estimate");
-  await expect(row(2)).toContainText(
-    "720 to 1,200 kcal, 18 to 60 g of protein",
-  );
+  await expect(row(2)).toContainText("18 to 60 g protein, 720 to 1,200 kcal");
   const sum = shown(page).locator("div.row", { hasText: "Protein" });
   await expect(sum).toContainText(`${total} g`);
   await expect(sum).toContainText(
@@ -667,7 +666,9 @@ test("a tap on a meal corrects it, and the day follows", async ({ page }) => {
   if (!lunch || !other) throw new Error("No lunch yesterday");
   await page.goto(`/nutrition/${yesterday}?person=${ids.adult1}`);
   const row = shown(page).locator("button.row").nth(1);
-  await expect(row).toContainText(`${Math.round(lunch.sum.protein)} g`);
+  await expect(row).toContainText(
+    `${Math.round(lunch.sum.protein)} g protein,`,
+  );
   await row.click();
   const sheet = page.getByRole("dialog");
   await expect(sheet.getByRole("button", { name: /^Adult 1/ })).toBeVisible();
@@ -675,16 +676,20 @@ test("a tap on a meal corrects it, and the day follows", async ({ page }) => {
   await sheet.getByRole("button", { name: /^Adult 1/ }).click();
   await sheet.getByRole("radio", { name: "Nothing" }).click();
   await expect(row).toContainText("Ate nothing");
-  await expect(row).toContainText("0 g");
+  await expect(row).not.toContainText("protein");
   // Nobody else's lunch changed.
   await page.goto(`/nutrition/${yesterday}?person=${ids.adult2}`);
-  await expect(row).toContainText(`${Math.round(other.sum.protein)} g`);
+  await expect(row).toContainText(
+    `${Math.round(other.sum.protein)} g protein,`,
+  );
 });
 
 test("the page follows the other phone", async ({ page, secondPhone }) => {
   await open(page, "adult1");
   await open(secondPhone, "adult1");
-  await expect(secondPhone.getByText("21 meals: 21 as planned.")).toBeVisible();
+  await expect(
+    secondPhone.getByText("21 meals, all as planned."),
+  ).toBeVisible();
   await secondPhone.waitForTimeout(1500); // Realtime connects
   await record("adult1", yesterday, "breakfast", "skipped");
   for (const phone of [page, secondPhone])
