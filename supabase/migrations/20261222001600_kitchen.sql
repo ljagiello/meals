@@ -31,11 +31,17 @@ end $$;
 -- location is where the food is kept: what is there now moves along, unless the new place already has some of it.
 create function public.set_food(p_product_id uuid, p jsonb) returns void
 language plpgsql security invoker set search_path = '' as $$
-declare v_old public.products; v_name text := btrim(p->>'name'); v_place text := p->>'location'; v_store uuid := (p->>'store_id')::uuid;
+declare v_old public.products; v_name text := btrim(p->>'name'); v_place text := p->>'location'; v_store uuid := (p->>'store_id')::uuid; v_same text;
 begin
   perform private.lock_household();
   select * into v_old from public.products where id = p_product_id for update;
   if not found then raise exception 'food not found' using errcode = 'P0002'; end if;
+  -- photos, recipes and typed lines find food by its name, so a rename must not make a second one
+  if lower(v_name) <> lower(btrim(v_old.name)) then
+    select name into v_same from public.products
+      where household_id = v_old.household_id and id <> p_product_id and archived_at is null and lower(btrim(name)) = lower(v_name) limit 1;
+    if found then raise exception 'name taken' using errcode = '23505', detail = v_same; end if;
+  end if;
   update public.products set name = coalesce(v_name, name), location = coalesce(v_place, location), is_staple = coalesce((p->>'is_staple')::boolean, is_staple)
     where id = p_product_id;
   -- photos and recipes that use the old name still find it

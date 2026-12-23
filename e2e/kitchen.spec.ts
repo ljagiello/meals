@@ -37,7 +37,11 @@ test.beforeEach(async () => {
     .delete()
     .neq("id", randomUUID())
     .throwOnError();
-  await db.from("products").delete().in("name", MADE).throwOnError();
+  await db
+    .from("products")
+    .delete()
+    .or(MADE.map((name) => `name.ilike."${name}"`).join(","))
+    .throwOnError();
   await db.from("imports").delete().neq("id", randomUUID()).throwOnError();
 });
 
@@ -451,6 +455,55 @@ test("one food: name, usual shop, usual place, Always keep, how much", async ({
   await page.getByRole("link", { name: "Back" }).click();
   await expect(page.getByRole("button", { name: "Red salsify" })).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("a food cannot take the name of another one", async ({ page }) => {
+  await food("Salsify");
+  const id = await food("Red salsify");
+  await page.goto(`/home/${id}`);
+  await page.getByRole("button", { name: "Rename" }).click();
+  const field = page.getByRole("textbox", { name: "Name" });
+  await field.fill(" salsify ");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("You already have Salsify.")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Red salsify" }),
+  ).toBeVisible();
+  await checkLook(page);
+  await page.getByRole("button", { name: "Rename" }).click();
+  await expect(field).toHaveValue("Red salsify");
+  expect(await savedAs("Red salsify")).toMatchObject([
+    { name: "Red salsify", product_aliases: [] },
+  ]);
+});
+
+test("only a real rename to a food in use is refused", async () => {
+  const id = await food("Red salsify", null);
+  const other = await food("Salsify", null);
+  const rename = async (productId: string, name: string) => {
+    const { error } = await db.rpc("set_food", {
+      p_product_id: productId,
+      p: { name },
+    });
+    return error && [error.code, error.message, error.details];
+  };
+  const taken = ["23505", "name taken", "Salsify"];
+  expect(await rename(id, "SALSIFY")).toEqual(taken);
+  expect(await rename(id, "  salsify ")).toEqual(taken);
+  // Its own name in other letters is no new name.
+  expect(await rename(id, "red Salsify")).toBeNull();
+  expect(await rename(id, "Red salsify")).toBeNull();
+  // An import may bring a second food with the same name. It can still be changed, and get a name of its own.
+  const twin = await food("Salsify", null);
+  expect(await rename(twin, "salsify")).toBeNull();
+  expect(await rename(twin, "Loquat jam")).toBeNull();
+  // Food that is archived does not keep its name.
+  await db
+    .from("products")
+    .update({ archived_at: new Date().toISOString() })
+    .eq("id", other)
+    .throwOnError();
+  expect(await rename(id, "Salsify")).toBeNull();
 });
 
 test("Always keep on food that is gone does not bring it back", async ({

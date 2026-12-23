@@ -338,6 +338,11 @@ export type FoodChange = {
 };
 
 /** Name, place, usual shop and "Always keep" of one food. Each of them changes back with the same tap, so there is no Undo. */
+/** Another food has this name already. Final: sending it again cannot help. */
+class NameTaken extends Error {
+  readonly code = "23505";
+}
+
 export function useSetFood(productId: string) {
   const client = useQueryClient();
   const settle = useSettle("kitchen");
@@ -355,6 +360,8 @@ export function useSetFood(productId: string) {
           ...(change.isStaple !== undefined && { is_staple: change.isStaple }),
         },
       });
+      if (error?.message === "name taken")
+        throw new NameTaken(`You already have ${error.details}.`);
       if (error) throw error;
     },
     onMutate: async (change) => {
@@ -371,7 +378,10 @@ export function useSetFood(productId: string) {
           },
       );
     },
-    onError: (error) => toast({ text: failureText(error) }),
+    onError: (error) =>
+      toast({
+        text: error instanceof NameTaken ? error.message : failureText(error),
+      }),
     onSettled: settle,
   }).mutate;
 }
