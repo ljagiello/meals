@@ -1,28 +1,22 @@
 # Data model and domain logic
 
-Fourth version. It follows DECISIONS 1 to 42. The small additions in point 43 come with their build steps and are not in the schema yet. All files are in `schema`.
-
-**What changed since the second version**
-- **A tap counts only for the meal that was on the screen.** If the other phone changed, moved or cancelled it, nothing is written and the screen gets a reason (section 3).
-- **An empty database now works from start to finish:** household, members, first-run setup, first planned meal (section 2).
-- **Nobody has to confirm meals** (DECISIONS 36e). A planned meal counts as eaten once its day is over, and its ingredients leave the stock then (sections 5 and 6).
-- **A meal eaten elsewhere counts as a normal meal,** marked as an estimate (36f to 38).
-- **Every shopping line has a store,** suggested if need be (39).
+What is stored, the rules behind it, and what every button calls. If this page and the SQL files ever differ, the SQL files are right. "DECISIONS" is [`docs/plan/DECISIONS.md`](../DECISIONS.md).
 
 | File | Content |
 |---|---|
-| `schema.sql` | 28 tables, 4 views, 27 functions for the app, access rules, Realtime |
-| `drafts.ts` | Shapes for products, recipes and stock: `*Draft` (what the AI fills in, as printed) and `*Input` (reviewed and saved) |
-| `plan.ts` | Shapes for planning, eating and first-run setup; the Small, Normal and Big guess |
-| `rpc.ts` | Turns those shapes into the JSON the database functions read. The only place that knows both spellings |
-| `portioning.ts`, `rotation.ts`, `shopping.ts`, `normalize.ts` | Pure functions, prototype quality |
-| `db.test.ts`, `mutate.py`, `cases.ts`, `extras.ts`, `drafts.check.ts` | What I ran. `shim.sql` and `seed.ts` are test data only |
+| `supabase/migrations/*.sql` | 29 tables, 4 views, 45 functions for the app, access rules, Realtime. They run in the order of their names |
+| `src/domain/drafts.ts` | Shapes for products, recipes and stock: `*Draft` (what the AI fills in, as printed) and `*Input` (reviewed and saved) |
+| `src/domain/plan.ts` | Shapes for planning, eating and first-run setup; the Small, Normal and Big guess |
+| `src/domain/rpc.ts` | Turns those shapes into the JSON the database functions read. The only place that knows both spellings |
+| `src/domain/portioning.ts`, `build-meal.ts` | Who gets how much; a recipe and the people who eat it become a planned meal |
+| `src/domain/rotation.ts`, `shopping.ts`, `normalize.ts`, `step-text.ts` | Suggestions; the list as the phone shows it; labels and kitchen units; amounts inside the steps of a recipe |
+| `tests/database` | Tests of all this in a small Postgres (section 8). `shim.sql` and `sample.ts` are test data only |
 
 ## 1. Decisions
 
 1. **The plan is just the planned meals of the coming days.** There is no plan or week table to create first. "Three more days" means saving three more days of meals.
 2. **Planned and eaten are separate records.** Neither changes the other.
-3. **Unknown is never zero.** A past day with no plan and no record stays empty. A past planned meal nobody touched counts as eaten as planned, and the day says how many meals were assumed. Nothing is written down for it, so a later correction always wins.
+3. **Unknown is never zero.** A past day with no plan and no record stays empty. A past planned meal nobody touched counts as eaten as planned, and `day_totals` says how many meals were assumed. Nothing is written down for it, so a later correction always wins.
 4. **Recipes have 1 to 5 parts** (chicken, rice, salad). Without parts, three people can only eat different amounts of the same mix.
 5. **Portion rule:** the same plate for everyone, scaled to their calories. If that is short of protein, swap carbs for the protein part. If it is still short, the planner adds an ordinary side by itself (`withSide`), never a supplement. The screen shows the side as food, without numbers.
 6. **A person in "floor" mode has no maximum.** The database has nothing to compute an "over" state from.
@@ -41,6 +35,7 @@ erDiagram
   eaters ||--o{ usual_meals : "weekday + meal, from date"
   imports |o--o{ products : "created"
   imports |o--o{ recipes : "created"
+  products |o--o{ imports : "new label for it"
   products ||--o{ product_measures : "1 cup = 185 g"
   products ||--o{ product_aliases : "learned names"
   products ||--o{ product_stores : "usual store, pack size"
@@ -67,16 +62,25 @@ erDiagram
   intake_meals ||--o{ stock_uses : "what an extra took"
   shopping_lists ||--o{ shopping_items : ""
   products |o--o{ shopping_items : ""
-  stores |o--o{ shopping_items : ""
+  stores |o--o{ shopping_items : "chosen or suggested"
+  stores ||--o{ shopping_visits : "last tick of each adult"
 ```
 
-`reference_foods` (USDA) stands alone. `kind = generic` fills in a product's macros, and the product notes the entry in `nutrition_ref`. `kind = prepared` holds the USDA Survey foods for meals eaten elsewhere, with small, medium and large sizes where USDA has them. **The table is empty; the import is still to be written.** It must subtract fiber from the USDA carbohydrate value.
+`reference_foods` (USDA, per 100 g, fiber already taken out of the carbs) stands alone. `kind = prepared` holds dishes with their sizes and is read when somebody types in a meal eaten elsewhere. `kind = generic` holds everyday foods. A product with values from there has `nutrition_source = generic` and notes the entry in `nutrition_ref`. **No committed migration fills the table yet;** until then a typed meal counts as a normal one.
+
+**What the names do not tell**
+- `eaters.user_id` is the account of that person. It is set by "Which one are you?" and empty for somebody without a login.
+- `usual_meals.size` keeps Small, Normal or Big. The numbers next to it follow that person's calorie target.
+- `shopping_items`: `suggested_store_id` pins the store the line came with. `before_g`, `frozen_g` and `stock_before` are what an untick needs.
+- `shopping_lists.answers` remembers each "Buy" and "I already have this" by the id of the tap, so that an answer can be sent twice and undone.
+- `households.photos_checked_on` is the last day somebody's app cleaned up import photos.
 
 **From an empty database to the first plan**
-1. **Migrations, in this order:** infra's `01_auth_gate.sql`, my `schema.sql`, infra's `03_storage.sql`, `08_photo_cleanup.sql`, `09_person_data.sql`, `10_household.sql`. The last one creates the one household; a trigger adds its time zone and the four stores.
-2. Both adults sign in once. infra's snippet B makes them members. It stops with an error if the household is missing.
+1. **All migrations run.** `20261222000600_household.sql` creates the one household; a trigger adds its four stores, and the time zone is a column default.
+2. Both adults sign in once. Snippet B of [`infra.md`](infra.md) makes them members. It stops with an error if the household is missing.
 3. The first adult to open the app names the people, sets targets and marks who usually eats elsewhere: `setup_eaters(...)`. It works once. The second adult gets `already_set_up`, and a signed-in stranger gets `not_a_member`. A target can be left out and added later.
-4. The first meal can be planned.
+4. The second adult says who they are: `link_me(...)`.
+5. The first meal can be planned.
 
 **Units**
 
@@ -86,14 +90,14 @@ erDiagram
 | Raw or cooked | Ingredients are weighed as bought. Portions are cooked grams. `cook_yield` links the two until someone weighs the pot. |
 | Weighing the pot | Everyone keeps their share and macros; only the grams change. 594 g planned, 540 g measured: 200 g becomes 182 g, still 263 kcal. |
 | US labels | Value / serving grams x 100. Rounding on the label ([21 CFR 101.9(c)](https://www.govinfo.gov/content/pkg/CFR-2024-title21-vol2/pdf/CFR-2024-title21-vol2-sec101-9.pdf)) means +-1.6 g protein per 100 g for a 32 g serving and +-10 g for a 5 g serving. The app warns above 3 g. |
-| Carbs on screen | As on a US label: carbs plus fiber, called `total_carbs_g` in every total. If an EU label states no fiber, `fiber_partial` is true and the screen says "fiber not stated". The review screen shows the printed numbers. |
+| Carbs on screen | As on a US label: carbs plus fiber, called `total_carbs_g` in every total. If a label states no fiber, `fiber_partial` is true. The review screen shows the printed numbers. |
 | Reading a US label | Printed carbs minus fiber. If the fiber row is missing, it is below 1 g (same section) and counts as 0. |
 | Cups, spoons, pieces | The product's own measure, then density, then an estimate shown as such, else ask. |
-| Drained, peel | `usable_fraction`: 0.6 for canned beans. The list divides by it. |
+| Drained, peel | `usable_fraction`, for example 0.6 for canned beans. The list divides by it. |
 
 ## 3. What each button calls
 
-All are Postgres functions called with `rpc()`. They run as the signed-in user, so the access rules apply inside them too. Nobody who is not signed in can call any of them. This section describes the functions after all migrations up to `20261222001600`; the SQL files are the truth if the two ever differ.
+All are Postgres functions called with `rpc()`. They run as the signed-in user, so the access rules apply inside them too. Nobody who is not signed in can call any of them.
 
 "Same" means: no answer, and a second tap changes nothing.
 
@@ -151,7 +155,7 @@ All are Postgres functions called with `rpc()`. They run as the signed-in user, 
 | Open "At home" | `home_check(days)` | What the days and the staples need and what is there, one row per food. Writes too: it settles past meals first |
 | Stock scan or correction | `set_stock(items)` | Same |
 | Undo of a correction | `restore_stock(food, place, set, was)` | `true`. `false` and nothing written if the amount or level is no longer the one the tap had set (`set`), so usually also on a second tap. `was` is the row as it was; null = there was none |
-| Name, place, usual shop, "Always keep" of a food | `set_food(food, changes)` | Same. What is not mentioned stays. The old name still finds the food. What is at home moves along to the new place, unless that place has some already. Two foods may get the same name: nothing refuses that |
+| Name, place, usual shop, "Always keep" of a food | `set_food(food, changes)` | Same. What is not mentioned stays. The old name still finds the food. What is at home moves along to the new place, unless that place has some already. Refused if another food has the new name already |
 
 **Recipes, foods and imports**
 
@@ -222,6 +226,7 @@ All are Postgres functions called with `rpc()`. They run as the signed-in user, 
 | `P0002` | The line, list, shop, food, recipe, import, part or person is gone, or not this household's | `check_item`, `freeze_item`, `move_item`, `undo_answer`, `add_shopping_item` (no open list), `reopen_shopping_list`, `set_food`, `set_usual_meals`, `set_targets`, `save_recipe`, `save_import`, `weigh_component`, `record_intake` (a food in an entry) |
 | `22023` | Targets for a past day; or "eaten as planned" without a planned meal | `set_targets`; `record_intake` |
 | `22004` | No date given | `delete_eater_history` |
+| `23505`, message `name taken` | Another food has that name; the detail says which | `set_food` |
 | `23505` | One person would eat two planned meals at the same time: the other phone planned that day a moment earlier. The Meals screens show it as `changed_by_someone_else` | `save_plan`, `replace_meal` |
 
 **Undo of Replace and "Eating out" goes through `save_plan`,** not `replace_meal`: send the old plan of the meal and of every meal linked to it as leftovers, each with `expected` as on the screen now. `replace_meal` would lose the leftover link. A "not now" note saved with the replacement stays and is deleted by its id. (Found and tested by stack.)
@@ -236,11 +241,13 @@ All are Postgres functions called with `rpc()`. They run as the signed-in user, 
 ## 4. Portioning
 
 **What a meal should give:** (day target - the day's other meals) x this meal's share of what is still open.
-- Shares are breakfast 25%, lunch 35%, dinner 40%. They cover the whole day. This is my judgement, not a nutrition rule.
-- The result stays within 50 to 140% of a normal meal, so a skipped lunch does not double dinner.
-- Other meals count as recorded, else as planned or estimated. A meal eaten elsewhere counts as a normal meal.
+- Shares are breakfast 25%, lunch 35%, dinner 40%. They cover the whole day. This is my judgment, not a nutrition rule.
+- The result stays within 50 to 140% of a normal meal, so a skipped lunch does not double dinner. In "floor" mode it never goes below 100%.
+- Other meals count as recorded, else as planned or estimated. One that nobody knows anything about counts as a normal meal. So does one with food without nutrition that adds up to less than half a normal meal.
 
-**The plate:** salad and sauce at one serving, the rest scaled to calories, carbs swapped for protein if short. Rounded to 5 g or whole pieces, inside limits per part. If it is still more than 5 g short, the planner adds one ordinary side by itself.
+**The plate:** salad and sauce at one serving, the rest scaled to calories, carbs swapped for protein if short. Rounded to whole pieces or 5 g, finer for small things such as a dressing, inside limits per part. If it is still more than 5 g short, the planner adds one ordinary side by itself.
+
+**No numbers to size by:** a person without a target, or a dish with too much food without nutrition, gets ordinary servings. Missing numbers never block a plan.
 
 **Options compared** (600 random three-part plates for adults, before extras):
 
@@ -266,7 +273,7 @@ B is close to the best possible and fits in one sentence. D cuts chicken and pil
 | Protein out of reach (light day, tomato pasta) | Adult 1 gets 32 of 84 g. The best side leaves 8 g open. Nothing appears on the everyday screens; such a meal scores lower in the suggestions |
 | Teen, vegetable soup | Bread, milk, yogurt and eggs are added to reach the floor: 958 kcal |
 
-**Can three meals reach the day?** I combined every sample breakfast, lunch and dinner (32 days per person) and let the planner add one side per meal, without protein powder:
+**Can three meals reach the day?** Every sample breakfast, lunch and dinner combined (32 days per person), with one side per meal and without protein powder:
 
 | | Protein reached | Without sides | Calories inside the range |
 |---|---|---|---|
@@ -276,7 +283,9 @@ B is close to the best possible and fits in one sentence. D cuts chicken and pil
 
 Every day outside the calorie range had the vegetable soup (37 kcal per 100 g) as a whole meal. **Sides are part of the plan, not an exception.**
 
-**The floor:** in 60,000 random portions it was reached every time a side food was available. A single meal cannot repair a day of tiny meals; such days are reported in `day.shortKcal`.
+**The floor:** in 60,000 random portions it was reached every time a side food was available. A single meal cannot repair a day of tiny meals.
+
+`pnpm test:db` works out all these numbers again and prints them (`tests/database/portions.test.ts`).
 
 ## 5. What was eaten
 
@@ -289,21 +298,22 @@ Every day outside the calorie range had the vegetable soup (37 kcal per 100 g) a
 | `elsewhere` | Recorded, with typed numbers, a guess, or nothing | The numbers or the guess; otherwise a normal meal |
 | `unknown` | Recorded: nobody knows | Unknown |
 | `assumed` | Planned, the day is over, nobody said otherwise | The plan |
-| `away` | Marked as eating elsewhere, not recorded | Once the day is over: the guess for that day, else the usual guess, else a normal meal |
+| `away` | Not recorded, and marked as eating elsewhere: for this meal, or as usual if nothing is planned | Once the day is over: the guess of that meal or of the usual one; without a guess, a normal meal |
 | `planned` | Today or later | Nothing yet |
 | `none` | Nothing planned, nothing recorded | Nothing; a past day stays empty |
 
 - **A normal meal** is the calorie target in effect that day x the meal's share (25/35/40%), +-25%, with 10 to 20% of the calories from protein. For the sample teen, a normal lunch is 660 to 1,090 kcal and 16 to 55 g protein. It does not look at past meals. A person without a target has no normal meal, so it stays unknown.
 - **Small, Normal, Big** (`guessMeal`) multiply it by 0.7, 1 or 1.5.
 - **A typed meal** (`guessFromDescription`): every food found, what was found counts; some found, the larger of that and a normal meal; none found, a normal meal. The typed words stay as its name.
-- **Usual meals** (school lunch, for example): one row per person, weekday and meal, with an optional standing guess. New planned meals start from it, and any single day can differ. A change counts from that day on; past days keep the guess they had.
-- **`day_totals`** adds up a day: numbers, range, and how many meals are known, assumed, estimated, unknown and still open. The label is complete, estimate, at least, unknown, so far or planned. Meals still to come are kept apart from what was eaten. A count like "15 as planned, 4 changed, 2 estimated" comes from the states in `day_slots`; recorded meals have an `intake_meal_id`.
-- **Not built: the foods that gave the most protein.** The lead asked for it for the Nutrition page. It needs one more read function, because assumed meals are not written down and have to be split into foods through the recipe.
+- **Usual meals** (school lunch, for example): one row per person, weekday and meal, with a size or a guess. New planned meals start from it, and any single day can differ. A change counts from that day on; past days keep the guess they had. Small and Big are worked out again when that person gets a new target.
+- **`day_totals`** adds up a day: numbers, range, and how many meals are known, assumed, estimated, unknown and still open. The label is complete, estimate, at least, unknown, so far or planned. Meals still to come are kept apart from what was eaten.
+- **`protein_sources`** says which foods the protein came from. Meals nobody recorded are split into foods through the recipe.
+- **`missing_food`** says how much food without nutrition was eaten. The Nutrition page calls a day "at least" from 15 g of it a day; `day_totals` does so from the first gram.
 - Carbs and fat are left out of a day with a guess in it. Guesses carry only calories and protein.
 - **Later edits do not reach past days.** Numbers are copied into the plan and into each record.
 - A dish without any nutrition counts as 0 and "at least", not as a normal meal. A planned meal without a recipe ("Pizza night") counts as a normal meal.
-- Dates are plain local dates. Changing the household's time zone moves nothing. Default: `America/Los_Angeles`.
-- **Export and deletion for one person** are infra's `09_person_data.sql`. The export lists assumed meals separately. Deleted days stay empty: neither an assumed meal nor the usual guess fills them again. Before a whole person is deleted from `eaters`, call `settle_past_meals()`; otherwise the food of their last meals stays in stock.
+- Dates are plain local dates. Changing the household's time zone moves nothing.
+- **Export and deletion for one person** are in `20261222000500_person_data.sql`. Deleted days stay empty: neither an assumed meal nor the usual guess fills them again. Before a whole person is deleted from `eaters`, call `settle_past_meals()`; otherwise the food of their last meals stays in stock.
 
 ## 6. Stock and shopping
 
@@ -311,41 +321,53 @@ Every day outside the calorie range had the vegetable soup (37 kcal per 100 g) a
 
 | Event | Effect on stock |
 |---|---|
-| Photo scan | The food is there. A count from the photo is a suggestion until someone taps it. An amount known from before stays. Everything not in the photo stays |
+| Photo scan | The food is there. A count from the photo is a suggestion until someone taps it. Without one, an amount known from before stays. Everything not in the photo stays |
 | The same food in two photos | The higher count, never the sum |
-| New food from a photo with more than 5 items | Saved as "look first" |
-| Item ticked | Adds what was bought, including the surplus of a big pack |
-| Day over, or meal recorded | Takes the ingredients once. An unknown amount stays unknown; only the part the plan may rely on shrinks |
-| Correction: another dish, ate elsewhere, cancelled | The food comes back, and the right dish is taken |
+| New food seen only in photos with more than 5 items | Saved as "needs a look" |
+| Line ticked | Adds what was bought, including the surplus of a big pack. If nobody knows how much: "it is there" |
+| Line unticked | Back to the total before that tick. After "it is there", the stock is as it was before |
+| "Freeze the rest?" | That much moves to the freezer |
+| "I already have this" | It is there, at least as much as needed. A known amount that is enough stays |
+| "Buy" | There is none left |
+| Day over, or meal recorded | Takes the ingredients once. A known amount becomes a rough one (+-30%). An unknown one stays unknown; only the part the plan may rely on shrinks |
+| Correction: another dish, ate elsewhere, canceled | The food comes back, and the right dish is taken |
 | Food counted after the meal | That count is the truth. The meal, a correction or an undo no longer changes it |
-| Meal cancelled after shopping | Food stays in stock. The line moves to "bought, not needed now", and recipes that use the food score higher |
+| Meal canceled after shopping | Food stays in stock. The line moves to "Bought, not needed now", and recipes that use the food score higher |
 
-**have / check / missing** for the chosen days plus staples:
+**have / check / missing** (`home_check`) for the chosen days plus staples:
 - **have:** seen recently, and even the low guess is enough (5% short is fine). Without an amount, that means the plan needs **at most half a pack**, or 250 g if the pack size is unknown.
-- **missing:** known to be gone, even the high guess is too little, or a planned ingredient was never recorded. A staple also when nearly empty.
-- **check:** everything in between. Also when meals used a lot of it, or when it was not seen for 7 days (fridge) or 60 days (freezer, cupboard).
+- **missing:** known to be gone, or even the high guess is too little. A staple also when nearly empty. A food that was never recorded is missing if the plan needs an amount of it.
+- **check:** everything in between. Also a staple or a pinch of something that was never recorded, food that meals used a lot of, and food not seen for 7 days (fridge) or 60 days (freezer, cupboard).
 - Food for planned days that are not on the list but come before its last day is set aside first.
 
-**How this works without any amounts:** in the sample recipes for three people, 17 of 28 ingredients come out as "have" and 11 as "check". The 11 are the foods a meal needs in bulk: meat, eggs, pasta, bread, yogurt, beans, tomatoes, carrots, berries. Half a pack is my judgement; adjust it after some use.
+Without any amounts, "check" is left for the foods a meal needs in bulk, such as meat, eggs, pasta and bread. Half a pack is my judgment; adjust it after some use.
 
 **The list**
-- It exists only when someone asks for it, and at most one is open. It stores the exact days, so a day can be left out. While it is open, it follows plan and stock. There is one common list; whoever ticks an item ticks it for both.
-- **Every line has a store,** then an aisle. The order: the store chosen for this line, the product's usual store, the store where most things of that aisle are bought, the store with the longest list, the first store. The last three are marked `is_suggested_store`. A tick alone does not make a suggestion the usual store; ticking while "I'm at" a store, or moving the line, does.
-- "Missing" becomes a normal line, "check" goes to a "look first" block. Nothing is dropped silently.
-- Ticks survive every plan change. If more is needed, the line opens again with the rest.
-- The usual store is the one of the last tick at a store or the last move. Pack size can differ per store: for 835 g of chicken, two 1.5 lb packs or one 6 lb family pack, with part of it to the freezer.
+- **One common list.** It exists only when someone asks for it, and at most one is open. It stores the exact days, so a day can be left out. Whoever ticks an item ticks it for both.
+- **It follows plan and stock while it is open.** "Missing" becomes a line to buy, "check" goes under **"Maybe at home"** with "Buy" and "I already have this". Food that is no longer needed leaves the list, unless some of it was bought: then it stands under "Bought, not needed now".
+- **Every line has a store,** then an aisle. The first of these that exists:
+  1. the store chosen for this line, by a move or a tick
+  2. the product's usual store: the one of its last tick, its last move, or its page under At home. For a hand-written thing, the last store chosen for the same words
+  3. the suggestion this line came with (`suggested_store_id`), so that a line does not wander while others are ticked
+  4. the store that most products of that aisle are known for
+  5. the store with the longest list, then the first store
+
+  The last three are marked `is_suggested_store`. A tick counts for the store whose heading the line stands under, so it makes a suggestion the usual store.
+- **Amounts are whole packs,** and 5% short is fine: 700 g is one pack of 680 g. The pack size can differ per store: 835 g of chicken is two 1.5 lb packs or one 6 lb family pack, and then the app asks "Freeze the rest?".
+- **Ticks survive every plan change.** If more is needed, the line opens again with the rest. An untick then goes back to what was bought before.
+- **Hand-written lines** that nobody ticked move to the next list.
+- **"<name> is here"** comes from `shopping_visits`: the store and time of each adult's last tick. The page ignores it after two hours, and for an account that is not linked to a person.
+- **Without a signal** ticks and other changes wait on the phone, also through a reload, and any signed-in page sends them in order. That is why each of them can be sent twice (section 3).
 - The four stores are created with the household. More are one row each. There are no prices, and the app never says that a store has an item today.
-- **Always keep** (`is_staple`) is set only by the household. It no longer means "hidden from the list".
+- **Always keep** (`is_staple`) is set only by the household. It does not hide anything from the list.
 
 ## 7. Macros, sources and suggestions
 
 **Barcodes** are stored as printed, with leading zeros. Codes a store makes itself (weighed meat, deli) are refused, because they mean something else in the next store.
 
-**Nutrition source:** missing < generic (USDA) < branded database < label = typed in = negligible (salt, water). An equal or stronger source replaces the old one; a weaker one only when the user insists. Recipes follow at once and meals from today on are refreshed. Past, cooked and eaten meals never change.
+**Nutrition source:** missing < generic (USDA) < branded database < label = typed in = negligible (salt, water). An equal or stronger source replaces the old one; a weaker one only when the user insists. Recipes follow at once, and meals from today on are refreshed. Past and recorded meals never change.
 
-**Protein comparison:** per 100 g, and per `portion_g` (one usual portion, only for display).
-
-**Recipe source:** typed in, link, online search, photo, text or AI, with address and site name. The database refuses an AI recipe that has a link. The site's own nutrition is kept for comparison and never used in a calculation. The same page is recognised even with tracking parameters, "www." or another protocol.
+**Recipe source:** typed in, link, online search, photo, text or AI, with address and site name. The database refuses an AI recipe that has a link. The site's own nutrition is kept for comparison and never used in a calculation. The same page is recognized even with tracking parameters, "www." or another protocol.
 
 **Suggestions and replacements** (plain scoring, no AI):
 
@@ -358,47 +380,54 @@ Every day outside the calorie range had the vegetable soup (37 kcal per 100 g) a
 | 10 | Variety | Main protein not planned yet |
 
 - Protein counts in the score, but the reasons shown to people name only food ("4 of 5 fresh ingredients at home").
-- **Left out:** anything someone eating does not want right now (a recipe, one ingredient, or a food group such as fish), already planned, or rated down by everyone.
-- "Not now" has a start and end date and is separate from the lasting rating.
-- Example: the stew is cancelled after chicken and onions were bought. Chicken curry moves from second place (76.0) to first (92.7).
-- The weights are my judgement.
+- **Left out:** anything someone eating does not want right now (a recipe, one ingredient, or a food group such as fish), and dishes rated down by everyone eating.
+- **"Not for a while"** on a dish keeps it away from everybody, also when the person who tapped it eats out. It has a start and an end date, at most 60 days apart, and is separate from the lasting rating.
+- **A dish that is already planned** comes after all others, the one farthest away first, and never twice on the same day. With few recipes that beats an empty day.
+- Example: the stew is canceled after chicken and onions were bought. Chicken curry moves from second place (76.0) to first (92.7).
+- The weights are my judgment.
 
-## 8. What I ran
+## 8. How it is tested
 
-- **Database:** 35 tests on Postgres 17.5 and on 19.0 (PGlite, in-process). All 70 pass.
-- **First run:** one test starts with an empty database, loads the migrations (all but `01`, which needs the real auth server), adds a member, runs the setup, plans a meal and confirms it.
-- **Two phones:** eight actions, each against a dish that was replaced, moved or cancelled on the other phone. The test compares 11 tables before and after a refused tap: nothing changes. New portion sizes are accepted.
-- **Past meals:** ingredients leave once, without a tap. Corrections (ate elsewhere, skipped, ate it after all, undo, another dish, cancelled) put the stock right. Food counted after dinner stays as counted after an undo, a correction and the next day.
-- **A normal meal** gives the same numbers in SQL and TypeScript for 76 calorie targets and all three meals.
-- **Access:** a stranger and a member of another household read 0 rows and can change or add nothing in all 25 household tables. `anon` can read no table and call no function. infra's `04_every_table.sql` returns zero rows with all migrations loaded.
-- **Do the tests notice mistakes?** `mutate.py` breaks the schema in 91 ways, such as RLS off, stock taken twice, an old screen accepted, or a line without a store. All 91 were caught.
-- **Portioning:** the cases above and 60,000 random portions.
+| Command | What it runs on | What it covers |
+|---|---|---|
+| `pnpm test` | Node | The pure rules in `src/domain` and in each area |
+| `pnpm test:db` | Every migration except the login hooks, in a small Postgres inside Node (PGlite), as a signed-in member, a stranger and without login. The main file runs on Postgres 17 and on 19 | Tables, functions, portions, labels, units and suggestions. **104 of 104 passed** on the committed files on 22 December 2026 |
+| `pnpm test:e2e` | The real local Supabase and the app in a phone-sized browser | Every screen, Realtime between two phones, lost signal, and every function called through the API |
 
-**What stack ran** (on the schema of 00:06; since then one line in `check_item` changed)
-- Two sessions at the same moment, on a real Postgres 17 with supabase-js, 25 rounds each: confirm with confirm, confirm with replace, settle with settle, settle with confirm. Stock went down once. The tests fail when the locks are removed.
-- Its scripts for outdated taps, undo and past meals. I ran them again on the final schema with the results it describes.
+CI runs all three on every pull request. It also replays the migrations on an empty database, runs the check of every table there, and compares the generated types with the committed ones.
+
+- **First run:** one test starts with an empty database, loads the migrations, adds a member, runs the setup, plans a meal and confirms it.
+- **Access:** strangers and members of another household read 0 rows and can change or add nothing in all 26 tables with household data. Without login, no table can be read and no function called.
+- **An outdated screen:** a tap on a meal that the other phone replaced, moved or canceled writes nothing. The test compares the tables before and after.
+- **Past meals:** ingredients leave once, without a tap. Corrections and undo put the stock right. Food counted after dinner stays as counted.
+- **SQL and TypeScript agree** on normal meals, Small and Big, macros, carbs with fiber, whole packs and a weighed pot.
+- **Two phones at the same moment,** on the real local database, 25 rounds each:
+  - meals: confirm with confirm, confirm with replace
+  - shopping: the same item, different items, tick with untick, tick while the days change, an item of unknown size, and both writing down the same thing
+- **A lost connection:** every kind of change to the list is sent again after a lost answer and happens once. Two screens, one of them without a signal, tick the same list: 4 rounds by default, 25 with `LOST_ROUNDS=25`, all passed.
+- **Do the shopping tests notice mistakes?** Without the household lock, the race tests fail. Every bug found while building the list has a test that failed on the function as it was.
 
 **Not tested**
-- A hosted Supabase project, Realtime delivery from it, and an AI model filling in the shapes.
-- Two sessions at the same moment for the functions stack did not cover, such as the shopping functions.
+- A hosted Supabase project and Realtime delivery from it.
+- A real phone. CI uses Safari's engine, a laptop uses Chrome.
+- Both phones without a signal at once.
 - Food values, yields and pack sizes in the sample data are approximate: UNVERIFIED.
 
-## 9. Limits and open questions
+## 9. Limits
 
 1. **Cooking yield is the weakest number.** Weighing the pot once per recipe fixes it for good.
-2. **Assumed meals take food from stock.** The lead had asked to only mark such food as "check". With no confirming at all, that mark would stay until the food is seen again, amounts would never go down, and most foods the meals use would soon be "check". So the food is taken, and an amount becomes a rough one (+-30%), which asks for a look when it gets close.
-3. **Assumed meals are only as true as the plan.** If nobody records that dinner was pizza, both the Nutrition page and the stock are wrong. The page shows the number of assumed meals for that reason.
-4. **Today's dinner still counts as "needed" until midnight,** even after it was eaten. A list made late in the evening can ask for a few things too many.
-5. **A leftover meal takes nothing from stock.** If it is cancelled after the first meal was cooked, the food in the fridge is not tracked.
-6. **Undo after shopping can miss food.** If a meal used up the last of something, more was bought, and only then the meal is undone, the old amount does not come back. The app then asks to buy a little too much.
-7. **My own judgement, adjust after some use:**
+2. **Assumed meals are only as true as the plan.** If nobody records that dinner was pizza, both the Nutrition page and the stock are wrong. The page counts them as "as planned", together with the ones somebody recorded so; only `day_totals` keeps the two apart. Assumed meals still take their food from the stock (DECISIONS 45), because amounts would otherwise never go down.
+3. **Today's dinner counts as "needed" until midnight,** unless somebody recorded it. A list made late in the evening can ask for a few things too many.
+4. **A leftover meal takes nothing from stock.** If it is canceled after the first meal was cooked, the food in the fridge is not tracked.
+5. **Undo after shopping can miss food.** If a meal used up the last of something, more was bought, and only then the meal is undone, the old amount does not come back. The app then asks to buy a little too much.
+6. **Two foods can still have the same name.** Only a rename is refused. A new food is matched with the saved ones by the screens, not by the database.
+7. **My own judgment, adjust after some use:**
    - half a pack, or 250 g, for food without an amount
    - 7 and 60 days for "not seen for a while", and +-30% for rough amounts
    - 10:00, 14:00 and 20:00 as the end of a past meal, used only to decide whether a kitchen scan came before or after it
-8. **For the owner:** which standing guess fits Filip's school lunch? Once his school days are marked as "eats elsewhere" in the setup, a normal lunch counts until someone sets a guess. If they are not marked, those lunches stay empty.
 
 ## 10. Targets for adults
 
 - **Protein:** 1.6 g per kg is a sensible start. [US guidelines](https://www.realfood.gov/documents/DGA.pdf): 1.2 to 1.6. [ISSN](https://pmc.ncbi.nlm.nih.gov/articles/PMC5477153/), for people who train: 1.4 to 2.0. [Morton 2018](https://pmc.ncbi.nlm.nih.gov/articles/PMC5867436/): no further muscle gain above about 1.6. [EFSA](https://www.efsa.europa.eu/sites/default/files/2017_09_DRVs_summary_report.pdf): 0.83 is the reference, and twice that is safe.
-- **Energy:** typed in, or from a calculator that forgets the weight. The maximum is about 5 to 8% above the target.
+- **Energy:** typed in. The app starts every adult at 2,000 kcal and 100 g protein, shown as a starting value (DECISIONS 43d). The range is 150 kcal to each side.
 - Weight, height and birth date are not stored for anyone.
