@@ -1251,7 +1251,7 @@ test.describe("Meals", () => {
       isDown ? route.abort("connectionrefused") : route.continue(),
     );
     await page.goto(HOME);
-    await expect(page.getByText("No connection.")).toBeVisible({
+    await expect(page.getByText("No connection")).toBeVisible({
       timeout: 15_000,
     });
     await checkLook(page);

@@ -34,9 +34,7 @@ export function HomeScreen() {
       <AddFood />
       <OpenImports kind="stock" />
       {!data && (isError || isPaused) ? (
-        <div className="pt-6">
-          <NotLoaded retry={() => refetch()} />
-        </div>
+        <NotLoaded retry={() => refetch()} />
       ) : null}
       {data && sections.length === 0 ? (
         <p className="pt-6 pl-axis text-soft">No food here yet.</p>

@@ -372,14 +372,14 @@ test("when the first load fails, the page says so and tries again", async ({
   for (const path of ["/home", `/home/${id}`]) {
     await page.route("**/rest/v1/stock_items*", refuse);
     await page.goto(path);
-    await expect(page.getByText("No connection.")).toBeVisible({
+    await expect(page.getByText("No connection")).toBeVisible({
       timeout: 20_000,
     });
     await expect(page.getByText("No food here yet.")).toBeHidden();
     await checkLook(page);
     await page.unroute("**/rest/v1/stock_items*", refuse);
     await page.getByRole("button", { name: "Try again" }).click();
-    await expect(page.getByText("No connection.")).toBeHidden();
+    await expect(page.getByText("No connection")).toBeHidden();
     await expect(page.getByText("Salsify").first()).toBeVisible();
   }
 });
