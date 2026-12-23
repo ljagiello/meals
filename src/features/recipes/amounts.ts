@@ -129,10 +129,6 @@ export function stepToday(text: string, lines: AmountLine[]) {
 }
 export const writtenFor = (servings: number) => `Written for ${servings}`;
 
-/** Used by the test of the starter recipes. The screens call scaleStepText() and look at what it did not understand. */
-export const scaleStep = (text: string, lines: AmountLine[]): string =>
-  scaleStepText(text, lines, ({ factor }) => factor).text;
-
 /**
  * Many recipes say only "add the onions". For each step: the foods it names for the first time without an amount, with the
  * amount to take, so that nobody has to go back to the list with wet hands. Left out if the words could mean two foods.
