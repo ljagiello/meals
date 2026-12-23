@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
 import { productJson } from "../src/domain/rpc";
 import { newFood } from "../src/features/imports/food-facts";
+import { StoredDraft } from "../src/features/imports/stored-draft";
 import { type Client, signIn } from "../tests/support/local";
 import { checkLook } from "./look";
 import { expect, signedInTest } from "./test";
@@ -156,6 +157,77 @@ test("a link becomes a recipe with one question; the same link again opens it", 
   await look(page, "have-it");
   await page.getByRole("link", { name: /Chicken fajitas/ }).click();
   await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}$/);
+});
+
+test("two recipes in one photo: one after the other, saved together", async ({
+  page,
+}) => {
+  const id = await open(page, { from: "link", url: LINK });
+  await expect(review(page)).toHaveValue("Chicken fajitas");
+  const { data } = await db
+    .from("imports")
+    .select("draft")
+    .eq("id", id)
+    .single()
+    .throwOnError();
+  const draft = StoredDraft.parse(data.draft);
+  if (draft.type !== "recipe" || !draft.recipes[0]) throw new Error("no draft");
+  const [first] = draft.recipes;
+  const copy = (title: string) => ({
+    ...first,
+    id: randomUUID(),
+    title,
+    parts: first.parts.map((part) => ({ ...part, id: randomUUID() })),
+  });
+  const insert = async () => {
+    const both = randomUUID();
+    await db
+      .from("imports")
+      .insert({
+        id: both,
+        kind: "recipe",
+        status: "ready",
+        photo_ids: [randomUUID()],
+        draft: {
+          type: "recipe",
+          recipes: [copy("Chicken fajitas"), copy("My soup")],
+        },
+      })
+      .throwOnError();
+    await page.goto(`/imports/${both}`);
+    await expect(page.getByText("1 of 2")).toBeVisible();
+  };
+  const titles = async () =>
+    (
+      await db
+        .from("recipes")
+        .select("title")
+        .in("title", ["Chicken fajitas", "My soup"])
+        .order("title")
+        .throwOnError()
+    ).data.map((row) => row.title);
+
+  await insert();
+  await page.getByRole("button", { name: "Leave this one out" }).click();
+  await expect(review(page)).toHaveValue("My soup");
+  // Nothing would be left to save.
+  await expect(
+    page.getByRole("button", { name: "Leave this one out" }),
+  ).toBeHidden();
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("heading", { name: "My soup" })).toBeVisible();
+  expect(await titles()).toEqual(["My soup"]);
+  await db.from("recipes").delete().eq("title", "My soup").throwOnError();
+
+  await insert();
+  await look(page, "two-first");
+  await page.getByRole("button", { name: "Next recipe" }).click();
+  await expect(page.getByText("2 of 2")).toBeVisible();
+  await expect(review(page)).toHaveValue("My soup");
+  expect(await titles()).toEqual([]);
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page).toHaveURL(/\/recipes$/);
+  expect(await titles()).toEqual(["Chicken fajitas", "My soup"]);
 });
 
 test("words: saved recipes, the web, AI, or typed in", async ({ page }) => {

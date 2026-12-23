@@ -137,6 +137,7 @@ function ForWords({ words }: { words: string }) {
         ? found.hits.map((hit) => (
             <Row
               key={hit.url}
+              wrap
               note={hit.site}
               onClick={() => {
                 if (!isStarting)

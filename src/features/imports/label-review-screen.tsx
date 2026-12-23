@@ -96,6 +96,7 @@ export function LabelReviewScreen({
       key={item.newId}
       about={about}
       label={item}
+      typed={typed}
       place={place}
       button={isLast ? "Save" : "Next label"}
       isSaving={save.isPending || save.isSuccess}
@@ -108,6 +109,7 @@ export function LabelReviewScreen({
 function OneLabel({
   about,
   label,
+  typed,
   place,
   button,
   isSaving,
@@ -116,6 +118,8 @@ function OneLabel({
 }: {
   about: ImportState;
   label: LabelForm;
+  /** Nothing was read: the name comes first. */
+  typed: boolean;
   place: string | null;
   button: string;
   isSaving: boolean;
@@ -146,6 +150,13 @@ function OneLabel({
   );
   const rest = (names: ProductDraftField[]) =>
     names.filter((name) => !first.includes(name)).map(field);
+  const theFood = existing ? null : (
+    <section className="section" aria-label="The food">
+      {rest(["name", "brand", "netAmount"])}
+      {product.piecesPerPack === null ? null : rest(["piecesPerPack"])}
+      {product.barcode === null ? null : rest(["barcode"])}
+    </section>
+  );
   return (
     <Page>
       <div className="bar">
@@ -186,6 +197,7 @@ function OneLabel({
           {first.map(field)}
         </section>
       ) : null}
+      {typed ? theFood : null}
       <section className="section" aria-label="Numbers on the label">
         {rest(["basis"])}
         {product.basis === "per_serving" ? rest(["servingSize"]) : null}
@@ -202,13 +214,7 @@ function OneLabel({
           </Row>
         )}
       </section>
-      {existing ? null : (
-        <section className="section" aria-label="The food">
-          {rest(["name", "brand", "netAmount"])}
-          {product.piecesPerPack === null ? null : rest(["piecesPerPack"])}
-          {product.barcode === null ? null : rest(["barcode"])}
-        </section>
-      )}
+      {typed ? null : theFood}
       {onSkip ? (
         <div className="section pl-axis">
           <button
