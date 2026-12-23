@@ -102,7 +102,9 @@ test("ten photos fit into one request to any provider of the model", async () =>
 });
 
 test("a very detailed photo is stored larger rather than refused", async () => {
-  bytes = (quality) => (quality > 0.6 ? 4_000_000 : 2_000_000);
+  // 0.75 is the small picture
+  bytes = (quality) =>
+    quality === 0.75 ? 20_000 : quality > 0.6 ? 4_000_000 : 2_000_000;
   await uploadPhoto(photo(), "imports");
   expect(fullSize()).toBe(2_000_000);
 });
