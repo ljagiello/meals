@@ -4284,6 +4284,13 @@ for (const [label, make] of [
         "insert into imports (status, source_url) values ('ready','https://example.com')",
       );
     });
+    test("this is the Postgres version it says, also after an update of the package", async () => {
+      const { v } = await one<{ v: string }>(
+        db,
+        "select current_setting('server_version_num') v",
+      );
+      assert.equal(`Postgres ${v.slice(0, 2)}`, label);
+    });
     test("structure: every foreign key has an index; Realtime tables have one random uuid as key; changing tables are published", async () => {
       assert.deepEqual(
         (
@@ -4304,6 +4311,7 @@ for (const [label, make] of [
         "planned_meals",
         "shopping_items",
         "shopping_lists",
+        "stock_items",
       ]);
       for (const t of pub)
         assert.deepEqual(
