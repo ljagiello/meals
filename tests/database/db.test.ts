@@ -99,6 +99,7 @@ const TABLES = [
   "stock_uses",
   "shopping_lists",
   "shopping_items",
+  "shopping_visits",
 ];
 const VIEWS = [
   "component_nutrition",
@@ -3450,6 +3451,17 @@ for (const [label, make] of [
         ): Promise<[string | null | undefined, boolean | undefined]> => {
           const l = await line(k);
           return [l?.store_name, l?.is_suggested_store];
+        },
+        nextList = async (): Promise<void> => {
+          await call("close_shopping_list($1)", [
+            (
+              await one<{ id: string }>(
+                db,
+                "select id from shopping_lists where closed_at is null",
+              )
+            ).id,
+          ]);
+          await call("create_shopping_list($1)", [days(today, day(3))]);
         };
       await plan("pasta", day(1), "dinner", WHO);
       await plan("chickenRice", day(2), "dinner", WHO);
@@ -3472,6 +3484,13 @@ for (const [label, make] of [
         rice = await line("rice");
       assert.ok(tj);
       await call("move_item($1,$2)", [rice?.id, costco]);
+      assert.deepEqual(await shop("rice"), ["Costco", false]);
+      assert.deepEqual(
+        await shop("pasta"),
+        [first, true],
+        "a line that nobody touched stays where it is",
+      );
+      await nextList();
       assert.deepEqual(await shop("rice"), ["Costco", false]);
       assert.deepEqual(
         await shop("pasta"),
@@ -3515,22 +3534,15 @@ for (const [label, make] of [
       assert.deepEqual(await manual(), [tj[0], false]);
       for (const x of (await all()).filter((y) => y.aisle === "produce"))
         await call("move_item($1,$2)", [x.id, tj[1]]);
+      await nextList();
       assert.deepEqual(
         await shop("pasta"),
         ["Costco", true],
         "the aisle counts before the longest list",
       );
       await call("check_item($1,true)", [towels]);
-      await call("check_item($1,true)", [rice?.id]);
-      await call("close_shopping_list($1)", [
-        (
-          await one<{ id: string }>(
-            db,
-            "select id from shopping_lists where closed_at is null",
-          )
-        ).id,
-      ]);
-      await call("create_shopping_list($1)", [days(today, day(3))]);
+      await call("check_item($1,true)", [(await line("rice"))?.id]);
+      await nextList();
       await as("adult1", (tx) =>
         tx.query(
           "insert into shopping_items (list_id, source, label) select id, 'manual', 'paper towels' from shopping_lists where closed_at is null",
@@ -4311,6 +4323,7 @@ for (const [label, make] of [
         "planned_meals",
         "shopping_items",
         "shopping_lists",
+        "shopping_visits",
         "stock_items",
       ]);
       for (const t of pub)
