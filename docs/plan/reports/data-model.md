@@ -67,7 +67,7 @@ erDiagram
 ```
 
 `reference_foods` (USDA, per 100 g, fiber already taken out of the carbs) stands alone and is filled by `20261222001200_reference_foods.sql`:
-- `kind = prepared`: 211 dishes with their sizes, read when somebody types in a meal eaten elsewhere.
+- `kind = prepared`: dishes and drinks with their sizes, read when somebody types in a meal eaten elsewhere.
 - `kind = generic`: the USDA entries behind the everyday foods of `src/content/foods.ts`. A product with such values has `nutrition_source = generic` and notes the entry in `nutrition_ref`.
 
 **What the names do not tell**
@@ -360,7 +360,7 @@ Without any amounts, "check" is left for the foods a meal needs in bulk, such as
   5. the store with the longest list, then the first store
 
   The last three are marked `is_suggested_store`. A tick counts for the store whose heading the line stands under, so it makes a suggestion the usual store.
-- **Amounts are whole packs,** and 5% short is fine: 700 g is one pack of 680 g. The pack size can differ per store: 835 g of chicken is two 1.5 lb packs or one 6 lb family pack, and then the app asks "Freeze the rest?".
+- **Amounts are whole packs or pieces,** and 5% short is fine: 700 g is one pack of 680 g. A head of garlic or a bunch of parsley is a pack of one piece (`pack_g` = `piece_g`). The pack size can differ per store: 835 g of chicken is two 1.5 lb packs or one 6 lb family pack, and then the app asks "Freeze the rest?".
 - **Ticks survive every plan change.** If more is needed, the line opens again with the rest. An untick then goes back to what was bought before.
 - **Hand-written lines** that nobody ticked move to the next list.
 - **"<name> is here"** comes from `shopping_visits`: the store and time of each adult's last tick. The page ignores it after two hours, and for an account that is not linked to a person.
