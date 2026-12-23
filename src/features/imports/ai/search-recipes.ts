@@ -1,5 +1,6 @@
 // "Search the web". A cheap model only starts the search; every link shown comes from the tool result, never from model text.
 import { gateway, generateText, isStepCount, type LanguageModel } from "ai";
+import { siteOf } from "../new-import.ts";
 import { fetchRecipePage, recipeJsonLd } from "./recipe-url.ts";
 
 /** Video and social sites, and sites known to refuse us. */
@@ -14,9 +15,6 @@ const EXCLUDE = [
   "-foodnetwork.com",
 ];
 export type Hit = { title: string; url: string; site: string };
-
-export const siteOf = (url: string) =>
-  new URL(url).hostname.replace(/^www\./, "");
 
 export function toHits(
   results: { title: string; url: string }[],

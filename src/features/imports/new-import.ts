@@ -50,3 +50,7 @@ export function linkIn(text: string): string | null {
 /** A whole recipe was pasted, not a search. */
 export const isRecipeText = (text: string) =>
   text.trim().length > 80 && /\n/.test(text.trim());
+
+/** "example.com" for the address of a page. */
+export const siteOf = (url: string) =>
+  new URL(url).hostname.replace(/^www\./, "");
