@@ -1,6 +1,7 @@
 // The shared shopping list as the phone shows it. What to buy is decided by home_check() and sync_shopping_list() in the database,
 // the only place that knows plan and stock. Here: grouping, amounts for the shelf, and changes that show before they are sent.
 import { z } from "zod";
+import { isSoldByVolume, sizeText } from "./size-text.ts";
 import { nameOfOne } from "./step-text.ts";
 
 export const AISLES = [
@@ -153,47 +154,6 @@ export function restToFreeze(
   return rest >= 250 && rest >= (total - l.boughtG) / 3 ? oneDecimal(rest) : 0;
 }
 
-const near = (x: number, whole: number, tolerance: number) =>
-  Math.abs(x - whole) <= tolerance * whole;
-/** 1.5 becomes "1½": short enough for the column. */
-const halves = (n: number) =>
-  `${Math.floor(n) || (n % 1 ? "" : 0)}${n % 1 ? "½" : ""}`;
-
-/** A size as the shelf shows it. `exact` = whole packs; otherwise a need, rounded up with 5 % to spare. */
-function weightText(g: number, exact: boolean, ounces: boolean): string {
-  const oz = g / 28.35;
-  const lb = g / 453.6;
-  const quarters = exact
-    ? Math.round(lb * 4) / 4
-    : Math.ceil(lb * 0.95 * 4) / 4;
-  const inPounds = quarters >= (ounces ? 5 : 1);
-  if (inPounds && (!exact || near(lb, quarters, 0.02))) return `${quarters} lb`;
-  return `${Math.max(1, exact ? Math.round(oz) : Math.ceil(oz * 0.95))} oz`;
-}
-/** Gallons only if the pack is that big or unknown: two cartons of broth are "2 qt". */
-function volumeText(ml: number, packMl: number | null): string {
-  const flOz = ml / 29.57;
-  for (const [unit, size, from] of [
-    ["gal", 128, 0.5],
-    ["qt", 32, 1],
-  ] as const) {
-    if (unit === "gal" && packMl !== null && packMl < 1800) continue;
-    const half = Math.round((flOz / size) * 2) / 2;
-    if (half >= from && near(flOz / size, half, 0.03))
-      return `${halves(half)} ${unit}`;
-  }
-  if (flOz > 99) return `${halves(Math.ceil((flOz / 128) * 2) / 2)} gal`;
-  const whole = packMl === null ? Math.ceil(flOz * 0.95) : Math.round(flOz);
-  return `${Math.max(1, whole)} fl oz`;
-}
-/** Many foods have a density, because recipes measure them in cups. Only these are sold by volume. */
-const LIQUID =
-  /\b(milk|buttermilk|kefir|cream|half and half|oil|vinegar|broth|stock|juice|cider)\b/i;
-const NOT_LIQUID =
-  /\b(cream cheese|sour cream|ice cream|milk chocolate|powder|powdered)\b/i;
-const isLiquid = (l: Pick<ShopLine, "label" | "aisle">) =>
-  l.aisle === "drinks" || (LIQUID.test(l.label) && !NOT_LIQUID.test(l.label));
-
 type Amount = Pick<
   ShopLine,
   "label" | "aisle" | "packG" | "pieceG" | "densityGPerMl"
@@ -210,24 +170,17 @@ const isCounted = ({ aisle, packG, pieceG }: Amount): boolean =>
 /** Grams as somebody would ask for them in the shop: "24" eggs, "2 packs", "1.25 lb", "48 oz", "½ gal". At most 8 characters: the column is 60 px wide. */
 function shelfText(l: Amount, g: number): string {
   const count = (size: number) => Math.max(1, Math.ceil(g / size - 0.05));
-  const sized = l.packG !== null;
   if (l.pieceG !== null && isCounted(l)) return String(count(l.pieceG));
   if (l.pieceG !== null && l.packG !== null && l.pieceG < l.packG) {
     const packs = count(l.packG);
     return packs > 9 ? `${packs} pk` : plural(packs, "pack");
   }
-  // Before the cans: broth stands next to them and comes in cartons.
-  if (l.densityGPerMl !== null && isLiquid(l))
-    return volumeText(
-      g / l.densityGPerMl,
-      l.packG && l.packG / l.densityGPerMl,
-    );
-  if (l.packG !== null && l.aisle === "canned")
-    return plural(count(l.packG), "can");
-  if (l.packG !== null && l.aisle === "bakery") return String(count(l.packG));
-  // Tubs, jars and bottles say ounces.
-  const ounces = l.aisle === "dairy_eggs" || l.aisle === "spices_sauces";
-  return weightText(g, sized, ounces);
+  // Broth stands next to the cans and comes in cartons.
+  if (l.packG !== null && !isSoldByVolume(l)) {
+    if (l.aisle === "canned") return plural(count(l.packG), "can");
+    if (l.aisle === "bakery") return String(count(l.packG));
+  }
+  return sizeText(l, g);
 }
 
 /** The left column: what is still to buy, or what the tick bought, in the same words: a number never changes under the finger. Empty if nobody said how much. */

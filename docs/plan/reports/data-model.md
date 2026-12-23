@@ -9,7 +9,7 @@ What is stored, the rules behind it, and what every button calls. If this page a
 | `src/domain/plan.ts` | Shapes for planning, eating and first-run setup; the Small, Normal and Big guess |
 | `src/domain/rpc.ts` | Turns those shapes into the JSON the database functions read. The only place that knows both spellings |
 | `src/domain/portioning.ts`, `build-meal.ts` | Who gets how much; a recipe and the people who eat it become a planned meal |
-| `src/domain/rotation.ts`, `shopping.ts`, `normalize.ts`, `step-text.ts` | Suggestions; the list as the phone shows it; labels and kitchen units; amounts inside the steps of a recipe |
+| `src/domain/rotation.ts`, `shopping.ts`, `size-text.ts`, `normalize.ts`, `step-text.ts` | Suggestions; the list as the phone shows it; grams as a US shop says them, for Shopping and At home; labels and kitchen units; amounts inside the steps of a recipe |
 | `tests/database` | Tests of all this in a small Postgres (section 8). `shim.sql` and `sample.ts` are test data only |
 
 ## 1. Decisions
