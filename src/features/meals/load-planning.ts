@@ -3,7 +3,13 @@ import type { Candidate } from "@/domain/rotation";
 import type { IsoDate } from "@/lib/dates";
 import type { createClient } from "@/lib/supabase/client";
 import { guessOf } from "./meal";
-import { type Dish, type Planning, toPart, type UsualMeal } from "./planner";
+import {
+  type DaySlot,
+  type Dish,
+  type Planning,
+  toPart,
+  type UsualMeal,
+} from "./planner";
 
 type Client = ReturnType<typeof createClient>;
 
@@ -147,40 +153,38 @@ async function loadHome(supabase: Client): Promise<Planning["home"]> {
   return home;
 }
 
-/** Everything the planner needs to choose dishes and size plates for the days from `from` to `to`. */
-export async function loadPlanning(
+/** Everything the planner needs except the days themselves. */
+export async function loadKnowledge(
   supabase: Client,
-  from: IsoDate,
-  to: IsoDate,
-): Promise<Planning> {
-  const [dishes, usual, home, targets, daySlots, sides, reactions] =
-    await Promise.all([
-      loadDishes(supabase),
-      loadUsual(supabase),
-      loadHome(supabase),
-      supabase
-        .from("eater_targets")
-        .select(
-          "eater_id, effective_from, kcal_min, kcal_target, kcal_max, protein_g",
-        ),
-      supabase.rpc("day_slots", { p_from: from, p_to: to }),
-      supabase
-        .from("products")
-        .select(
-          "id, name, food_group, booster_g, is_supplement, kcal, protein_g, carbs_g, fat_g",
-        )
-        .not("booster_g", "is", null)
-        .is("archived_at", null)
-        .eq("never_buy", false),
-      supabase.from("reactions").select().gte("until_date", from),
-    ]);
-  for (const { error } of [targets, daySlots, sides, reactions])
-    if (error) throw error;
+  today: IsoDate,
+): Promise<Omit<Planning, "daySlots">> {
+  const [dishes, usual, home, targets, sides, reactions] = await Promise.all([
+    loadDishes(supabase),
+    loadUsual(supabase),
+    loadHome(supabase),
+    supabase
+      .from("eater_targets")
+      .select(
+        "eater_id, effective_from, kcal_min, kcal_target, kcal_max, protein_g",
+      ),
+    supabase
+      .from("products")
+      .select(
+        "id, name, food_group, booster_g, is_supplement, kcal, protein_g, carbs_g, fat_g",
+      )
+      .not("booster_g", "is", null)
+      .is("archived_at", null)
+      .eq("never_buy", false),
+    supabase.from("reactions").select().gte("until_date", today),
+  ]);
+  if (targets.error) throw targets.error;
+  if (sides.error) throw sides.error;
+  if (reactions.error) throw reactions.error;
   return {
     dishes,
     usual,
     home,
-    targets: (targets.data ?? []).map((row) => ({
+    targets: targets.data.map((row) => ({
       eaterId: row.eater_id,
       from: row.effective_from,
       kcalMin: row.kcal_min,
@@ -188,32 +192,8 @@ export async function loadPlanning(
       kcalMax: row.kcal_max,
       proteinG: row.protein_g,
     })),
-    // The generated types say these numbers are never null. They are: null = nobody knows.
-    daySlots: (daySlots.data ?? []).map(
-      (row: {
-        eater_id: string;
-        date: string;
-        slot: string;
-        state: string;
-        kcal: number | null;
-        protein_g: number | null;
-        planned_kcal: number | null;
-        planned_protein_g: number | null;
-        missing_count: number;
-      }) => ({
-        eaterId: row.eater_id,
-        date: row.date,
-        slot: Slot.parse(row.slot),
-        state: row.state,
-        kcal: row.kcal,
-        proteinG: row.protein_g,
-        plannedKcal: row.planned_kcal,
-        plannedProteinG: row.planned_protein_g,
-        missingCount: row.missing_count,
-      }),
-    ),
     // A side without nutrition cannot fill a gap: nobody knows how much of it would.
-    sides: (sides.data ?? []).flatMap((food) =>
+    sides: sides.data.flatMap((food) =>
       food.booster_g !== null &&
       food.kcal !== null &&
       food.protein_g !== null &&
@@ -236,9 +216,9 @@ export async function loadPlanning(
         : [],
     ),
     sideGroups: Object.fromEntries(
-      (sides.data ?? []).map((food) => [food.id, food.food_group]),
+      sides.data.map((food) => [food.id, food.food_group]),
     ),
-    reactions: (reactions.data ?? []).map((row) => ({
+    reactions: reactions.data.map((row) => ({
       eaterId: row.eater_id,
       reaction: row.reaction === "like" ? "like" : "dislike",
       from: row.from_date,
@@ -248,4 +228,40 @@ export async function loadPlanning(
       foodGroup: row.food_group ? FoodGroup.parse(row.food_group) : undefined,
     })),
   };
+}
+
+/** What day_slots() really answers: the generated types say that its numbers are never null. */
+type DaySlotRow = {
+  eater_id: string;
+  date: IsoDate;
+  slot: string;
+  state: string;
+  kcal: number | null;
+  protein_g: number | null;
+  planned_kcal: number | null;
+  planned_protein_g: number | null;
+  missing_count: number;
+};
+/** Per person and meal: recorded, else planned or a guess, else unknown. */
+export async function loadDaySlots(
+  supabase: Client,
+  from: IsoDate,
+  to: IsoDate,
+): Promise<DaySlot[]> {
+  const { data, error } = await supabase.rpc("day_slots", {
+    p_from: from,
+    p_to: to,
+  });
+  if (error) throw error;
+  return data.map((row: DaySlotRow) => ({
+    eaterId: row.eater_id,
+    date: row.date,
+    slot: Slot.parse(row.slot),
+    state: row.state,
+    kcal: row.kcal,
+    proteinG: row.protein_g,
+    plannedKcal: row.planned_kcal,
+    plannedProteinG: row.planned_protein_g,
+    missingCount: row.missing_count,
+  }));
 }

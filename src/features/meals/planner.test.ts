@@ -5,7 +5,6 @@ import {
   PlannedMealInput as Shape,
 } from "@/domain/plan";
 import { addDays, planDates } from "@/lib/dates";
-import { PRODUCTS, RECIPES } from "../../../tests/database/sample";
 import {
   findDishes,
   joinMeal,
@@ -21,6 +20,7 @@ import {
 import {
   A1,
   A2,
+  ALL_FOODS,
   DISHES,
   dish,
   eaters,
@@ -29,6 +29,7 @@ import {
   nextId,
   planning,
   plate,
+  RECIPES,
   stored,
   TEEN,
 } from "./test/sample";
@@ -74,7 +75,7 @@ describe("filling days", () => {
   it("gives every person their day: calories inside the range, the lowest amount for the teen", () => {
     const made = planOpen(
       planning({
-        dishes: Object.values(DISHES).filter((d) => d !== DISHES.soup),
+        dishes: Object.values(DISHES).filter((d) => d !== DISHES.light),
       }),
       nothing,
       everyMeal(5),
@@ -99,7 +100,7 @@ describe("filling days", () => {
 
   it("gives dinner the dish when there is only one, and leaves the rest open", () => {
     const made = planOpen(
-      planning({ dishes: [DISHES.stew] }),
+      planning({ dishes: [DISHES.onePot] }),
       nothing,
       everyMeal(1),
     );
@@ -110,7 +111,7 @@ describe("filling days", () => {
     expect(planOpen(planning({ dishes: [] }), nothing, everyMeal(2))).toEqual(
       [],
     );
-    const archived = { ...DISHES.stew, isArchived: true };
+    const archived = { ...DISHES.onePot, isArchived: true };
     expect(
       planOpen(planning({ dishes: [archived] }), nothing, everyMeal(2)),
     ).toEqual([]);
@@ -118,14 +119,14 @@ describe("filling days", () => {
 
   it("keeps clear of dishes that are planned already", () => {
     const tomorrow = stored(
-      planMeal(planning(), nothing, { ...at("stew", "dinner"), date: DAY }),
+      planMeal(planning(), nothing, { ...at("onePot", "dinner"), date: DAY }),
     );
     const [dinner] = planOpen(
-      planning({ dishes: [DISHES.stew, DISHES.pasta] }),
+      planning({ dishes: [DISHES.onePot, DISHES.almostKnown] }),
       { ...nothing, meals: [tomorrow] },
       [{ date: addDays(DAY, 1), slot: "dinner" }],
     );
-    expect(dinner?.title).toBe("Tomato pasta");
+    expect(dinner?.title).toBe(DISHES.almostKnown.recipe.title);
   });
 
   it("never offers what somebody does not want for a while, also when nothing else is left", () => {
@@ -135,10 +136,10 @@ describe("filling days", () => {
         reaction: "dislike",
         from: DAY,
         until: addDays(DAY, 30),
-        recipeId: DISHES.stew.recipe.id,
+        recipeId: DISHES.onePot.recipe.id,
       },
     ];
-    const data = planning({ dishes: [DISHES.stew], reactions: dislikes });
+    const data = planning({ dishes: [DISHES.onePot], reactions: dislikes });
     const dinner = { date: DAY, slot: "dinner" as const };
     expect(planOpen(data, nothing, [dinner])).toEqual([]);
     expect(suggestions(data, nothing, { ...dinner, meal: null })).toEqual([]);
@@ -163,7 +164,7 @@ describe("filling days", () => {
     const lunch = planMeal(
       planning({ usual: teenOnly }),
       nothing,
-      at("stew", "lunch"),
+      at("onePot", "lunch"),
     );
     expect(lunch.eaters.map((e) => e.status)).toEqual([
       "eating",
@@ -211,7 +212,7 @@ describe("one plate", () => {
         missingCount: 0,
       }));
     const dinner = (daySlots: Planning["daySlots"]) =>
-      planMeal(planning({ daySlots }), nothing, at("stew", "dinner"));
+      planMeal(planning({ daySlots }), nothing, at("onePot", "dinner"));
     const small = dinner(lunch(200, 10));
     const usual = dinner([]);
     const big = dinner(lunch(1400, 60));
@@ -229,32 +230,29 @@ describe("one plate", () => {
         nothing,
         [],
         [
-          { ...at("chicken", "dinner"), slot: "dinner" },
+          { ...at("threeParts", "dinner"), slot: "dinner" },
           { ...at(lunch, "lunch"), slot: "lunch" },
         ],
       ).find((plan) => plan.slot === "dinner");
-    const light = dinner("soup");
-    const heavy = dinner("stew");
+    const light = dinner("light");
+    const heavy = dinner("onePot");
     if (!light || !heavy) throw new Error("no dinner");
     expect(plate(light, A2).kcal).toBeGreaterThan(plate(heavy, A2).kcal + 50);
   });
 
   it("does not grow because another dish that day has no nutrition", () => {
-    const mystery = dish(
-      RECIPES.stew,
-      Object.keys(PRODUCTS) as (keyof typeof PRODUCTS)[],
-    );
+    const mystery = dish(RECIPES.onePot, ALL_FOODS);
     const data = planning({ dishes: [...Object.values(DISHES), mystery] });
     const lunch = planMeal(data, nothing, {
-      ...at("stew", "lunch"),
+      ...at("onePot", "lunch"),
       recipeId: mystery.recipe.id,
     });
     const after = planMeal(
       data,
       { eaters, meals: [stored(lunch)] },
-      at("chicken", "dinner"),
+      at("threeParts", "dinner"),
     );
-    const usual = planMeal(data, nothing, at("chicken", "dinner"));
+    const usual = planMeal(data, nothing, at("threeParts", "dinner"));
     for (const { id } of eaters)
       expect(grams(after, id)).toEqual(grams(usual, id));
   });
@@ -263,7 +261,7 @@ describe("one plate", () => {
     const data = planning({
       targets: planning().targets.filter((t) => t.eaterId !== A2),
     });
-    const plan = planMeal(data, nothing, at("stew", "dinner"));
+    const plan = planMeal(data, nothing, at("onePot", "dinner"));
     expect(grams(plan, A2)).toEqual([538]); // 2150 g for 4
     expect(plan.boosters.filter((b) => b.eaterId === A2)).toEqual([]);
     expect(grams(plan, A1)[0]).toBeGreaterThan(600);
@@ -279,9 +277,9 @@ describe("one plate", () => {
       kcalMax: 1700,
       proteinG: 80,
     });
-    const today = planMeal(data, nothing, at("pasta", "dinner"));
+    const today = planMeal(data, nothing, at("almostKnown", "dinner"));
     const tomorrow = planMeal(data, nothing, {
-      ...at("pasta", "dinner"),
+      ...at("almostKnown", "dinner"),
       date: addDays(DAY, 1),
     });
     expect(plate(tomorrow, A1).kcal).toBeLessThan(plate(today, A1).kcal * 0.8);
@@ -301,20 +299,18 @@ describe("one plate", () => {
       planMeal(
         planning({ reactions }),
         nothing,
-        at("pasta", "dinner"),
+        at("almostKnown", "dinner"),
       ).boosters.map((b) => b.productId);
-    expect(sides([])).toContain(IDS.yogurt);
-    expect(sides(noDairy)).not.toContain(IDS.yogurt);
+    expect(sides([])).toContain(IDS.cream);
+    expect(sides(noDairy)).not.toContain(IDS.cream);
     expect(sides(noDairy)).not.toContain(IDS.milk);
   });
 });
 
 describe("food without nutrition never blocks a plan and never makes odd portions", () => {
-  const all = Object.keys(PRODUCTS) as (keyof typeof PRODUCTS)[];
-
   it("a dish with no nutrition at all: one ordinary serving each, nothing on top", () => {
     for (const recipe of Object.values(RECIPES)) {
-      const mystery = dish(recipe, all);
+      const mystery = dish(recipe, ALL_FOODS);
       const plan = planMeal(planning({ dishes: [mystery] }), nothing, {
         newId: nextId(),
         date: DAY,
@@ -329,30 +325,30 @@ describe("food without nutrition never blocks a plan and never makes odd portion
     }
   });
 
-  it("a stew whose meat has no nutrition is not blown up to make up for it", () => {
-    const mystery = dish(RECIPES.stew, ["beef", "beans"]);
+  it("a pot whose meat has no nutrition is not blown up to make up for it", () => {
+    const mystery = dish(RECIPES.onePot, ["meat", "pulses"]);
     const plan = planMeal(planning({ dishes: [mystery] }), nothing, {
-      ...at("stew", "dinner"),
+      ...at("onePot", "dinner"),
       recipeId: mystery.recipe.id,
     });
     expect(grams(plan, A1)).toEqual([538]);
   });
 
-  it("a few basil leaves do not count: the pasta is still sized by person", () => {
-    const plan = planMeal(planning(), nothing, at("pasta", "dinner"));
+  it("a few leaves do not count: the dish is still sized by person", () => {
+    const plan = planMeal(planning(), nothing, at("almostKnown", "dinner"));
     expect(plan.components[0]?.missingCount).toBe(1);
     expect(grams(plan, A1)[0]).not.toBe(grams(plan, A2)[0]);
   });
 
-  it("a salad without nutrition next to chicken and rice: chicken and rice are still sized", () => {
-    const partly = dish(RECIPES.chickenRice, [
-      "tomato",
-      "cucumber",
-      "feta",
-      "oliveOil",
+  it("one part without nutrition: the other parts are still sized by person", () => {
+    const partly = dish(RECIPES.threeParts, [
+      "juicy",
+      "green",
+      "cheese",
+      "oil",
     ]);
     const plan = planMeal(planning({ dishes: [partly] }), nothing, {
-      ...at("chicken", "dinner"),
+      ...at("threeParts", "dinner"),
       recipeId: partly.recipe.id,
     });
     expect(grams(plan, A1)[1]).not.toBe(grams(plan, A2)[1]);
@@ -369,7 +365,7 @@ describe("food without nutrition never blocks a plan and never makes odd portion
       const dishes = Object.values(RECIPES).map((recipe) => {
         const one = dish(
           recipe,
-          all.filter(() => random() < 0.4),
+          ALL_FOODS.filter(() => random() < 0.4),
         );
         for (const part of one.recipe.parts) {
           if (random() < 0.1) part.cookedG = 0;
@@ -401,7 +397,7 @@ describe("food without nutrition never blocks a plan and never makes odd portion
   });
 
   it("the shape itself refuses NaN, Infinity and nothing cooked", () => {
-    const plan = planMeal(planning(), nothing, at("stew", "dinner"));
+    const plan = planMeal(planning(), nothing, at("onePot", "dinner"));
     const [part] = plan.components;
     for (const broken of [Number.NaN, Number.POSITIVE_INFINITY, -1])
       for (const key of ["kcal", "proteinG", "cookedG", "batchFactor"] as const)
@@ -445,8 +441,8 @@ describe("a recipe part", () => {
   });
 
   it("keeps whole eggs on every plate", () => {
-    const plan = planMeal(planning(), nothing, at("eggs", "breakfast"));
-    const part = plan.components.find((c) => c.name === "Eggs");
+    const plan = planMeal(planning(), nothing, at("pieces", "breakfast"));
+    const part = plan.components.find((c) => c.name === "Pieces");
     for (const portion of plan.portions.filter(
       (p) => p.position === part?.position,
     ))
@@ -455,7 +451,9 @@ describe("a recipe part", () => {
 });
 
 describe("somebody comes back to the table", () => {
-  const three = stored(planMeal(planning(), nothing, at("chicken", "dinner")));
+  const three = stored(
+    planMeal(planning(), nothing, at("threeParts", "dinner")),
+  );
   const without = (who: string) => {
     // What cancel_for_eater() leaves behind.
     const { plan } = three;
@@ -539,7 +537,9 @@ describe("somebody comes back to the table", () => {
 });
 
 describe("choosing another dish", () => {
-  const dinner = stored(planMeal(planning(), nothing, at("chicken", "dinner")));
+  const dinner = stored(
+    planMeal(planning(), nothing, at("threeParts", "dinner")),
+  );
 
   it("offers dishes for that meal only, best first, and repeats only when nothing else is left", () => {
     const names = suggestions(
@@ -548,10 +548,10 @@ describe("choosing another dish", () => {
       { date: DAY, slot: "dinner", meal: dinner },
     ).map((d) => d.recipe.title);
     expect(names).toHaveLength(4);
-    expect(names).not.toContain("Eggs on toast");
+    expect(names).not.toContain(DISHES.pieces.recipe.title);
     const other = stored(
       planMeal(planning(), nothing, {
-        ...at("stew", "dinner"),
+        ...at("onePot", "dinner"),
         date: addDays(DAY, 2),
       }),
     );
@@ -560,7 +560,7 @@ describe("choosing another dish", () => {
       { ...nothing, meals: [dinner, other] },
       { date: DAY, slot: "dinner", meal: dinner },
     ).map((d) => d.recipe.title);
-    expect(again.at(-1)).toBe("Beef and bean stew");
+    expect(again.at(-1)).toBe(DISHES.onePot.recipe.title);
   });
 
   it("keeps the id, says what was on the screen, and keeps absent people absent", () => {
@@ -573,7 +573,7 @@ describe("choosing another dish", () => {
     const plan = planMeal(
       planning(),
       { eaters, meals: [meal] },
-      { ...at("stew", "dinner"), meal },
+      { ...at("onePot", "dinner"), meal },
     );
     expect(plan.id).toBe(meal.plan.id);
     expect(plan.expected).toEqual({
@@ -600,7 +600,7 @@ describe("choosing another dish", () => {
     const plan = planMeal(
       planning(),
       { eaters, meals: [out] },
-      { ...at("stew", "dinner"), meal: out },
+      { ...at("onePot", "dinner"), meal: out },
     );
     expect(plan.eaters.every((e) => e.status === "eating")).toBe(true);
     expect(plan.expected?.status).toBe("cancelled");
@@ -615,7 +615,7 @@ describe("choosing another dish", () => {
       isAway: true,
       estimate: null,
     }));
-    const plan = planMeal(planning({ usual }), nothing, at("stew", "dinner"));
+    const plan = planMeal(planning({ usual }), nothing, at("onePot", "dinner"));
     expect(plan.eaters.every((e) => e.status === "eating")).toBe(true);
   });
 
@@ -640,15 +640,15 @@ describe("choosing another dish", () => {
   });
 
   it("finds saved recipes by any part of the name, in any order, without accents", () => {
-    const zurek = { ...dish(RECIPES.soup), shortTitle: "Żurek z białą" };
-    const data = planning({ dishes: [...Object.values(DISHES), zurek] });
+    const accented = { ...dish(RECIPES.light), shortTitle: "Żółta papryka" };
+    const data = planning({ dishes: [...Object.values(DISHES), accented] });
     const titles = (text: string) =>
       findDishes(data, text).map((d) => d.shortTitle ?? d.recipe.title);
-    expect(titles("bean stew")).toEqual(["Beef and bean stew"]);
-    expect(titles("rice chick")).toEqual(["Chicken, rice and salad"]);
-    expect(titles("zurek biala")).toEqual(["Żurek z białą"]);
+    expect(titles("delta pot")).toEqual([DISHES.onePot.recipe.title]);
+    expect(titles("beta alph")).toEqual([DISHES.threeParts.recipe.title]);
+    expect(titles("papryka zolta")).toEqual(["Żółta papryka"]);
     expect(titles("tacos")).toEqual([]);
-    const archived = { ...dish(RECIPES.soup), isArchived: true };
-    expect(findDishes(planning({ dishes: [archived] }), "soup")).toEqual([]);
+    const archived = { ...dish(RECIPES.light), isArchived: true };
+    expect(findDishes(planning({ dishes: [archived] }), "zeta")).toEqual([]);
   });
 });

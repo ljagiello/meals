@@ -6,7 +6,12 @@ import {
   type RecipePart,
 } from "@/domain/build-meal";
 import { SLOTS, type Slot } from "@/domain/drafts";
-import { guessMeal, type MealGuess, PlannedMealInput } from "@/domain/plan";
+import {
+  guessMeal,
+  type MealGuess,
+  PlannedMealInput,
+  TypedMeal,
+} from "@/domain/plan";
 import {
   type Booster,
   type DayTarget,
@@ -22,7 +27,14 @@ import {
 } from "@/domain/rotation";
 import type { IsoDate } from "@/lib/dates";
 import type { Eater } from "@/lib/household";
-import { EATING_OUT, isEveryoneOut, type Meal, mealAt, seen } from "./meal";
+import {
+  EATING_OUT,
+  type EstimatedMeal,
+  isEveryoneOut,
+  type Meal,
+  mealAt,
+  seen,
+} from "./meal";
 
 /** One saved recipe: what the rotation needs, what the portions need, and what a row shows. */
 export type Dish = {
@@ -472,6 +484,46 @@ export function planWithoutRecipe(
     portions: [],
     boosters: [],
   });
+}
+
+/**
+ * One person ate a dish from the recipes while the others had something else: an ordinary plate of it. Where food has no nutrition,
+ * a normal meal counts if it is more than what is known. null = no numbers and no target.
+ */
+export function plateOfDish(
+  planning: Planning,
+  { eaters, meals }: Pick<Situation, "eaters" | "meals">,
+  at: { date: IsoDate; slot: Slot; recipeId: string; eaterId: string },
+): EstimatedMeal | null {
+  const { date, slot, eaterId } = at;
+  const dish = dishOf(planning, at.recipeId);
+  if (!dish) return null;
+  const seats = [{ eaterId, away: false, estimate: null }];
+  const known = meals.filter((m) => !isEveryoneOut(m)).map((m) => m.plan);
+  const plan = buildMeal({
+    id: at.recipeId,
+    date,
+    slot,
+    recipe: dish.recipe,
+    diners: dinersFor(planning, eaters, date, slot, seats, known),
+    boosters: [],
+    expected: null,
+  });
+  const sum = { kcal: 0, proteinG: 0, carbsG: 0, fatG: 0 };
+  for (const { position, grams } of plan.portions) {
+    const part = plan.components.find((c) => c.position === position);
+    if (!part) continue;
+    sum.kcal += (part.kcal * grams) / 100;
+    sum.proteinG += (part.proteinG * grams) / 100;
+    sum.carbsG += ((part.carbsG + part.fiberG) * grams) / 100; // as printed on a label
+    sum.fatG += (part.fatG * grams) / 100;
+  }
+  const name = dish.recipe.title.slice(0, 160);
+  const normal = sizedMeal(planning, eaterId, date, slot, "normal", name);
+  const isPartial = plan.components.some((c) => c.missingCount > 0);
+  if (sum.kcal <= 0 || (isPartial && normal && normal.kcal > sum.kcal))
+    return normal;
+  return TypedMeal.parse({ name, source: "typed", ...sum });
 }
 
 /**

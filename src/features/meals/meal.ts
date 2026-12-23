@@ -6,9 +6,12 @@ import {
   MealGuess,
   type MealSeen,
   PlannedMealInput,
+  type TypedMeal,
 } from "@/domain/plan";
 import type { IsoDate } from "@/lib/dates";
 
+/** A guess, or numbers that were typed in: what stands for a meal nobody planned here. */
+export type EstimatedMeal = MealGuess | z.infer<typeof TypedMeal>;
 /** What one person really ate, as recorded. Nobody has to record anything: no record means "as planned". */
 export type EatenRecord = Pick<IntakeEntry, "eaterId" | "status" | "title"> & {
   note: string | null;
@@ -18,8 +21,8 @@ export type EatenRecord = Pick<IntakeEntry, "eaterId" | "status" | "title"> & {
     productId: string | null;
     grams: number | null;
     kcal: number | null;
-    /** The whole guess or the typed numbers, so that Undo can record them again. */
-    estimate: IntakeEntry["items"][number] | null;
+    /** The whole guess, so that Undo can record it again. */
+    estimate: EstimatedMeal | null;
   }[];
 };
 
@@ -135,7 +138,7 @@ export type MealRow = {
   }[];
 };
 
-const estimateOf = (item: Item): EatenRecord["items"][number]["estimate"] => {
+const estimateOf = (item: Item): EstimatedMeal | null => {
   if (item.kind !== "estimate" || item.kcal === null || item.protein_g === null)
     return null;
   if (item.source === "typed" || item.kcal_low === null)
