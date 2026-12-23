@@ -9,7 +9,7 @@ import { useHousehold } from "@/lib/household";
 import { AddField } from "@/ui/field";
 import { CheckRow, Choices } from "@/ui/row";
 import { join, recordEaten } from "./changes";
-import { type Ate, howOf, isOut, sizeOf } from "./eaten";
+import { type Ate, ateOut, howOf, isOut, sizeOf } from "./eaten";
 import { EATING_OUT, type EstimatedMeal, type Meal } from "./meal";
 import {
   type Dish,
@@ -159,7 +159,11 @@ export function PersonAte({
               <CheckRow
                 key={option.label}
                 role="radio"
-                checked={option.ate.how === ate.how}
+                checked={
+                  option.ate.how === "out"
+                    ? ateOut(ate)
+                    : option.ate.how === ate.how
+                }
                 onToggle={() => say(option.ate, option.words)}
               >
                 {option.label}
@@ -170,7 +174,7 @@ export function PersonAte({
                 Ate here
               </CheckRow>
             ) : null}
-            {ate.how === "other" ? (
+            {ate.how === "other" && !ateOut(ate) ? (
               <CheckRow role="radio" checked onToggle={onDone}>
                 {ate.title}
               </CheckRow>

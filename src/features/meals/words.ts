@@ -2,7 +2,7 @@
 import type { Slot } from "@/domain/drafts";
 import type { IsoDate } from "@/lib/dates";
 import type { Eater } from "@/lib/household";
-import { type Ate, howOf, isOut } from "./eaten";
+import { type Ate, ateOut, howOf, isOut } from "./eaten";
 import { isEveryoneOut, type Meal } from "./meal";
 import { type UsualMeal, usuallyAway } from "./planner";
 
@@ -83,7 +83,7 @@ export function remarks(
 ): string {
   const said = eaters.flatMap(({ id, name }) => {
     const ate = howOf(meal, id);
-    return ate && ate.how !== "out" ? [{ name, word: WORD[ate.how] }] : [];
+    return ate && !ateOut(ate) ? [{ name, word: WORD[ate.how] }] : [];
   });
   if (said.length === 0) return exceptions(meal, eaters, usual);
   const names = everybody(said, eaters)
@@ -99,6 +99,6 @@ export function remarks(
 export function ateWords(meal: Meal, eaterId: string): string {
   const ate = howOf(meal, eaterId);
   if (!ate) return isOut(meal, eaterId) ? "ate out" : "as planned";
-  if (ate.how === "other") return ate.title;
-  return ate.how === "out" ? "ate out" : WORD[ate.how];
+  if (ateOut(ate)) return "ate out";
+  return ate.how === "other" ? ate.title : WORD[ate.how];
 }

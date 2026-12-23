@@ -5,7 +5,12 @@ import {
   type MealGuess,
   type PlannedMealInput,
 } from "@/domain/plan";
-import type { EatenRecord, EstimatedMeal, Meal } from "./meal";
+import {
+  EATING_OUT,
+  type EatenRecord,
+  type EstimatedMeal,
+  type Meal,
+} from "./meal";
 
 /** What was said about one person. "planned" and "out" need no record: that is how the meal was planned. A guess of null counts as an ordinary meal once the person has a target. */
 export type Ate =
@@ -140,6 +145,10 @@ export function howOf(meal: Meal, eaterId: string): Ate | null {
         : { how: "out" };
   }
 }
+
+/** Ate out, with or without a word about how big that meal was. */
+export const ateOut = (ate: Ate): boolean =>
+  ate.how === "out" || (ate.how === "other" && ate.title === EATING_OUT);
 
 /** The record as it will be, so that the screen can show it at once. */
 export const recordFrom = (meal: Meal, entry: IntakeEntry): EatenRecord => ({

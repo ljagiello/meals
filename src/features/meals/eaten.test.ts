@@ -1,0 +1,174 @@
+import { describe, expect, it } from "vitest";
+import {
+  type Ate,
+  entryAgain,
+  entryFor,
+  howOf,
+  recordFrom,
+  sizeOf,
+} from "./eaten";
+import { EATING_OUT, type Meal } from "./meal";
+import { leaveMeal, planMeal } from "./planner";
+import {
+  A1,
+  A2,
+  DISHES,
+  eaters,
+  grams,
+  nextId,
+  planning,
+  stored,
+  TEEN,
+} from "./test/sample";
+import { ateWords, remarks } from "./words";
+
+const TODAY = "2026-12-22";
+const meal = stored(
+  planMeal(
+    planning(),
+    { eaters, meals: [] },
+    {
+      newId: nextId(),
+      date: TODAY,
+      slot: "dinner",
+      recipeId: DISHES.threeParts.recipe.id,
+      meal: null,
+    },
+  ),
+);
+const GUESS = {
+  name: "Test",
+  source: "size",
+  kcalLow: 500,
+  kcal: 700,
+  kcalHigh: 900,
+  proteinLow: 20,
+  proteinG: 30,
+  proteinHigh: 40,
+  missingCount: 0,
+} as const;
+const outMeal = stored(leaveMeal(meal.plan, TEEN, GUESS));
+
+/** The same meal after these people said what they ate. */
+const told = (from: Meal, said: Record<string, Ate>): Meal => ({
+  ...from,
+  records: Object.entries(said).flatMap(([id, ate]) => {
+    const entry = entryFor(from, id, ate);
+    return entry ? [recordFrom(from, entry)] : [];
+  }),
+});
+
+describe("what somebody ate", () => {
+  it("less is 0.7 and more is 1.5 of every part and side on the own plate", () => {
+    const side = { eaterId: A1, productId: nextId(), grams: 200 };
+    const withSide = stored({ ...meal.plan, boosters: [side] });
+    for (const [how, factor] of [
+      ["less", 0.7],
+      ["more", 1.5],
+    ] as const) {
+      const entry = entryFor(withSide, A1, { how });
+      const mine = [...grams(withSide.plan, A1), side.grams];
+      expect(mine.length).toBe(4);
+      expect(entry?.status).toBe("changed");
+      expect(entry?.items.map((i) => "grams" in i && i.grams)).toEqual(
+        mine.map((g) => expect.closeTo(g * factor, 1)),
+      );
+    }
+  });
+
+  it("cannot be written before the parts of the meal are known", () => {
+    expect(entryFor({ ...meal, partIds: {} }, A1, { how: "less" })).toBeNull();
+    expect(entryFor({ ...meal, partIds: {} }, A1, { how: "nothing" })).toEqual({
+      eaterId: A1,
+      status: "skipped",
+      title: null,
+      note: null,
+      items: [],
+    });
+  });
+
+  it("comes back in the same words, and Undo writes the very same record", () => {
+    const all: Ate[] = [
+      { how: "less" },
+      { how: "more" },
+      { how: "nothing" },
+      { how: "other", title: "Test bowl", guess: GUESS },
+      { how: "other", title: "Test bowl", guess: null },
+    ];
+    for (const ate of all) {
+      const now = told(meal, { [A1]: ate });
+      const [record] = now.records;
+      expect(howOf(now, A1)).toEqual(ate);
+      expect(record && entryAgain(now, record)).toEqual(
+        entryFor(meal, A1, ate),
+      );
+    }
+  });
+
+  it("says nothing about somebody who ate as planned, or whom nobody asked", () => {
+    expect(howOf(meal, A1)).toBeNull();
+    expect(howOf(told(meal, { [A1]: { how: "planned" } }), A1)).toBeNull();
+    expect(ateWords(meal, A1)).toBe("as planned");
+  });
+
+  it("keeps the usual size of somebody who was out", () => {
+    expect(entryFor(outMeal, TEEN, { how: "out" })).toEqual({
+      eaterId: TEEN,
+      status: "elsewhere",
+      title: null,
+      note: null,
+      items: [GUESS],
+    });
+  });
+
+  it("does not write a record again whose part is gone from the meal", () => {
+    const [record] = told(meal, { [A1]: { how: "less" } }).records;
+    const gone = { ...meal, partIds: {} };
+    expect(record && entryAgain(gone, record)).toBeNull();
+  });
+
+  it("recognizes the three sizes, and an unknown amount as a normal one", () => {
+    const sizes = {
+      small: { ...GUESS, kcal: 490 },
+      normal: GUESS,
+      big: { ...GUESS, kcal: 1050 },
+    };
+    expect(sizeOf(sizes.small, sizes)).toBe("small");
+    expect(sizeOf(sizes.big, sizes)).toBe("big");
+    expect(sizeOf(null, sizes)).toBe("normal");
+    expect(sizeOf({ kcal: 600 }, sizes)).toBeNull();
+  });
+});
+
+describe("the words next to a meal", () => {
+  const note = (now: Meal) => remarks(now, eaters, []);
+  it("only says what was different", () => {
+    expect(note(meal)).toBe("");
+    expect(note(told(meal, { [TEEN]: { how: "more" } }))).toBe("Teen more");
+    expect(
+      note(told(meal, { [A1]: { how: "less" }, [A2]: { how: "less" } })),
+    ).toBe("Adult 1 and Adult 2 less");
+    expect(
+      note(told(meal, { [A1]: { how: "less" }, [A2]: { how: "nothing" } })),
+    ).toBe("Adult 1 and Adult 2");
+    expect(note(outMeal)).toBe("Teen out");
+  });
+
+  it("names nobody when it was everybody", () => {
+    const everybody = (how: "less" | "nothing"): Record<string, Ate> => ({
+      [A1]: { how },
+      [A2]: { how },
+      [TEEN]: { how: "less" },
+    });
+    expect(note(told(meal, everybody("less")))).toBe("everyone less");
+    expect(note(told(meal, everybody("nothing")))).toBe("everyone");
+  });
+
+  it("somebody who ate out still did after saying how big that meal was", () => {
+    const now = told(outMeal, {
+      [TEEN]: { how: "other", title: EATING_OUT, guess: GUESS },
+    });
+    expect(ateWords(now, TEEN)).toBe("ate out");
+    expect(note(now)).toBe("Teen out");
+  });
+});

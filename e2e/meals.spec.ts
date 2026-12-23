@@ -72,6 +72,7 @@ test.beforeEach(async ({ context }) => {
       .not("household_id", "is", null)
       .throwOnError();
   await db.from("recipes").delete().like("title", "Test: %").throwOnError();
+  await db.from("products").delete().like("name", "Test food %").throwOnError();
   // The sample targets start today. Here they hold for the days before, too.
   await db
     .from("eater_targets")
@@ -521,11 +522,12 @@ const nameOfRecipe = (id: string | null) => {
   const found = one(planning.dishes.find((d) => d.recipe.id === id));
   return found.shortTitle ?? found.recipe.title;
 };
-/** Another dish of the open sheet: the first one that is not chosen. */
-async function otherName(page: Page) {
+/** Another dish of the open sheet: the first one that is not chosen, and not `but`. */
+async function otherName(page: Page, but?: string) {
   const free = sheet(page).locator('[role="radio"][aria-checked="false"]');
   await expect(free.nth(1)).toBeVisible();
-  return one(await free.first().locator(".what").textContent());
+  const names = await free.locator(".what").allTextContents();
+  return one(names.find((name) => name !== but));
 }
 const SMALL = { width: 360, height: 640 };
 /** On this phone and on a small one. */
@@ -784,6 +786,7 @@ test.describe("Meals", () => {
         },
       })
       .throwOnError();
+    const before = await mealOn(today);
     await page.goto(HOME);
     await page.getByRole("button", { name: "Change dinner" }).click();
     await sheet(page).getByRole("textbox").fill("nobody knows");
@@ -795,9 +798,9 @@ test.describe("Meals", () => {
     expect(plan.components.map((c) => [c.cookedG, c.kcal])).toEqual([[750, 0]]);
     expect(plan.boosters).toEqual([]);
     await undo(page);
-    await expect(dish(page, title)).toHaveCount(0);
-    await db.from("recipes").delete().eq("title", title).throwOnError();
-    await db.from("products").delete().eq("id", product).throwOnError();
+    // It stays on the list, to be chosen again.
+    await expect(dish(page, title)).not.toBeChecked();
+    expect((await mealOn(today)).plan.recipeId).toBe(before.plan.recipeId);
   });
 
   test("a write that is refused for good puts the old dish back", async ({
@@ -996,6 +999,13 @@ test.describe("Earlier meals", () => {
     await expect(person(page, who.name)).toContainText("ate out");
     await person(page, who.name).click();
     await looksRight(page);
+    // How big that meal was changes nothing about where it was.
+    await dish(page, "small").click();
+    await expect(toast(page)).toContainText("small meal");
+    await expect(person(page, who.name)).toContainText("ate out");
+    await person(page, who.name).click();
+    await expect(dish(page, "Ate out")).toBeChecked();
+    await expect(dish(page, "small")).toBeChecked();
     await dish(page, "Ate here").click();
     await expect(person(page, who.name)).toContainText("as planned");
   });
@@ -1090,6 +1100,7 @@ test.describe("two phones", () => {
     page,
     secondPhone,
   }) => {
+    const original = await mealOn(day(1));
     await page.goto(HOME);
     await rowOf(page, day(1), "dinner").click();
     const first = await otherName(page);
@@ -1099,7 +1110,8 @@ test.describe("two phones", () => {
     await secondPhone.goto(HOME);
     await rowOf(secondPhone, day(1), "dinner").click();
     await expect(dish(secondPhone, first)).toBeChecked();
-    const second = await otherName(secondPhone);
+    // Not the dish from before: putting that back is what Undo wants, too.
+    const second = await otherName(secondPhone, nameOf(original));
     await dish(secondPhone, second).click();
     await expect(toast(secondPhone)).toContainText(second);
 
