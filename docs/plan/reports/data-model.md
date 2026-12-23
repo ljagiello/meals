@@ -4,7 +4,7 @@ What is stored, the rules behind it, and what every button calls. If this page a
 
 | File | Content |
 |---|---|
-| `supabase/migrations/*.sql` | 29 tables, 4 views, 46 functions for the app, access rules, Realtime. They run in the order of their names |
+| `supabase/migrations/*.sql` | 29 tables, 4 views, 47 functions for the app, access rules, live updates. They run in the order of their names |
 | `src/domain/drafts.ts` | Shapes for products, recipes and stock: `*Draft` (what the AI fills in, as printed) and `*Input` (reviewed and saved) |
 | `src/domain/plan.ts` | Shapes for planning, eating and first-run setup; the Small, Normal and Big guess |
 | `src/domain/rpc.ts` | Turns those shapes into the JSON the database functions read. The only place that knows both spellings |
@@ -72,6 +72,7 @@ erDiagram
 
 **What the names do not tell**
 - `eaters.user_id` is the account of that person. The first setup sets it for the adult who does it, "Which one are you?" for the other one. It is empty for somebody without a login.
+- `recipes.version` changes with every save of the recipe (section 3).
 - `usual_meals.size` keeps Small, Normal or Big. The numbers next to it follow that person's calorie target.
 - `shopping_items`: `suggested_store_id` pins the store the line came with. `before_g`, `frozen_g` and `stock_before` are what an untick needs.
 - `shopping_lists.answers` remembers each "Buy" and "I already have this" by the id of the tap, so that an answer can be sent twice and undone.
@@ -126,6 +127,7 @@ All are Postgres functions called with `rpc()`. They run as the signed-in user, 
 | Cancel for everyone | `cancel_meal(id, seen)` | `cancelled` again |
 | Cancel for one person | `cancel_for_eater(id, seen, person, guess)` | `cancelled` again. Less is cooked, but never less than what is on the other plates. If the meal eats leftovers, the meal they come from gets smaller too, as long as that one is still ahead and not weighed. The last person leaving cancels the meal |
 | Pot weighed | `weigh_component(id, grams, remember)` | Same. With `remember` (the default) the recipe keeps the cooked weight for next time |
+| Undo of that | `undo_weight(id, was)` | Same. The pot, the plates and the weight the recipe remembers go back to `was`: `{cooked_g, is_weighed, remembered_g}` |
 
 **What was eaten**
 
@@ -165,7 +167,7 @@ All are Postgres functions called with `rpc()`. They run as the signed-in user, 
 | Action | Function | Answer, and what a second tap does |
 |---|---|---|
 | New food | `save_product(food)` | Its id. Sent again, it changes nothing |
-| Save a recipe | `save_recipe(recipe, id)` | Its id, the same one again. Parts keep their ids, so planned meals stay linked |
+| Save a recipe | `save_recipe(recipe, id)` | Its id, the same one again. Parts keep their ids, so planned meals stay linked. From the editor it is refused if somebody else saved the recipe meanwhile; see below |
 | After that | `refresh_planned_nutrition(recipes)` | Ids of the planned meals from today on whose numbers were copied again. Portions stay as they are; `resize_meals` changes those |
 | Better macros for a product | `set_product_nutrition(food, source, numbers, ref, force)` | `true` again. `false` if the source is weaker than the one there, unless `force`. It refreshes planned meals by itself |
 | Link pasted: do we have it? | `find_recipe_by_url(address)` | Id and title of saved recipes from that page, without archived ones |
@@ -196,6 +198,12 @@ All are Postgres functions called with `rpc()`. They run as the signed-in user, 
 - **The phone must always send `bought`.** Without it, a tick buys what the line shows at that moment, and one that is sent again after the plan grew buys twice.
 - `store` is the shop whose heading the line stood under. It is remembered for the product. A tick also saves shop and time (`at`) in `shopping_visits`, for "<name> is here".
 - `to_freezer` and `pack` exist, but the Shopping page does not send them; it uses `freeze_item`.
+
+**Two people change one recipe.** Every save gives the recipe a new `version`.
+- The editor sends `seen_version`, the version its changes started from, and `version`, made on the phone once for all changes until they are saved. So the same save can be sent twice.
+- If the recipe has another version by then, nothing is written. The editor shows the other version and keeps yours one tap away.
+- Without `seen_version` nothing is compared: imports and the starting recipes.
+- The weight of a pot stays while its part is made of the same food, also if it was weighed during the editing. Weighing, removing a recipe and new macros do not change the version.
 
 **`seen` is the meal as the phone showed it:** recipe, title, date and slot. The recipe alone is not enough: when two dinners trade places, each keeps its id and its recipe, so an old screen could confirm a dish on the wrong day.
 
@@ -228,7 +236,8 @@ All are Postgres functions called with `rpc()`. They run as the signed-in user, 
 | `P0001` | Bought meanwhile | `undo_answer` |
 | `P0001` | There is a newer list | `reopen_shopping_list` |
 | `P0010` | The stock has changed since | `undo_answer` |
-| `P0002` | The line, list, shop, food, recipe, import, part or person is gone, or not this household's | `check_item`, `freeze_item`, `move_item`, `undo_answer`, `add_shopping_item` (no open list), `reopen_shopping_list`, `set_food`, `set_usual_meals`, `set_targets`, `save_recipe`, `save_import`, `weigh_component`, `record_intake` (a food in an entry) |
+| `P0010` | Somebody else has changed the recipe since | `save_recipe` |
+| `P0002` | The line, list, shop, food, recipe, import, part or person is gone, or not this household's | `check_item`, `freeze_item`, `move_item`, `undo_answer`, `add_shopping_item` (no open list), `reopen_shopping_list`, `set_food`, `set_usual_meals`, `set_targets`, `save_recipe`, `save_import`, `weigh_component`, `undo_weight`, `record_intake` (a food in an entry) |
 | `22023` | Targets for a past day; or "eaten as planned" without a planned meal | `set_targets`; `record_intake` |
 | `22004` | No date given | `delete_eater_history` |
 | `23505`, message `name taken` | Another food has that name; the detail says which | `set_food` |
@@ -240,8 +249,8 @@ All are Postgres functions called with `rpc()`. They run as the signed-in user, 
 - **`home_check(days)` reads and writes,** so it cannot run as a GET or in a read-only transaction.
 - **Ids come from the client** for people, meals, products, recipes, recipe parts, reactions, hand-written lines, and the taps "Buy" and "I already have this". Parts of a planned meal keep their id when it is saved again.
 - **Undo keeps what someone typed in.** If a hand-made record of the meal remains, it was cooked and stock stays reduced.
-- **Realtime** publishes `planned_meals`, `planned_meal_eaters`, `intake_meals`, `shopping_lists`, `shopping_items`, `shopping_visits` and `stock_items`. An event only means "fetch again". Each of these tables has one random id as its key, because [delete events ignore the access rules](https://supabase.com/docs/guides/realtime/postgres-changes) and carry that key. Weighing a pot and better macros also touch `planned_meals`, so the other phone notices.
-- **One lock per household.** Functions that change plan, stock, list or people take it first, so two phones wait for each other for a moment instead of mixing their changes. `close_shopping_list` needs none, it changes one row. `save_product`, `save_recipe` and `refresh_planned_nutrition` do not take it when they are called on their own.
+- **Live updates:** a trigger on `planned_meals`, `planned_meal_eaters`, `intake_meals`, `shopping_lists`, `shopping_items`, `shopping_visits` and `stock_items` sends the name of the table, and nothing else, to the private Realtime topic `household:<id>`. Once per change and table, after the commit. Only members of that household can listen, and no phone can send. No table is published any more: that way strangers could hear empty events. A message only means "fetch again", and the app also fetches after every reconnect. Weighing a pot and better macros touch `planned_meals`, so the other phone notices.
+- **One lock per household.** Functions that change plan, stock, list or people take it first, so two phones wait for each other for a moment instead of mixing their changes. `close_shopping_list` needs none, it changes one row. `save_product`, `save_recipe` and `refresh_planned_nutrition` do not take it when they are called on their own; of two saves of one recipe, the second waits for the first.
 
 ## 4. Portioning
 
@@ -398,14 +407,15 @@ Without any amounts, "check" is left for the foods a meal needs in bulk, such as
 | Command | What it runs on | What it covers |
 |---|---|---|
 | `pnpm test` | Node | The pure rules in `src/domain` and in each area |
-| `pnpm test:db` | Every migration except the login hooks, in a small Postgres inside Node (PGlite), as a signed-in member, a stranger and without login. The main file runs on Postgres 17 and on 19 | Tables, functions, portions, labels, units and suggestions. **130 of 130 passed** on the committed files on 22 December 2026 |
-| `pnpm test:e2e` | The real local Supabase and the app in a phone-sized browser | Every screen, Realtime between two phones, lost signal, and every function called through the API |
+| `pnpm test:db` | Every migration except the login hooks, in a small Postgres inside Node (PGlite), as a signed-in member, a stranger and without login. The main file runs on Postgres 17 and on 19 | Tables, functions, portions, labels, units and suggestions. |
+| `pnpm test:e2e` | The real local Supabase and the app in a phone-sized browser | Every screen, live updates between two phones and who can hear them, lost signal, and every function called through the API |
 
 CI runs all three on every pull request. It also replays the migrations on an empty database, runs the check of every table there, and compares the generated types with the committed ones.
 
 - **First run:** one test starts with an empty database, loads the migrations, adds a member, runs the setup, plans a meal and confirms it.
 - **Access:** strangers and members of another household read 0 rows and can change or add nothing in all 26 tables with household data. Without login, no table can be read and no function called.
 - **An outdated screen:** a tap on a meal that the other phone replaced, moved or canceled writes nothing. The test compares the tables before and after.
+- **One recipe, two people:** the later save is refused, and the same save sent twice is fine.
 - **Past meals:** ingredients leave once, without a tap. Corrections and undo put the stock right. Food counted after dinner stays as counted.
 - **SQL and TypeScript agree** on normal meals, Small and Big, macros, carbs with fiber, whole packs and a weighed pot.
 - **Two phones at the same moment,** on the real local database, 25 rounds each:
@@ -415,7 +425,7 @@ CI runs all three on every pull request. It also replays the migrations on an em
 - **Do the shopping tests notice mistakes?** Without the household lock, the race tests fail. Every bug found while building the list has a test that failed on the function as it was.
 
 **Not tested**
-- A hosted Supabase project and Realtime delivery from it.
+- A hosted Supabase project and live updates from it.
 - A real phone. CI uses Safari's engine, a laptop uses Chrome.
 - Both phones without a signal at once.
 - Food values, yields and pack sizes in the sample data are approximate: UNVERIFIED.
