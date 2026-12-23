@@ -64,6 +64,14 @@ describe("which dish is meant", () => {
     ["pot stickers", "Fried wontons, dumplings or pot stickers"],
     ["bacon cheeseburger with onions", "Cheeseburger"],
     ["chicken noodle soup", "Chicken noodle soup"],
+    ["clam chowder", "Clam chowder, New England"],
+    ["garlic naan", "Naan"],
+    ["eggs over easy", "Fried egg, restaurant"],
+    // the way people type on a phone
+    ["cheesburger", "Cheeseburger"],
+    ["chiken quesadila", "Chicken quesadilla"],
+    ["burrito bowl w chicken no beans", "Chicken burrito bowl with rice"],
+    ["pho w/ brisket", "Pho with meat"],
   ])("%s", (typed, expected) => {
     expect(findDish(dishes, typed)?.name ?? null).toBe(expected);
   });
@@ -73,6 +81,8 @@ describe("which dish is meant", () => {
     "broccoli",
     "ice cream sandwich",
     "fried chicken",
+    "cobb salad", // the table has it without dressing only
+    "poppers", // not peppers
     "fast food",
     "flumpkin", // no such dish: the table grows
     "flumpkin pie",
@@ -132,6 +142,15 @@ describe("words -> foods", () => {
     ]);
     expect(splitMeal("half a burrito with cheese")).toEqual([
       food("burrito with cheese", 0.5),
+    ]);
+    expect(splitMeal("lg fries n 2 hot dogs w coleslaw")).toEqual([
+      food("fries", 1, "large"),
+      food("hot dogs", 2),
+      food("coleslaw"),
+    ]);
+    expect(splitMeal("taco x2, pierogi like 6")).toEqual([
+      food("taco", 2),
+      food("pierogi", 6),
     ]);
     expect(splitMeal(" , and ")).toEqual([]);
   });

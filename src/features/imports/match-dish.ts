@@ -39,8 +39,9 @@ export const KINDS: Record<string, string> = {
   sushi: "California roll (sushi)",
   ramen: "Ramen bowl",
   pho: "Pho with meat",
-  donut: "Doughnut, yeast (glazed)",
-  doughnut: "Doughnut, yeast (glazed)",
+  donut: "Yeast donut (doughnut)",
+  doughnut: "Yeast donut (doughnut)",
+  egg: "Fried egg, restaurant",
   meatloaf: "Meat loaf",
   pancake: "Pancakes, restaurant",
   waffle: "Waffle, restaurant",
@@ -48,12 +49,40 @@ export const KINDS: Record<string, string> = {
 
 /** How it is served, not what it is. */
 const SERVED = new Set(
-  "with without on in from at my some for plate order side serving portion slice piece fast food restaurant takeout homemade style hot spicy crispy loaded classic house special".split(
+  "with without on in from at my some for plate order side serving portion slice piece pc cup scoop handful stack short fast food restaurant takeout homemade style hot spicy crispy loaded classic house special over easy sunny up".split(
     " ",
   ),
 );
 const wordsOf = (name: string) =>
   nameWords(name).filter((word) => !SERVED.has(word));
+
+/** How people type on a phone: "burrito bowl w chicken no beans". What is not on it does not say what it is. */
+const spelledOut = (name: string) =>
+  name
+    .replace(/\bw\/o\b/gi, "without")
+    .replace(/\bw(?:\/|\b)\s*/gi, "with ")
+    .replace(/\s(?:n|'n'|’n’)\s/gi, " and ")
+    .replace(/\bchoc\b/gi, "chocolate")
+    .replace(/\bparm\b/gi, "parmesan")
+    .replace(/\bguac\b/gi, "guacamole")
+    .replace(/\s+(?:no|without|hold the|minus)\s+\w+/gi, "");
+
+/** A letter forgotten, doubled or two of them swapped: "chiken", "ceasar". Another letter can be another food: popper, pepper. */
+function isTypoOf(typed: string, word: string): boolean {
+  const [short, long] =
+    typed.length < word.length ? [typed, word] : [word, typed];
+  if (short.length < 5 || typed[0] !== word[0]) return false;
+  let at = 0;
+  while (at < short.length && short[at] === long[at]) at++;
+  if (long.length === short.length + 1)
+    return short.slice(at) === long.slice(at + 1);
+  return (
+    long.length === short.length &&
+    short[at] === long[at + 1] &&
+    short[at + 1] === long[at] &&
+    short.slice(at + 2) === long.slice(at + 2)
+  );
+}
 
 /** "Chicken tenders or strips, restaurant" is a tender or a strip; "Mac and cheese" is not a cheese. */
 function isAbout(dish: string, typed: Set<string>): boolean {
@@ -71,15 +100,32 @@ function isAbout(dish: string, typed: Set<string>): boolean {
 }
 
 const isSecondChoice = (name: string) =>
-  /school lunch|frozen|small/.test(name) ? 1 : 0;
+  /school lunch|frozen|small|Manhattan/.test(name) ? 1 : 0;
 
-export function findDish(dishes: Dish[], name: string): Dish | null {
-  const words = wordsOf(name);
+export function findDish(all: Dish[], typedName: string): Dish | null {
+  const name = spelledOut(typedName);
+  // Nobody eats a salad as the table has it, without dressing: the numbers would be far too low.
+  const dishes = all.filter((dish) => !/without dressing/.test(dish.name));
+  const known = new Set(dishes.flatMap((dish) => nameWords(dish.name)));
+  const words = wordsOf(name).map((word) => {
+    if (known.has(word) || Object.hasOwn(KINDS, word)) return word;
+    const meant = [...known, ...Object.keys(KINDS)].filter((other) =>
+      isTypoOf(word, other),
+    );
+    return new Set(meant).size === 1 ? (meant[0] ?? word) : word;
+  });
   const typed = new Set(words);
   if (typed.size === 0) return null;
   const kindOf = (word: string | undefined) => {
     const kind = Object.hasOwn(KINDS, word ?? "") ? KINDS[word ?? ""] : null;
-    return dishes.find((dish) => dish.name === kind) ?? null;
+    return (
+      dishes.find((dish) =>
+        kind
+          ? dish.name === kind
+          : // "garlic naan" is a naan.
+            word !== undefined && dish.name.toLowerCase() === word,
+      ) ?? null
+    );
   };
   const [only] = words;
   if (words.length === 1 && kindOf(only)) return kindOf(only);
@@ -94,15 +140,15 @@ export function findDish(dishes: Dish[], name: string): Dish | null {
     }))
     .toSorted(
       (a, b) =>
-        a.more - b.more ||
         isSecondChoice(a.dish.name) - isSecondChoice(b.dish.name) ||
+        a.more - b.more ||
         a.dish.name.localeCompare(b.dish.name),
     )[0];
   if (best) return best.dish;
   // "ice cream sandwich" is none.
   if (typed.has("cream")) return null;
   const [start = ""] = name.split(/,| \(| with | on | in | from /i);
-  return kindOf(wordsOf(start).at(-1));
+  return kindOf(words[wordsOf(start).length - 1]);
 }
 
 /** One of this food, in the three sizes. */
@@ -145,6 +191,10 @@ const PAIRS =
 /** Typed words -> foods without AI: "2 tacos, large fries and a coke". */
 export function splitMeal(text: string): TypedFood[] {
   return text
+    .replace(/\bw\/(?!o\b)\s*|\bw\s+/gi, "with ")
+    .replace(/\s(?:n|'n'|’n’)\s/gi, " and ")
+    .replace(/\blg\b\.?/gi, "large")
+    .replace(/\bsm\b\.?/gi, "small")
     .replace(PAIRS, "$1~$2")
     .split(
       /[,;+&\n]| and | with (?=(?:a |an |some |small |large )*(?:fries|chips|salad|soup|coleslaw)\b)/i,
@@ -156,10 +206,14 @@ export function splitMeal(text: string): TypedFood[] {
         /^(\d{1,2}(?:[.,]\d)?|half|one|two|three|four|five|six)(?:\s*x)?\s+(?:an? )?/i.exec(
           name,
         );
+      const behind = /\s+(?:x\s?|like |about |~)(\d{1,2})$/i.exec(name); // "walking taco x2"
       if (number?.[1]) {
         const word = number[1].toLowerCase();
         count = COUNTS[word] ?? Number(word.replace(",", "."));
         name = name.slice(number[0].length);
+      } else if (behind) {
+        count = Number(behind[1]);
+        name = name.slice(0, behind.index);
       }
       const said = /\b(small|medium|large|big)\b/i.exec(name)?.[1];
       const size = said?.toLowerCase().replace("big", "large");
