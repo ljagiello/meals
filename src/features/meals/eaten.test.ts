@@ -227,6 +227,31 @@ describe("the words next to a meal", () => {
     expect(at(home(), TEEN)).toBe("");
   });
 
+  it("names everybody with a story of their own, also those who were out", () => {
+    const { date, slot } = meal.plan;
+    const teenIsUsuallyOut: UsualMeal = {
+      eaterId: TEEN,
+      weekday: weekdayOf(date),
+      slot,
+      from: date,
+      isAway: true,
+      estimate: null,
+    };
+    const more = told(outMeal, { [A1]: { how: "more" } });
+    expect(note(more)).toBe("Adult 1 and Teen");
+    expect(remarks(more, eaters, [teenIsUsuallyOut])).toBe("Adult 1 more");
+    expect(note(told(outMeal, { [TEEN]: { how: "nothing" } }))).toBe(
+      "Teen nothing",
+    );
+    expect(
+      note(told(outMeal, { [A1]: { how: "more" }, [A2]: { how: "less" } })),
+    ).toBe("everyone");
+    // The row says "Eating out" itself.
+    expect(note(told(home(), { [A1]: { how: "nothing" } }))).toBe(
+      "Adult 1 nothing",
+    );
+  });
+
   it("names nobody when it was everybody", () => {
     const everybody = (how: "less" | "nothing"): Record<string, Ate> => ({
       [A1]: { how },

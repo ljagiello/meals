@@ -127,18 +127,22 @@ export function ChangeMeal({
   const [first] = useState(meal?.plan.recipeId ?? null);
   /** Found by searching. */
   const [found, setFound] = useState<string[]>([]);
-  /** Worked out once: the list must not change under the finger. */
-  const [offered, setOffered] = useState<string[] | null>(null);
+  /** Worked out once, with what was at home then: neither the list nor the height of a row may change under the finger. */
+  const [offered, setOffered] = useState<{
+    ids: string[];
+    atHome: Set<string>;
+  } | null>(null);
   if (planning && !offered)
-    setOffered(
-      suggestions(planning, situation, { date, slot, meal }).map(
+    setOffered({
+      ids: suggestions(planning, situation, { date, slot, meal }).map(
         (dish) => dish.recipe.id,
       ),
-    );
+      atHome,
+    });
 
   const isOutForAll = meal !== null && isEveryoneOut(meal);
   const current = isOutForAll ? null : (meal?.plan.recipeId ?? null);
-  const ids = [...new Set([first, ...found, ...(offered ?? [])])];
+  const ids = [...new Set([first, ...found, ...(offered?.ids ?? [])])];
   const listed = ids
     .flatMap(
       (id) => planning?.dishes.find((dish) => dish.recipe.id === id) ?? [],
@@ -272,6 +276,9 @@ export function ChangeMeal({
     !isOutForAll &&
     !dishes.some((dish) => dish.recipe.id === current);
   const minutes = (n: number | null) => (n ? `${n} min` : "");
+  const remark = ({ recipe }: Dish) =>
+    !wasEaten && offered?.atHome.has(recipe.id) ? "all at home" : undefined;
+  const hasPlates = meal !== null && meal.plan.title !== EATING_OUT;
   return (
     <>
       <Choices label="Dish">
@@ -291,6 +298,7 @@ export function ChangeMeal({
               key={dish.recipe.id}
               name={nameOfDish(dish)}
               left={minutes(dish.minutes)}
+              note={remark(dish)}
               isAside={isUnwanted(planning, dish.recipe.id, today)}
               onBack={() => choose(dish)}
               onAside={() => putAside(dish)}
@@ -301,11 +309,7 @@ export function ChangeMeal({
               role="radio"
               checked={dish.recipe.id === current}
               left={minutes(dish.minutes)}
-              note={
-                !wasEaten && atHome.has(dish.recipe.id)
-                  ? "all at home"
-                  : undefined
-              }
+              note={remark(dish)}
               onToggle={() => choose(dish)}
             >
               {nameOfDish(dish)}
@@ -336,67 +340,78 @@ export function ChangeMeal({
         onText={setText}
         onSubmit={search}
       />
-      {meal && meal.plan.title !== EATING_OUT ? (
-        <section className="section">
-          <h2 className="pl-axis">
-            {wasEaten ? "Who ate it?" : "Who eats at home?"}
-          </h2>
-          <div className="flex flex-wrap justify-between gap-x-3 whitespace-nowrap pl-axis">
-            {eaters.map(({ id, name }) => (
-              <CheckName
-                key={id}
-                checked={!isOut(meal, id)}
-                onToggle={() => seat(id, name)}
-              >
-                {name}
-              </CheckName>
-            ))}
-          </div>
-        </section>
-      ) : null}
+      {/* Before there is a dish its room is kept free, so that the first one moves nothing. */}
+      <section className={`section ${hasPlates ? "" : "invisible"}`}>
+        <h2 className="pl-axis">
+          {wasEaten ? "Who ate it?" : "Who eats at home?"}
+        </h2>
+        <div className="flex flex-wrap justify-between gap-x-3 whitespace-nowrap pl-axis">
+          {eaters.map(({ id, name }) => (
+            <CheckName
+              key={id}
+              checked={meal !== null && !isOut(meal, id)}
+              onToggle={() => seat(id, name)}
+            >
+              {name}
+            </CheckName>
+          ))}
+        </div>
+      </section>
     </>
   );
 }
 
-/** The dish that was just replaced, in its old place: a tap on it takes it back, and "Not for a while" stands where its circle was. */
+/**
+ * The dish that was just replaced, in its old place: a tap on it takes it back, and "Not for a while" stands where its circle was. The row
+ * it was before lies invisible below it and keeps the height.
+ */
 function ReplacedRow({
   name,
   left,
+  note,
   isAside,
   onBack,
   onAside,
 }: {
   name: string;
   left: string;
+  note: string | undefined;
   isAside: boolean;
   onBack: () => void;
   onAside: () => void;
 }) {
   return (
-    <div className="row">
-      {/* biome-ignore lint/a11y/useSemanticElements: see CheckRow */}
-      <button
-        type="button"
-        className="row min-w-0"
-        role="radio"
-        aria-checked={false}
-        onClick={onBack}
-      >
-        <span className="left">{left}</span>
-        <span className="what">{name}</span>
-      </button>
-      {isAside ? (
-        <span className="note">not for a while</span>
-      ) : (
+    <div className="grid grid-cols-1">
+      <div className="invisible col-start-1 row-start-1">
+        <CheckRow checked={false} left={left} note={note} onToggle={onBack}>
+          {name}
+        </CheckRow>
+      </div>
+      <div className="row col-start-1 row-start-1">
+        {/* biome-ignore lint/a11y/useSemanticElements: see CheckRow */}
         <button
           type="button"
-          className="do self-stretch"
-          onClick={onAside}
-          aria-label={`${name}: not for a while`}
+          className="row min-w-0 self-stretch"
+          role="radio"
+          aria-checked={false}
+          onClick={onBack}
         >
-          Not for a while
+          <span className="left">{left}</span>
+          <span className="what whitespace-normal wrap-break-word">{name}</span>
         </button>
-      )}
+        {isAside ? (
+          <span className="note">not for a while</span>
+        ) : (
+          <button
+            type="button"
+            className="do self-stretch"
+            onClick={onAside}
+            aria-label={`${name}: not for a while`}
+          >
+            Not for a while
+          </button>
+        )}
+      </div>
     </div>
   );
 }

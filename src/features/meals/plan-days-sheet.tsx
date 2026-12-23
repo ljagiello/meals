@@ -29,6 +29,8 @@ export function PlanDaysSheet({
   const known = { ...situation, usual };
   const days = emptyDays(known, today);
   const fill = (count: number) => {
+    // A second quick tap would hit another row while the sheet slides away.
+    if (!open) return;
     onClose();
     const chosen = days.slice(0, count);
     const last = chosen.at(-1);

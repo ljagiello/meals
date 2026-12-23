@@ -133,7 +133,7 @@ describe("where a recipe can go", () => {
 it("writes dates and titles the American way", () => {
   expect(shortDay("2026-12-24")).toBe("Thu 24");
   expect(dayAndNumber("2027-01-01")).toBe("Friday 1");
-  expect(monthDay("2027-01-21")).toBe("January 21");
+  expect(monthDay("2027-01-21")).toBe("Jan 21");
   expect(mealTitle(TODAY, TODAY, "dinner")).toBe("Dinner tonight");
   expect(mealTitle(TODAY, TODAY, "lunch")).toBe("Lunch today");
   expect(mealTitle(TODAY, day(2), "dinner")).toBe("Thursday dinner");

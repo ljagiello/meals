@@ -41,7 +41,7 @@ Three tabs: Meals, Shopping, At home. Tonight and the next days share the Meals 
 **Tonight**
 - Dinner stays on top until midnight, because nothing tells the app it was eaten (mine).
 - If everyone eats out, the title says only that (mine).
-- If nothing is planned: "Nothing planned tonight", "Choose a dish", "Plan more days".
+- If nothing is planned: "Nothing planned", "Choose a dish", "Plan more days". With no day planned at all it is "Plan some days".
 
 **Plan more days**
 - A list from "1 day" to "7 days", each with its last date. One tap fills them with three meals a day that fit everyone. Any meal can then be changed.
@@ -50,6 +50,7 @@ Three tabs: Meals, Shopping, At home. Tonight and the next days share the Meals 
 - One line per option: minutes on the left, a short dish name, and "all at home" only where true.
 - A tap swaps the dish in place, and no row moves. The message offers "Undo". The row of the old dish now says "Not for a while" where its circle was: that hides the dish for 30 days (mine). A tap on its name takes it back.
 - Portions, sides and an open shopping list follow by themselves.
+- **Rows stay where they are while a sheet is open**, so that a second tap in the same place changes nothing else. "Plan it" offers the next day when it is opened again, "all at home" is what was true when the sheet opened, and before the first dish the room of "Who eats at home?" stays empty.
 
 **Trade places.** Not in the first version; choosing the two dishes again does the same (mine).
 
@@ -57,7 +58,7 @@ Three tabs: Meals, Shopping, At home. Tonight and the next days share the Meals 
 - **One person:** the dish stays and says "Lukasz eats out". The other plates don't change; less is cooked.
 - **Everyone:** the row stays and says "Eating out" and never looks forgotten. Choosing a dish brings the meal back.
 - **One word for being away: "out".** "Eating out", "Filip out", "Ate out". The remark says who is out, not who is at home; if only one person is at home, "only Ewa". If nobody is out though somebody usually is: "Filip at home", or "everyone at home".
-- Somebody ate another dish: Earlier meals shows only the name, "Filip". The sheet says what it was.
+- Somebody ate another dish: Earlier meals shows only the name, "Filip". The sheet says what it was. Different stories in one meal, being out included: only the names, "Lukasz and Filip".
 - The name of a dish on Meals and Earlier meals is never cut. Beside a long remark it goes on in a second line.
 - An absence that repeats, such as school lunch, is set once in Household under "Usually out", with a usual size (small, normal, big). Days show only exceptions (mine).
 

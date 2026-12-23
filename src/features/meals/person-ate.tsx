@@ -194,8 +194,8 @@ export function PersonAte({
       />
       {sizes?.normal && title && !typed ? (
         <section className="section">
-          <h2 className="pl-axis">How big?</h2>
-          <Choices label="How big?">
+          <h2 className="pl-axis">How big is the meal?</h2>
+          <Choices label="How big is the meal?">
             {SIZES.map((size) => (
               <CheckRow
                 key={size}

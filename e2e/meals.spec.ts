@@ -34,7 +34,12 @@ import {
 } from "@/features/meals/planner";
 import { resized } from "@/features/meals/resize";
 import { resizePlannedMeals } from "@/features/meals/resize-meals";
-import { dayAndNumber, longDay, shortDay } from "@/features/meals/words";
+import {
+  dayAndNumber,
+  longDay,
+  monthDay,
+  shortDay,
+} from "@/features/meals/words";
 import { addDays, hourIn, type IsoDate, planDates, todayIn } from "@/lib/dates";
 import type { Eater, Household } from "@/lib/household";
 import type { Database } from "@/lib/supabase/database.types";
@@ -43,7 +48,6 @@ import { checkLook } from "./look";
 import { expect, signedInTest } from "./test";
 
 const test = signedInTest("meals");
-const emptyTest = signedInTest("empty", { food: false });
 const PAST = 4;
 const COMING = 3;
 
@@ -813,22 +817,26 @@ async function otherName(page: Page, but?: string) {
   const names = await free.locator(".what").allTextContents();
   return one(names.find((name) => name !== but));
 }
-/** Where everything in the open sheet stands: the top of each row, by its name. */
-async function places(page: Page) {
+/** Where everything in the open sheet stands: the top of each row, by its name. What is invisible has no place. */
+async function places(page: Page, atLeast = 9) {
+  await expect(sheet(page)).not.toHaveAttribute("data-starting-style"); // it still has to slide in
   const all = await sheet(page).evaluate(async (element) => {
     await Promise.all(element.getAnimations().map(({ finished }) => finished));
     const parts = element.querySelectorAll(
       "[role=radio], [role=checkbox], input",
     );
-    return [...parts].map((part): [string, number] => [
-      part.querySelector(".what")?.textContent ??
-        part.getAttribute("aria-label") ??
-        part.textContent ??
-        "",
-      Math.round(part.getBoundingClientRect().top),
-    ]);
+    return [...parts]
+      .filter((part) => part.checkVisibility({ visibilityProperty: true }))
+      .map((part): [string, number] => [
+        part.querySelector(".what")?.textContent ??
+          part.getAttribute("aria-label") ??
+          part.textContent ??
+          "",
+        Math.round(part.getBoundingClientRect().top),
+      ]);
   });
-  expect(all.length).toBeGreaterThan(8); // five dishes, "Eating out", the search and three names
+  // Five dishes, "Eating out", the search and three names.
+  expect(all.length).toBeGreaterThanOrEqual(atLeast);
   return all;
 }
 /** Today at this time at home, wherever this computer is. */
@@ -1012,7 +1020,9 @@ test.describe("Meals", () => {
 
     const aside = sheet(page).getByText("Not for a while", { exact: true });
     await aside.click();
-    await expect(toast(page)).toContainText(`${nameOf(before)}: not until`);
+    await expect(toast(page)).toContainText(
+      `${nameOf(before)}: not until ${monthDay(day(30))}`,
+    );
     await expect(aside).toHaveCount(0);
     await expect(sheet(page).getByText("not for a while")).toBeVisible();
     expect(await places(page)).toEqual(old);
@@ -1039,6 +1049,73 @@ test.describe("Meals", () => {
     await sheet(page).getByRole("button", { name: "Done" }).click();
     await expect(sheet(page)).toHaveCount(0);
     await expect(rowOf(page, day(1), "dinner")).toHaveText(name);
+  });
+
+  test("no row moves when names need two lines and it turns out late what is at home", async ({
+    page,
+  }) => {
+    await page.setViewportSize(SMALL);
+    await page.route("**/rest/v1/*?*short_title*", async (route) => {
+      const response = await route.fetch();
+      const body = (await response.text()).replace(
+        /"short_title":\s*"([^"]*)"/g,
+        '"short_title":"$1 with greens"',
+      );
+      await route.fulfill({ response, body });
+    });
+    const { data: foods } = await db
+      .from("products")
+      .select("id")
+      .throwOnError();
+    let tell = () => {};
+    const isKnown = new Promise<void>((resolve) => {
+      tell = resolve;
+    });
+    // The planner reads the stock too, with one more column.
+    const isRemark = ({ pathname, search }: URL) =>
+      pathname.endsWith("/stock_amounts") && !search.includes("est_g");
+    await page.route(isRemark, async (route) => {
+      await isKnown;
+      const json = foods.map(({ id }) => ({
+        product_id: id,
+        low_g: 1_000_000,
+        is_stale: false,
+      }));
+      await route.fulfill({ json });
+    });
+    await page.goto(HOME);
+    await rowOf(page, day(1), "dinner").click();
+    const notes = sheet(page).getByText("all at home");
+    await otherName(page);
+    const early = await places(page);
+    tell();
+    await page.waitForTimeout(1000);
+    await expect(notes).toHaveCount(0);
+    expect(await places(page)).toEqual(early);
+    await sheet(page).getByRole("button", { name: "Done" }).click();
+    await expect(sheet(page)).toHaveCount(0);
+
+    await rowOf(page, day(1), "dinner").click();
+    await expect(notes.first()).toBeVisible();
+    const old = await places(page);
+    const name = await otherName(page);
+    await dish(page, name).click();
+    await expect(dish(page, name)).toBeChecked();
+    const aside = sheet(page).getByText("Not for a while", { exact: true });
+    await expect(aside).toBeVisible();
+    expect(await places(page)).toEqual(old);
+    const cut = await sheet(page)
+      .locator(".what")
+      .evaluateAll((all) =>
+        all
+          .filter((e) => e.scrollWidth > e.clientWidth)
+          .map((e) => e.textContent),
+      );
+    expect(cut).toEqual([]);
+    await looksRight(page);
+    await aside.click();
+    await expect(aside).toHaveCount(0);
+    expect(await places(page)).toEqual(old);
   });
 
   test("somebody eats out, then everybody, and a dish brings them back", async ({
@@ -1135,11 +1212,20 @@ test.describe("Meals", () => {
       `1 dayonly ${dayAndNumber(day(COMING + 1))}`,
     );
     await looksRight(page);
-    await rows.nth(1).click();
+    // Twice, as some people tap: the second one must not plan another day while the sheet slides away.
+    await sheet(page).evaluate((element) => {
+      const tap = (n: number) =>
+        element.querySelectorAll<HTMLElement>(".row")[n]?.click();
+      tap(1);
+      setTimeout(() => tap(0), 60);
+    });
     await expect(sheet(page)).toHaveCount(0);
     await expect(toast(page)).toContainText(
       `Planned until ${dayAndNumber(day(COMING + 2))}`,
     );
+    await expect
+      .poll(async () => (await allMeals()).at(-1)?.plan.date)
+      .toBe(day(COMING + 2));
     for (const n of [COMING + 1, COMING + 2])
       for (const slot of SLOTS)
         await expect(rowOf(page, day(n), slot)).toContainText(
@@ -1157,19 +1243,29 @@ test.describe("Meals", () => {
   }) => {
     await db.from("planned_meals").delete().gte("date", today).throwOnError();
     await page.goto(HOME);
-    await expect(page.locator("main h1")).toHaveText("Nothing planned tonight");
+    await expect(page.locator("main h1")).toHaveText("Nothing planned");
     await looksRight(page);
     await page.getByRole("button", { name: "Choose a dish" }).click();
+    // The first dish brings the names below it. No row moves, neither then nor when it is taken back.
     const name = await otherName(page);
+    const seats = sheet(page).getByRole("checkbox");
+    await expect(seats).toHaveCount(0);
+    const old = await places(page, 7);
+    await looksRight(page);
     await dish(page, name).click();
     await expect(dish(page, name)).toBeChecked();
+    await expect(seats).toHaveCount(eaters.length);
+    expect((await places(page)).slice(0, old.length)).toEqual(old);
     await expect(toast(page)).toContainText(name);
     expect(nameOf(await mealOn(today))).toBe(name);
     await undo(page);
-    await expect(page.locator("main h1")).toHaveText("Nothing planned tonight");
+    await expect(seats).toHaveCount(0);
+    expect(await places(page, 7)).toEqual(old);
+    await expect(page.locator("main h1")).toHaveText("Nothing planned");
     await sheet(page).getByRole("button", { name: "Done" }).click();
 
-    await page.getByRole("button", { name: "Plan more days" }).click();
+    await expect(page.getByText("Plan more days")).toHaveCount(0);
+    await page.getByRole("button", { name: "Plan some days" }).click();
     await expect(sheet(page).locator(".row").first()).toHaveText(
       `1 dayonly ${dayAndNumber(today)}`,
     );
@@ -1409,6 +1505,17 @@ test.describe("Earlier meals", () => {
     await expect(days.nth(3).locator(".note")).toHaveText(
       `only ${one(eaters[1]).name}`,
     );
+
+    // Two stories in one meal: nobody is left out.
+    await run(leave(await mealOn(day(-1)), one(third).id, null, [], ""));
+    await run(
+      recordEaten(await mealOn(day(-1)), one(first).id, { how: "more" }, ""),
+    );
+    await page.reload();
+    await expect(days.nth(1).locator(".note")).toHaveText(
+      `${one(first).name} and ${one(third).name}`,
+    );
+    await looksRight(page);
   });
 
   test("Done saves what is typed, like the return key; Escape and a tap beside the sheet do not", async ({
@@ -1766,6 +1873,43 @@ test("a recipe goes to a dinner; a second tap moves it, and an empty day is fill
   const filled = (await allMeals()).filter((m) => m.plan.date === empty);
   expect(filled).toHaveLength(3);
   expect(new Set(filled.map((m) => m.plan.recipeId)).size).toBe(3);
+});
+
+test("the days under Plan it stay where they are: a second tap in the same place changes nothing", async ({
+  page,
+}) => {
+  const recipeId = await freeDinner();
+  const name = nameOfRecipe(recipeId);
+  await page.goto(`/recipes/${recipeId}`);
+  const rows = sheet(page).getByRole("radio");
+  const days = () => rows.locator(".left").allTextContents();
+  const tops = async () => (await places(page, COMING + 2)).map(([, y]) => y);
+  await page.getByRole("button", { name: "Plan it" }).click();
+  const empty = day(COMING + 1);
+  await expect(rows.last()).toHaveText(`${shortDay(empty)}Nothing planned`);
+  const old = { days: await days(), tops: await tops() };
+  const box = one(await rows.last().boundingBox());
+  const tap = () =>
+    page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+
+  await tap();
+  await expect(rows.last()).toBeChecked();
+  await expect(toast(page)).toContainText(`${name} on ${longDay(empty)}`);
+  expect({ days: await days(), tops: await tops() }).toEqual(old);
+  await tap();
+  await page.waitForTimeout(1000);
+  expect({ days: await days(), tops: await tops() }).toEqual(old);
+  const planned = (await allMeals()).filter(({ plan }) => plan.date >= empty);
+  expect(planned.map(({ plan }) => plan.date)).toEqual(SLOTS.map(() => empty));
+  expect(nameOf(await mealOn(empty))).toBe(name);
+
+  // Opened again, it offers the next day too.
+  await sheet(page).getByRole("button", { name: "Done" }).click();
+  await expect(sheet(page)).toHaveCount(0);
+  await page.getByRole("button", { name: "Plan it" }).click();
+  await expect(rows.last()).toHaveText(
+    `${shortDay(day(COMING + 2))}Nothing planned`,
+  );
 });
 
 test.describe("two phones", () => {
@@ -2457,11 +2601,17 @@ test.describe("nothing of the other phone gets lost", () => {
   });
 });
 
-emptyTest(
-  "without any recipe the first page leads to one",
-  async ({ page }) => {
+test("without any recipe the first page leads to one", async ({ page }) => {
+  await db.from("planned_meals").delete().neq("title", "").throwOnError();
+  const { data: recipes } = await db
+    .from("recipes")
+    .update({ archived_at: new Date().toISOString() })
+    .is("archived_at", null)
+    .select("id")
+    .throwOnError();
+  try {
     await page.goto(HOME);
-    await expect(page.locator("main h1")).toHaveText("Nothing planned tonight");
+    await expect(page.locator("main h1")).toHaveText("Nothing planned");
     await expect(
       page.getByRole("link", { name: "Add a recipe" }),
     ).toHaveAttribute("href", "/recipes/new");
@@ -2469,5 +2619,14 @@ emptyTest(
     await page.goto("/earlier");
     await expect(page.getByText("Nothing here yet.")).toBeVisible();
     await looksRight(page);
-  },
-);
+  } finally {
+    await db
+      .from("recipes")
+      .update({ archived_at: null })
+      .in(
+        "id",
+        recipes.map(({ id }) => id),
+      )
+      .throwOnError();
+  }
+});

@@ -5,6 +5,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { useSheet } from "@/features/kitchen/use-sheet";
 import { NotLoaded } from "@/features/recipes/not-loaded";
+import { useAtHome } from "@/features/recipes/use-recipe-list";
 import { useHousehold } from "@/lib/household";
 import { useHour } from "@/lib/use-today";
 import { Page } from "@/ui/page";
@@ -23,7 +24,9 @@ export function MealsScreen() {
   const hour = useHour(timezone);
   useLiveMeals();
   const { situation, coming, isFailed, retry } = useSituation();
-  usePlanning(today); // so that a sheet has its dishes when it opens
+  // So that a sheet has its dishes, and what is at home, when it opens.
+  usePlanning(today);
+  useAtHome();
   const changing = useSheet<MealAt>();
   const planning = useSheet<true>();
   const eating = useSheet<string>();
@@ -36,6 +39,8 @@ export function MealsScreen() {
     if (meal?.status === "cooked") eating.show(meal.plan.id);
     else changing.show({ date, slot, mealId: meal?.plan.id ?? null });
   };
+  const planDays =
+    situation.meals.length > 0 ? "Plan more days" : "Plan some days";
   const changeDinner = () => open(today, { slot: "dinner", meal: dinner });
   const day = (date: string, rows: DayRow[]) =>
     rows.length > 0 ? (
@@ -74,6 +79,7 @@ export function MealsScreen() {
               ) : isTonightEmpty ? (
                 <NoDinner
                   hasRecipes={coming.hasRecipes}
+                  planDays={planDays}
                   onChoose={changeDinner}
                   onPlan={() => planning.show(true)}
                 />
@@ -93,7 +99,7 @@ export function MealsScreen() {
                   leftStrong
                   onClick={() => planning.show(true)}
                 >
-                  <b className="text-accent">Plan more days</b>
+                  <b className="text-accent">{planDays}</b>
                 </Row>
               </div>
             ),
@@ -175,23 +181,26 @@ function OutTonight({ onChange }: { onChange: () => void }) {
 
 function NoDinner({
   hasRecipes,
+  planDays,
   onChoose,
   onPlan,
 }: {
   hasRecipes: boolean;
+  /** The words on its button. */
+  planDays: string;
   onChoose: () => void;
   onPlan: () => void;
 }) {
   return (
     <>
-      <Title>Nothing planned tonight</Title>
+      <Title>Nothing planned</Title>
       {hasRecipes ? (
         <>
           <button type="button" className={MainButton} onClick={onChoose}>
             Choose a dish
           </button>
           <button type="button" className="link" onClick={onPlan}>
-            Plan more days
+            {planDays}
           </button>
         </>
       ) : (

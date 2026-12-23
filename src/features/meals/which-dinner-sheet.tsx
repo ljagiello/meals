@@ -35,7 +35,7 @@ export function WhichDinnerSheet({
       : (SLOTS.find((one) => slots.includes(one)) ?? "dinner");
   return (
     <Sheet open={open} onClose={onClose} title={`Which ${slot}?`}>
-      <WhichMeal recipeId={recipeId} slot={slot} />
+      <WhichMeal key={`${today} ${slot}`} recipeId={recipeId} slot={slot} />
     </Sheet>
   );
 }
@@ -49,26 +49,33 @@ function WhichMeal({
 }) {
   const { today, eaters } = useHousehold();
   useLiveMeals(); // whatever the page around it listens to
-  const { situation, coming } = useSituation();
+  const { situation, coming, isFetching } = useSituation();
   const { load } = usePlanning(today);
   const change = usePlannedChange(load);
   /** What the last tap in this sheet did. The next one takes it back first: the dish moves, it is not planned twice. */
   const [last, setLast] = useState<{ date: IsoDate; change: Change } | null>(
     null,
   );
+  /** The days in the sheet, fixed once they are read and at the first tap at the latest: nothing may move under the finger. */
+  const [fixed, setFixed] = useState<IsoDate[] | null>(null);
   if (!coming) return null;
   const known = { ...situation, usual: coming.usual };
+  const dates = fixed ?? placesFor(known, today, slot).map(({ date }) => date);
+  if (!fixed && !isFetching) setFixed(dates);
   const isThere = (date: IsoDate) => {
     const meal = mealAt(situation.meals, date, slot);
     return meal?.plan.recipeId === recipeId && !isEveryoneOut(meal);
   };
-  const put = (date: IsoDate) =>
+  const put = (date: IsoDate) => {
+    setFixed(dates);
     void change((planning) => {
       // Only if it is still there: it may have been refused or taken back.
       const back = (last && isThere(last.date) && last.change.undo?.()) || null;
       const meals = back ? back.show(situation.meals) : situation.meals;
       const now = { ...situation, meals };
       const meal: Meal | null = mealAt(meals, date, slot) ?? null;
+      if (meal?.status === "cooked")
+        return "Someone already recorded this meal.";
       const dish = planning.dishes.find((d) => d.recipe.id === recipeId);
       if (!dish) return "This recipe is no longer saved.";
       const look = { shortTitle: dish.shortTitle, minutes: dish.minutes };
@@ -112,10 +119,12 @@ function WhichMeal({
       setLast({ date, change: made });
       return back ? both(back, made) : made;
     });
+  };
   return (
     <Choices label={`Which ${slot}?`}>
-      {placesFor(known, today, slot).map(({ date, meal }) => {
-        const isOut = meal !== null && isEveryoneOut(meal);
+      {dates.map((date) => {
+        const meal = mealAt(situation.meals, date, slot);
+        const isOut = meal !== undefined && isEveryoneOut(meal);
         return (
           <CheckRow
             key={date}

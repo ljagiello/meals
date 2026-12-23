@@ -19,9 +19,9 @@ export const shortDay = (date: IsoDate) =>
 /** "Thursday 14" */
 export const dayAndNumber = (date: IsoDate) =>
   `${longDay(date)} ${number(date)}`;
-/** "January 14" */
+/** "Jan 14" */
 export const monthDay = (date: IsoDate) =>
-  format(date, { month: "long", day: "numeric" });
+  format(date, { month: "short", day: "numeric" });
 
 /** The title of a sheet: "Thursday dinner", "Dinner tonight", "Lunch today". */
 export function mealTitle(today: IsoDate, date: IsoDate, slot: Slot): string {
@@ -57,6 +57,11 @@ export function outWords(out: Eater[], meal: Meal, eaters: Eater[]): string {
 const everybody = (some: unknown[], eaters: Eater[]) =>
   some.length > 1 && some.length === eaters.length;
 
+/** Somebody is out who usually is not, or the other way around. A lunch at school every day is no news. */
+const isNews = (meal: Meal, { id }: Eater, usual: UsualMeal[]): boolean =>
+  (usuallyAway(usual, id, meal.plan.date, meal.plan.slot) !== null) !==
+  isOut(meal, id);
+
 /**
  * Next to a coming meal: only what is not as usual. A lunch at school every day is no news. If anything is news, it says who is
  * out. Who is at home is said only when nobody is out, though somebody usually is.
@@ -67,11 +72,7 @@ export function exceptions(
   usual: UsualMeal[],
 ): string {
   if (isEveryoneOut(meal)) return "";
-  const { date, slot } = meal.plan;
-  const isUsual = ({ id }: Eater) =>
-    (usuallyAway(usual, id, date, slot) !== null) === isOut(meal, id);
-  const unusual = eaters.filter((eater) => !isUsual(eater));
-  const [first, ...others] = unusual;
+  const [first, ...others] = eaters.filter((one) => isNews(meal, one, usual));
   if (!first) return "";
   const out = whoIsOut(meal, eaters);
   if (out.length > 0) return outWords(out, meal, eaters);
@@ -86,17 +87,26 @@ const WORD: Record<Ate["how"], string> = {
   out: "out",
   other: "",
 };
-/** Next to an earlier meal: "Teen more". Another dish, or several people with different stories: only the names. */
+/**
+ * Next to an earlier meal: "Teen more". Another dish, or several people with different stories: only the names, also of those who were
+ * out.
+ */
 export function remarks(
   meal: Meal,
   eaters: Eater[],
   usual: UsualMeal[],
 ): string {
-  const said = eaters.flatMap(({ id, name }) => {
+  const said = eaters.flatMap((eater) => {
+    const { id, name } = eater;
     const ate = howOf(meal, id);
-    return ate && !ateOut(ate) ? [{ name, word: WORD[ate.how] }] : [];
+    if (ate && !ateOut(ate)) return [{ name, word: WORD[ate.how] }];
+    // If everybody was out, the row says so already.
+    return isOut(meal, id) && isNews(meal, eater, usual) && !isEveryoneOut(meal)
+      ? [{ name, word: WORD.out }]
+      : [];
   });
-  if (said.length === 0) return exceptions(meal, eaters, usual);
+  if (said.every(({ word }) => word === WORD.out))
+    return exceptions(meal, eaters, usual);
   const names = everybody(said, eaters)
     ? "everyone"
     : listOf(said.map((s) => s.name));

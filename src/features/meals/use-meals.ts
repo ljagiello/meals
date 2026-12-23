@@ -131,7 +131,7 @@ export function usePlanning(date: IsoDate) {
 /** The coming meals and who plans them. */
 export function useSituation() {
   const { today, eaters, cooldownDays } = useHousehold();
-  const { data, isError, refetch } = useQuery({
+  const { data, isError, isFetching, refetch } = useQuery({
     ...comingQuery(today),
     placeholderData: (old) => old, // after midnight the meals stay on the screen while they are fetched again
   });
@@ -142,6 +142,7 @@ export function useSituation() {
   return {
     situation,
     coming: data,
+    isFetching,
     isFailed: isError && !data,
     retry: () => void refetch(),
   };
