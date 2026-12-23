@@ -33,7 +33,6 @@ export function DayMeals({ meals }: { meals: DayMeal[] }) {
         return (
           <Row
             key={meal.slot}
-            wrap
             strong={meal.slot === "dinner"}
             dim={meal.estimated}
             note={

@@ -207,6 +207,11 @@
   }
   .row[data-wrap] .what {
     white-space: normal;
+    overflow-wrap: break-word;
+  }
+  /* As high as one line of text, so that a row with one line stays 44 px high. */
+  .row[data-wrap] .check {
+    margin: -2px 0;
   }
   .row .note {
     flex: none;

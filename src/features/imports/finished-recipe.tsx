@@ -73,7 +73,6 @@ export function FinishedRecipe({
           return (
             <Row
               key={one.key}
-              wrap
               left={<Amount>{amount}</Amount>}
               note={isTwice ? one.part : undefined}
               action={one.question ?? undefined}
@@ -87,7 +86,7 @@ export function FinishedRecipe({
       {form.steps.length > 0 ? (
         <section className="section" aria-label="Steps">
           {form.steps.map(({ key, text }, i) => (
-            <Row key={key} wrap left={i + 1}>
+            <Row key={key} left={i + 1}>
               {text}
             </Row>
           ))}

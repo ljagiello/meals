@@ -15,7 +15,7 @@ type RowContent = {
   /** Bold left column. For the first row of a day. */
   leftStrong?: boolean;
   dim?: boolean;
-  /** Long text that may run over several lines, such as a cooking step. */
+  /** false = one line in the middle, beside a photo. Otherwise a long name goes on in a second line and is never cut. */
   wrap?: boolean;
 };
 type RowProps = RowContent & {
@@ -46,7 +46,7 @@ export function Row({
     className: "row",
     "data-strong": content.strong || undefined,
     "data-dim": content.dim || undefined,
-    "data-wrap": content.wrap || undefined,
+    "data-wrap": content.wrap !== false || undefined,
   };
   if (href)
     return (
@@ -98,6 +98,7 @@ export function CheckRow({
     <button
       type="button"
       className="row"
+      data-wrap
       role={role}
       aria-checked={checked}
       aria-label={label}

@@ -861,7 +861,7 @@ test.describe("Meals", () => {
     await page.goto(HOME);
     const dinner = await mealOn(today);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-      dinner.plan.title,
+      nameOf(dinner),
     );
     await expect(page.getByRole("link", { name: "Cook" })).toHaveAttribute(
       "href",
@@ -932,7 +932,7 @@ test.describe("Meals", () => {
     await expect(block).toHaveCount(0);
     await expect(page.locator("main").getByText("Today")).toHaveCount(0);
     await expect(page.locator("main h1")).toHaveText(
-      (await mealOn(today)).plan.title,
+      nameOf(await mealOn(today)),
     );
     await looksRight(page);
   });
@@ -1084,7 +1084,7 @@ test.describe("Meals", () => {
     await looksRight(page);
     await dish(page, nameOf(before)).click();
     for (const { name } of eaters) await expect(seat(name)).toBeChecked();
-    await expect(page.locator("main h1")).toHaveText(before.plan.title);
+    await expect(page.locator("main h1")).toHaveText(nameOf(before));
   });
 
   test("the search finds saved recipes and leads to a new one", async ({
@@ -1119,7 +1119,7 @@ test.describe("Meals", () => {
     await page.waitForURL("**/recipes/new?q=*");
     await page.goBack();
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-      (await mealOn(today)).plan.title,
+      nameOf(await mealOn(today)),
     );
     await expect(sheet(page)).toHaveCount(0);
   });
@@ -1256,7 +1256,7 @@ test.describe("Meals", () => {
     await dish(page, await otherName(page)).click();
     await expect(toast(page)).toHaveText("Not saved. Try again.");
     await expect(dish(page, nameOf(before))).toBeChecked();
-    await expect(page.locator("main h1")).toHaveText(before.plan.title);
+    await expect(page.locator("main h1")).toHaveText(nameOf(before));
   });
 
   test("a lost answer is asked for again, and nobody is told about another phone", async ({

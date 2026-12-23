@@ -73,7 +73,6 @@ export function EarlierScreen() {
                 leftStrong
                 strong={slot === "dinner" && meal !== null && !isOut}
                 dim={!meal || isOut}
-                wrap
                 note={
                   note ? (
                     <span className="block max-w-32 text-right">{note}</span>

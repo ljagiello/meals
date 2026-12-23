@@ -91,6 +91,7 @@ export function PhotosScreen() {
             return (
               <Row
                 key={photo.key}
+                wrap={false}
                 left={
                   <ImportPhoto
                     id={photo.id}

@@ -207,7 +207,6 @@ export function RecipeEditor({
         {form.steps.map(({ key, text }, i) => (
           <Row
             key={key}
-            wrap
             left={i + 1}
             onClick={() => setOpen({ what: "step", key })}
           >
@@ -301,7 +300,6 @@ function IngredientRow({
   const { amount, name } = lineText(line);
   return (
     <Row
-      wrap
       left={<Amount>{amount}</Amount>}
       action={item.question ?? undefined}
       onClick={onClick}

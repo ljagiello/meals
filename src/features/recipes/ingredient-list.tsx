@@ -22,7 +22,6 @@ export const IngredientList = ({
       <Row
         // biome-ignore lint/suspicious/noArrayIndexKey: the same food can stand in the list twice
         key={i}
-        wrap
         left={<Amount>{amount}</Amount>}
         note={isTwice ? line.part : isAsked ? undefined : line.question}
         action={isAsked ? line.question : undefined}

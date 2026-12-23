@@ -147,7 +147,7 @@ function Dinner({ meal, onChange }: { meal: Meal; onChange: () => void }) {
   ].filter(Boolean);
   return (
     <>
-      <Title>{meal.plan.title}</Title>
+      <Title>{nameOf(meal)}</Title>
       {details.length > 0 ? (
         <p className="pt-1.5 text-soft">{details.join(", ")}</p>
       ) : null}
@@ -224,7 +224,6 @@ function MealRow({
       leftStrong
       strong={slot === "dinner" && meal !== null && !isOut}
       dim={!meal || isOut}
-      wrap
       note={note || undefined}
       onClick={onOpen}
       aria-label={`${day}, ${slot}: ${name}${note ? `, ${note}` : ""}`}

@@ -96,7 +96,6 @@ function Everybody({
       {eaters.map(({ id, name }) => (
         <Row
           key={id}
-          wrap
           action={
             <span className="block max-w-40 text-right wrap-break-word">
               {ateWords(meal, id)}

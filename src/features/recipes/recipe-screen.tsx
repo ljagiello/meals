@@ -85,7 +85,7 @@ function Recipe({
           {recipe.steps.map((step, i) => {
             const { text, isAsWritten } = stepToday(step.text, lines);
             return (
-              <Row key={step.key} wrap left={i + 1}>
+              <Row key={step.key} left={i + 1}>
                 {text}
                 {isAsWritten ? (
                   <span className="small block">

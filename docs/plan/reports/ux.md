@@ -208,7 +208,7 @@ Counted from the Meals tab. Checked in the clickable layout for the meals, recip
 
 These are not in the schema yet. Each is added in the build step that needs it.
 
-1. **Short dish names.** An optional short name next to the title, suggested at import and editable.
+1. **Short dish names.** An optional short name next to the title, suggested at import and editable. Meals and every list show it, tonight's dinner too; the full title stands on the recipe page.
 2. **Who is in which shop.** A tick saves the shop and the time for that adult. It is ignored after two hours. It is never a location.
 3. **Waiting ticks** are kept on the phone until they are sent.
 4. **Starting targets** for Lukasz and Ewa: 2,000 kcal, the reference printed on US and EU labels, and 100 g protein (20% of it, a judgment). They read "starting value" until changed. Filip has no default; Lukasz enters his at setup. Until then, his meals out stay unknown.
