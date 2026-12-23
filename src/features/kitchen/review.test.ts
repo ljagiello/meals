@@ -15,6 +15,7 @@ import {
   firstAnswer,
   morePacks,
   named,
+  notSavedText,
   questionOf,
   questionText,
   reviewInput,
@@ -262,6 +263,50 @@ describe("a label that does not fit the matched food", () => {
     expect(
       save([learned], [answer(learned, { what })], [yogurt]).aliases,
     ).toEqual([{ alias: "whey powder", productId: ids[0] }]);
+  });
+});
+
+describe("what Save says it left out", () => {
+  const text = (...names: string[]) => {
+    const items = names.map((name) => found(name, unsure));
+    return notSavedText(items, items.map(firstAnswer));
+  };
+  test("two names, then the number of the others", () => {
+    expect(text("cheese")).toBe("Cheese not saved");
+    expect(text("cheese", "Greek yogurt")).toBe(
+      "Cheese and Greek yogurt not saved",
+    );
+    expect(text("cheese", "Greek yogurt", "ham")).toBe(
+      "Cheese, Greek yogurt and 1 more not saved",
+    );
+    expect(text("cheese", "Greek yogurt", "ham", "jam", "dip")).toBe(
+      "Cheese, Greek yogurt and 3 more not saved",
+    );
+    expect(text("cheese", "cheese")).toBe("Cheese not saved");
+  });
+  test("long names give way, none is cut", () => {
+    const long = "Shredded low-moisture part-skim cheese";
+    expect(text(long, `${long} sticks`, "ham")).toBe(
+      `${long} and 2 more not saved`,
+    );
+    expect(text(long.repeat(2))).toBe("1 food not saved");
+    expect(text(long.repeat(2), long)).toBe("2 foods not saved");
+  });
+  test("only what was left open: not what somebody answered or did not want", () => {
+    const items = [found("cheese", unsure), found("ham"), found("jam")];
+    const [cheese, ham, jam] = items.map(firstAnswer) as [
+      Answer,
+      Answer,
+      Answer,
+    ];
+    const unwanted = { ...jam, include: false };
+    const what = { kind: "new" as const, name: "Gouda" };
+    expect(notSavedText(items, [cheese, ham, unwanted])).toBe(
+      "Cheese not saved",
+    );
+    expect(notSavedText(items, [{ ...cheese, what }, ham, unwanted])).toBe(
+      null,
+    );
   });
 });
 

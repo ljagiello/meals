@@ -78,9 +78,18 @@ describe("the left column", () => {
     ],
     ["1.5 lb", row("Chicken", { amount: 680, unit: "g" })],
     ["4 oz", row("Feta", { amount: 100, unit: "g" })],
+    ["1 oz", row("Marjoram", { amount: 10, unit: "g" })],
+    [
+      "1",
+      row(
+        "Rye bread",
+        { amount: 454, unit: "g" },
+        { food: { aisle: "bakery", packG: 454 } },
+      ),
+    ],
     ["low", row("Rice", { amount: 100, unit: "g" }, { isLow: true })],
     [
-      "0.5 gal",
+      "½ gal",
       row(
         "Milk",
         { amount: 1950, unit: "g" },
@@ -244,8 +253,8 @@ describe("the page", () => {
       [
         "Use soon",
         "Pork not needed now",
-        "Salmon 6 days ago",
-        "Spinach 4 days ago",
+        "Salmon seen 6 days ago",
+        "Spinach seen 4 days ago",
       ],
       ["Fridge", "Cucumber"],
     ]);

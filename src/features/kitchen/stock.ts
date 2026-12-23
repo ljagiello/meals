@@ -1,6 +1,7 @@
 // What is at home, as the screens show it. Pure: no React, no database.
 
 import type { Location, StockAmount } from "@/domain/drafts";
+import { sizeText } from "@/domain/size-text";
 import { nameOfOne } from "@/domain/step-text";
 import { type IsoDate, todayIn } from "@/lib/dates";
 
@@ -47,18 +48,6 @@ export type StockRow = {
 export const isThere = (row: StockRow): boolean =>
   row.state !== null && row.state.amount !== 0;
 
-const trim = (n: number): string => n.toFixed(1).replace(/\.0$/, "");
-
-/** US units, because that is what the packs say. */
-function weight(g: number, density: number | null): string {
-  if (density === null)
-    return g >= 340 ? `${trim(g / 453.6)} lb` : `${Math.round(g / 28.35)} oz`;
-  const flOz = g / density / 29.57;
-  return flOz >= 32
-    ? `${trim(flOz / 128)} gal`
-    : `${Math.max(1, Math.round(flOz))} fl oz`;
-}
-
 function packs(n: number): string {
   if (n < 0.3) return "low";
   if (n < 0.75) return "half";
@@ -76,8 +65,10 @@ export function amountText({ food, state, isLow }: StockRow): string {
   const pieces = piecesOf(food, state);
   if (pieces !== null) return pieces < 0.5 ? "low" : String(Math.round(pieces));
   if (isLow) return "low";
-  if (food.aisle === "canned" && packG) return packs(state.amount / packG);
-  return weight(state.amount, food.densityGPerMl);
+  // Cans and loaves.
+  if ((food.aisle === "canned" || food.aisle === "bakery") && packG)
+    return packs(state.amount / packG);
+  return sizeText({ ...food, label: food.name, packG }, state.amount);
 }
 
 /** How many there are, if this food is counted by the piece and not in packs or by weight. */
@@ -251,7 +242,7 @@ export function homeSections(
       !(need && need.needG > 0) &&
       (bought || days >= OLD_AFTER_DAYS)
     ) {
-      const note = bought ? "not needed now" : agoText(days);
+      const note = bought ? "not needed now" : `seen ${agoText(days)}`;
       soon.push({ row, ask, note: ask ? null : note, days, bought });
     } else {
       const line = { row, ask, note: null };

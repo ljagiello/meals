@@ -11,6 +11,7 @@ import { nameOfOne } from "@/domain/step-text";
 import { aliasKey, nameKey, scannedName } from "@/features/imports/alias";
 import { newFood } from "@/features/imports/food-facts";
 import type { FoundItem } from "@/features/imports/stored-draft";
+import { listOf } from "@/features/meals/words";
 import { capital, exactFood, type SavedFood } from "./foods";
 import { THERE } from "./stock";
 
@@ -136,6 +137,31 @@ export function tapped(item: Found, answer: Answer): Answer {
   return item.needsLook || !answer.include
     ? first
     : { ...answer, include: false };
+}
+
+/** Two lines of a message on a phone 360 px wide hold this much, wherever the first one breaks. */
+const TWO_LINES = 60;
+
+/** After Save: the foods nobody answered "Which one?" for. Two names and the number of the others; fewer names if they are long. */
+export function notSavedText(items: Found[], answers: Answer[]): string | null {
+  const names = [
+    ...new Set(
+      items.filter((_, i) => answers[i]?.what === null).map(foundName),
+    ),
+  ];
+  if (names.length === 0) return null;
+  const text = (shown: number) => {
+    const others = names.length - shown;
+    const rest = others > 0 ? [`${others} more`] : [];
+    return `${listOf([...names.slice(0, shown), ...rest])} not saved`;
+  };
+  const short = [Math.min(2, names.length), 1]
+    .map(text)
+    .find((some) => some.length <= TWO_LINES);
+  return (
+    short ??
+    `${names.length === 1 ? "1 food" : `${names.length} foods`} not saved`
+  );
 }
 
 const tidy = (n: number): string => String(Math.round(n * 10) / 10);

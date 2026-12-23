@@ -10,7 +10,6 @@ import { checkLook } from "./look";
 import { expect, signedInTest } from "./test";
 
 const test = signedInTest("kitchen");
-const emptyTest = signedInTest("empty", { food: false });
 
 /** The names of all foods these tests make, so a stopped run leaves nothing behind for the next one. */
 const MADE = [
@@ -237,7 +236,7 @@ test("Use soon: bought but not needed, then the oldest; Still there? for food no
   await expect(soon.getByRole("button").filter({ hasText: ours })).toHaveText([
     "Rabbit legsnot needed now",
     "Baby sorrelStill there?",
-    "Smoked pike4 days ago",
+    "Smoked pikeseen 4 days ago",
   ]);
   await expect(
     page.getByRole("region", { name: "Cupboard" }).getByRole("button", {
@@ -384,7 +383,11 @@ test("when the first load fails, the page says so and tries again", async ({
   }
 });
 
-emptyTest("an empty kitchen has one line and its button", async ({ page }) => {
+test("an empty kitchen has one line and its button", async ({ page }) => {
+  // Every sample household may have food by now, so the answer is empty here.
+  await page.route("**/rest/v1/stock_*", (route) =>
+    route.fulfill({ json: [] }),
+  );
   await page.goto("/home");
   await expect(page.getByText("No food here yet.")).toBeVisible();
   await expect(
@@ -1011,6 +1014,10 @@ test("the review asks first what it is unsure about, and saves food as there unt
   await checkLook(page);
   await page.getByRole("button", { name: "Save" }).click();
   await page.waitForURL("**/home");
+  // Says what was left open, and not what nobody wanted.
+  await expect(
+    page.getByText("Odd cheese not saved", { exact: true }),
+  ).toBeVisible();
   await expect(page.getByRole("button", { name: "Loquat jam" })).toBeVisible();
 
   const there = { location: "fridge", amount: null, unit: null, level: null };

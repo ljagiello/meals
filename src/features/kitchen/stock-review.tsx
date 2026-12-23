@@ -28,6 +28,7 @@ import {
   morePacks,
   named,
   nameWith,
+  notSavedText,
   questionOf,
   questionText,
   reviewInput,
@@ -98,9 +99,15 @@ function Review({
   const save = useMutation({
     mutationKey: ["kitchen"],
     scope: { id: "kitchen" },
-    mutationFn: () =>
-      saveReview(importId, reviewInput(items, answers, foods, newIds)),
-    onSuccess: () => router.replace("/home"),
+    mutationFn: async () => {
+      const text = notSavedText(items, answers);
+      await saveReview(importId, reviewInput(items, answers, foods, newIds));
+      return text;
+    },
+    onSuccess: (text) => {
+      if (text) toast({ text });
+      router.replace("/home");
+    },
     onError: (error) => toast({ text: failureText(error) }),
     onSettled: settle,
   });

@@ -32,7 +32,7 @@ Three tabs: Meals, Shopping, At home. Tonight and the next days share the Meals 
 | **Recipe** | Deciding and cooking | Ingredients, steps, source. Tonight's dish has Start cooking and Serve, any other has Plan it. Last, a closed Nutrition section | "Not for a while" and "Remove from Recipes", which stand at the end of Edit |
 | **Add a recipe** | Getting a recipe in | One field for a link, a dish or a wish, with the camera beside it | Five separate choices |
 | **Shopping** | Buying what is missing | Section 4 | Prices, claims about a shop's stock |
-| **At home** | Knowing what there is | "Use soon", then fridge, freezer, cupboard. "Check" and "nearly empty" only where true | Expiry countdowns |
+| **At home** | Knowing what there is | "Use soon", then fridge, freezer, cupboard. "Still there?" and "nearly empty" only where true | Expiry countdowns |
 | **Food** | One food | Amount if known, last seen, usual shop, "Always keep". Last, a closed Nutrition section with its source | |
 | **Household** | Rare changes | Names, who is usually out, shops in order, time zone, sign out | Targets |
 
@@ -123,7 +123,7 @@ Three tabs: Meals, Shopping, At home. Tonight and the next days share the Meals 
 - A food is saved as "there", without an amount. "10 left?" counts only when tapped.
 - **Unsure** means doubt about what it is. Choices: a similar food the household already has, or "Change the name". Unanswered, it is not saved (mine).
 - **Seen twice:** "Same pack, or more than one?" No answer is needed.
-- A new food seen only on a crowded shelf (more than 5 items in one photo) starts as "Check".
+- A new food seen only on a crowded shelf (more than 5 items in one photo) starts as "Still there?".
 - Food that is not in the photos stays as it was. Missing nutrition is not mentioned.
 
 **Recipes**
