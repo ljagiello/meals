@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { z } from "zod";
 import { ProductInput, RecipeInput, SLOTS } from "@/domain/drafts";
-import { nameOfOne, scaleStepText } from "@/domain/step-text";
+import { nameOfOne, parseNumber, scaleStepText } from "@/domain/step-text";
 import { amountsPerStep } from "@/features/recipes/amounts";
 import { starterId, starterIds } from "./add-starter-content";
 import { FOODS } from "./foods";
@@ -283,7 +283,7 @@ describe("recipes", () => {
         expect(all, name).toContain(`${quantity} g `);
     // Twice the food: every weight in the text doubles.
     const grams = (text: string) =>
-      [...text.matchAll(/(\d+) g\b/g)].map(([, n]) => Number(n));
+      [...text.matchAll(/([\d,]+) g\b/g)].map(([, n = ""]) => parseNumber(n));
     for (const { text } of steps)
       expect(grams(scaled(text, 2).text)).toEqual(
         grams(text).map((n) => n * 2),
