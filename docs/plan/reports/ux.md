@@ -34,7 +34,7 @@ Three tabs: Meals, Shopping, At home. Tonight and the next days share the Meals 
 | **Shopping** | Buying what is missing | Section 4 | Prices, claims about a shop's stock |
 | **At home** | Knowing what there is | "Use soon", then fridge, freezer, cupboard. "Check" and "nearly empty" only where true | Expiry countdowns |
 | **Food** | One food | Amount if known, last seen, usual shop, "Always keep". Last, a closed Nutrition section with its source | |
-| **Household** | Rare changes | Names, who usually eats where, shops, time zone, sign out | Targets |
+| **Household** | Rare changes | Names, who is usually out, shops in order, time zone, sign out | Targets |
 
 ## 3. Meals
 
@@ -56,7 +56,7 @@ Three tabs: Meals, Shopping, At home. Tonight and the next days share the Meals 
 **Eating out**
 - **One person:** the dish stays and says "Lukasz eats out". The other plates don't change; less is cooked.
 - **Everyone:** the row stays and says "Eating out" and never looks forgotten. Choosing a dish brings the meal back.
-- An absence that repeats, such as school lunch, is set once in Household, with a usual size (small, normal, big). Days show only exceptions (mine).
+- An absence that repeats, such as school lunch, is set once in Household under "Usually out", with a usual size (small, normal, big). Days show only exceptions (mine).
 
 **Something was different**
 - Opens from the plates, from Earlier meals, or from a day in Nutrition. Any past day can be changed.
@@ -153,7 +153,7 @@ One plain link opens it. No badge, count or notification.
 
 - **Sign in:** one Google button. A wrong account is named, and another can be chosen.
 - **Not set up yet:** "This account isn't set up yet", "Check again".
-- **First run:** names, then who usually eats at home. One optional line, "Nutrition: set up later", leads to the targets. Setup ends at "Plan more days".
+- **First run:** names, then who is usually out. One optional line, "Nutrition: set up later", leads to the targets. Setup ends at "Plan more days".
 
 ## 8. Messages
 

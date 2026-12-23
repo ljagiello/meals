@@ -4,11 +4,12 @@ import { useState } from "react";
 import type { Eater } from "@/lib/household";
 import { Row } from "@/ui/row";
 import { Sheet } from "@/ui/sheet";
+import { Command } from "./command";
 import { NameField } from "./name-field";
 import { summary, type Usual } from "./usual";
 import { UsualSheet } from "./usual-sheet";
 
-/** One person: name, usual meals elsewhere, and their food record. */
+/** One person: name, when they are usually out, and their food record. */
 export function PersonSheet({
   person,
   open,
@@ -85,11 +86,13 @@ export function PersonSheet({
         note={usual ? summary(usual) || "never" : null}
         onClick={() => setView("usual")}
       >
-        Eats elsewhere
+        Usually out
       </Row>
-      {canBeMe ? <Row onClick={onMe}>This is me</Row> : null}
-      <Row onClick={onCopy}>Save a copy of the food history</Row>
-      <Row onClick={() => setView("delete")}>Delete the food history</Row>
+      {canBeMe ? <Command onClick={onMe}>This is me</Command> : null}
+      <Command onClick={onCopy}>Save a copy of the food history</Command>
+      <Command onClick={() => setView("delete")}>
+        Delete the food history
+      </Command>
     </Sheet>
   );
 }

@@ -12,6 +12,7 @@ import { BackBar, Heading, Page } from "@/ui/page";
 import { CheckRow, Choices, Row } from "@/ui/row";
 import { Sheet } from "@/ui/sheet";
 import { useToast } from "@/ui/toast";
+import { Command } from "./command";
 import { deleteHistory, download, historyFile } from "./history";
 import { NameField } from "./name-field";
 import { addPerson } from "./people";
@@ -30,7 +31,6 @@ export function HouseholdPage() {
       <People {...settings} />
       <Shops {...settings} />
       <div className="section">
-        <Row href="/nutrition">Nutrition</Row>
         <TimeZone {...settings} />
         <SignOut />
       </div>
@@ -305,11 +305,9 @@ function Shops({ stores, change }: Shared) {
               )
             }
           />
-          {at > 0 ? (
-            <Row onClick={() => move(-1)}>Earlier on the list</Row>
-          ) : null}
+          {at > 0 ? <Command onClick={() => move(-1)}>Move up</Command> : null}
           {at < stores.length - 1 ? (
-            <Row onClick={() => move(1)}>Later on the list</Row>
+            <Command onClick={() => move(1)}>Move down</Command>
           ) : null}
         </Sheet>
       ) : null}
@@ -353,8 +351,8 @@ function TimeZone({ timezone, change }: Shared) {
 function SignOut() {
   const [leaving, startLeaving] = useTransition();
   return (
-    <Row onClick={() => startLeaving(() => signOut())}>
+    <Command onClick={() => startLeaving(() => signOut())}>
       {leaving ? "Signing out" : "Sign out"}
-    </Row>
+    </Command>
   );
 }

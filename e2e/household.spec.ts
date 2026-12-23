@@ -65,11 +65,13 @@ base.describe("the first time", () => {
       await client.from(table).delete().not("id", "is", null).throwOnError();
   });
 
-  base("names, who eats elsewhere, and then the meals", async ({ browser }) => {
+  base("names, who is usually out, and then the meals", async ({ browser }) => {
     base.slow();
     const page = await phone(browser, 1);
     await page.goto("/shopping"); // every page leads to the setup
-    await expect(page.getByText("Who eats here?")).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Who eats here?" }),
+    ).toBeVisible();
     await expect(button(page, "Next")).toBeDisabled();
     await checkLook(page);
 
@@ -87,11 +89,15 @@ base.describe("the first time", () => {
     await page.getByLabel("Name 2").fill("Adult 2");
     await button(page, "Next").click();
 
-    await expect(page.getByText("Which one are you?")).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Which one are you?" }),
+    ).toBeVisible();
     await checkLook(page);
     await page.getByRole("radio", { name: "Adult 1" }).click();
 
-    await expect(page.getByText("Who is still growing?")).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Who is still growing?" }),
+    ).toBeVisible();
     await expect(page.getByRole("checkbox", { name: "Adult 1" })).toHaveCount(
       0,
     );
@@ -197,7 +203,9 @@ base.describe("the first time", () => {
 
     const second = await phone(browser, 2);
     await second.goto("/");
-    await expect(second.getByText("Which one are you?")).toBeVisible();
+    await expect(
+      second.getByRole("heading", { name: "Which one are you?" }),
+    ).toBeVisible();
     await expect(button(second, "Adult 1")).toHaveCount(0); // taken
     await checkLook(second);
     await noSignal(second, "rpc/link_me");
@@ -222,7 +230,9 @@ base.describe("the first time", () => {
     const first = await phone(browser, 1);
     await first.goto("/setup");
     await name(first, "Adult 1"); // alone: nothing to ask about the others
-    await expect(first.getByText("Who usually eats elsewhere?")).toBeVisible();
+    await expect(
+      first.getByRole("heading", { name: "Who is usually out?" }),
+    ).toBeVisible();
     await button(first, "Next").click();
     await first.getByRole("checkbox", { name: /simple dishes/ }).click();
     await button(first, "Done").click();
@@ -257,7 +267,9 @@ base.describe("the first time", () => {
       await expect(tabs(first)).toBeVisible();
 
       await button(second, "Done").click();
-      await expect(second.getByText("Which one are you?")).toBeVisible();
+      await expect(
+        second.getByRole("heading", { name: "Which one are you?" }),
+      ).toBeVisible();
       expect(await people()).toHaveLength(3);
       await first.context().close();
       await second.context().close();
@@ -383,7 +395,7 @@ test.describe("the Household page", () => {
           .throwOnError()
       ).data;
     await button(page, "Teen").click();
-    await button(page, "Eats elsewhere never").click();
+    await button(page, "Usually out never").click();
     for (const day of ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"])
       await page.getByRole("checkbox", { name: `${day} lunch` }).click();
     await page.getByRole("radio", { name: "Big" }).click();
@@ -402,7 +414,7 @@ test.describe("the Household page", () => {
 
     await noSignal(page, "rpc/set_usual_meals");
     await button(page, "Teen Lunch, Mon to Fri").click();
-    await button(page, "Eats elsewhere Lunch, Mon to Fri").click();
+    await button(page, "Usually out Lunch, Mon to Fri").click();
     await page.getByRole("checkbox", { name: "Friday lunch" }).click();
     await button(page, "Done").click();
     await expect(page.getByText("Not saved. Try again.")).toBeVisible({
@@ -427,10 +439,10 @@ test.describe("the Household page", () => {
     await expect.poll(order).toEqual([...SHOPS, "Market"]);
 
     await button(page, "Market").click();
-    await expect(button(page, "Later on the list")).toHaveCount(0); // it is the last one
+    await expect(button(page, "Move down")).toHaveCount(0); // it is the last one
     await checkLook(page);
-    await button(page, "Earlier on the list").click();
-    await button(page, "Earlier on the list").click();
+    await button(page, "Move up").click();
+    await button(page, "Move up").click();
     await expect
       .poll(order)
       .toEqual(["Whole Foods", "Safeway", "Market", "Trader Joe's", "Costco"]);

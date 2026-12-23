@@ -16,7 +16,7 @@ import {
 
 const COLUMNS = "grid grid-cols-[var(--left)_repeat(3,1fr)] gap-x-[14px]";
 
-/** A week of meals: a check means "usually eaten elsewhere". */
+/** A week of meals: a check means "usually out". */
 export function UsualSheet({
   open,
   name,
@@ -31,7 +31,7 @@ export function UsualSheet({
   onClose: () => void;
 }) {
   return (
-    <Sheet open={open} onClose={onClose} title={`${name} eats elsewhere`}>
+    <Sheet open={open} onClose={onClose} title={`${name} is usually out`}>
       <div className={COLUMNS} aria-hidden="true">
         <span />
         {SLOTS.map((slot) => (

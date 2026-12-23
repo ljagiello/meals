@@ -22,7 +22,7 @@ import { UsualSheet } from "./usual-sheet";
 const STEPS = ["names", "me", "growing", "usual", "start"] as const;
 type Step = (typeof STEPS)[number];
 
-/** Names, who usually eats elsewhere, a few dishes to start with. One thing per screen; nothing is saved before the last one. */
+/** Names, who is usually out, a few dishes to start with. One thing per screen; nothing is saved before the last one. */
 export function FirstRun({
   userId,
   dishCount,
@@ -220,7 +220,7 @@ function UsualStep({
   const person = people[line] ?? EMPTY;
   return (
     <Screen
-      title="Who usually eats elsewhere?"
+      title="Who is usually out?"
       note="Such as lunch at school."
       onBack={onBack}
       onNext={onNext}
