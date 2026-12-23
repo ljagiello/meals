@@ -167,6 +167,28 @@ export function agoText(days: number): string {
 /** After this many days fresh food moves to "Use soon", and food the coming meals count on is asked about. Judgment, adjust after use. */
 export const OLD_AFTER_DAYS = 3;
 
+/** Days after which the database calls food "not seen for a while". Same numbers as stock_amounts.is_stale. */
+const LONG_AGO: Record<Location, number> = {
+  fridge: 7,
+  freezer: 60,
+  cupboard: 60,
+};
+
+/**
+ * "Still there?": a new food from a crowded shelf, food that meals used up by now, or food nobody saw for a while.
+ * Food the coming meals may need more of is asked about earlier. Never on the day somebody saw it, and "low" is an answer, not a doubt.
+ */
+function isInDoubt(
+  { state, isStale, location }: StockRow,
+  days: number,
+  need: Need | undefined,
+): boolean {
+  if (!state || state.needs_check) return state !== null;
+  if (days === 0) return false;
+  if (state.level === "low") return days >= LONG_AGO[location];
+  return isStale || (need?.state === "check" && days >= OLD_AFTER_DAYS);
+}
+
 /** The answer of home_check() for one food of the coming meals. */
 export type Need = { needG: number; state: string };
 
@@ -203,8 +225,7 @@ export function homeSections(
     if (!row.state || !isThere(row)) continue;
     const days = daysSince(row.state.last_seen_at, today, timeZone);
     const need = needs.get(row.food.id);
-    const ask =
-      row.isStale || (need?.state === "check" && days >= OLD_AFTER_DAYS);
+    const ask = isInDoubt(row, days, need);
     const bought = notNeeded.has(row.food.id);
     if (
       isFresh(row) &&

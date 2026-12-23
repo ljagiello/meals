@@ -1,0 +1,620 @@
+import { randomUUID } from "node:crypto";
+import { createClient } from "@supabase/supabase-js";
+import type { Aisle, Location } from "../src/domain/drafts";
+import { productJson } from "../src/domain/rpc";
+import { newFood } from "../src/features/imports/food-facts";
+import { addDays, todayIn } from "../src/lib/dates";
+import { type Client, localStack, signIn } from "../tests/support/local";
+import { checkLook } from "./look";
+import { expect, signedInTest } from "./test";
+
+const test = signedInTest("kitchen");
+const emptyTest = signedInTest("empty", { food: false });
+
+/** The names of all foods these tests make, so a stopped run leaves nothing behind for the next one. */
+const MADE = [
+  "Apple juice",
+  "Peach kefir",
+  "Smoked trout",
+  "Baby spinach",
+  "Pork chops",
+  "Kimchi",
+  "Red kimchi",
+  "Plum jam",
+];
+
+let db: Client;
+test.beforeAll(async () => {
+  db = (await signIn("kitchen")).client;
+});
+test.beforeEach(async () => {
+  await db
+    .from("shopping_lists")
+    .delete()
+    .neq("id", randomUUID())
+    .throwOnError();
+  await db.from("products").delete().in("name", MADE).throwOnError();
+});
+
+type Stock = {
+  location?: Location;
+  aisle?: Aisle;
+  level?: "half" | "low";
+  amount?: number;
+  unit?: "g" | "piece" | "pack";
+  /** Days since somebody saw it. */
+  seen?: number;
+};
+/** A food of its own for one test, so that tests do not depend on each other. */
+async function food(name: string, stock: Stock | null = {}): Promise<string> {
+  const id = randomUUID();
+  const { location = "fridge", aisle, seen = 0, ...amount } = stock ?? {};
+  await db
+    .rpc("save_product", {
+      p: productJson(newFood({ id, name, location, aisle })),
+    })
+    .throwOnError();
+  if (!stock) return id;
+  await db
+    .rpc("set_stock", { p: [{ product_id: id, location, ...amount }] })
+    .throwOnError();
+  if (seen > 0)
+    await db
+      .from("stock_items")
+      .update({
+        last_seen_at: new Date(Date.now() - seen * 864e5).toISOString(),
+      })
+      .eq("product_id", id)
+      .throwOnError();
+  return id;
+}
+const stockOf = async (productId: string) =>
+  (
+    await db
+      .from("stock_items")
+      .select("location, amount, level")
+      .eq("product_id", productId)
+      .throwOnError()
+  ).data;
+
+// ---- at home ------------------------------------------------------------------------------------------------------------
+
+test("one tap says how much is left, Undo brings back exactly what was known", async ({
+  page,
+}) => {
+  const id = await food("Peach kefir");
+  await page.goto("/home");
+  const row = page.getByRole("button", { name: "Peach kefir" });
+  await expect(row).toBeVisible();
+  await checkLook(page);
+
+  await row.click();
+  const sheet = page.getByRole("dialog", { name: "Peach kefir" });
+  await expect(sheet.getByRole("radio", { checked: true })).toHaveCount(0);
+  await checkLook(page);
+  await sheet.getByRole("radio", { name: "Low" }).click();
+  await expect(sheet).toBeHidden();
+  await expect(row).toHaveText("lowPeach kefir");
+  await expect
+    .poll(() => stockOf(id))
+    .toEqual([{ location: "fridge", amount: null, level: "low" }]);
+
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(row).toHaveText("Peach kefir");
+  await expect
+    .poll(() => stockOf(id))
+    .toEqual([{ location: "fridge", amount: null, level: null }]);
+
+  await row.click();
+  await sheet.getByRole("radio", { name: "Gone" }).click();
+  await expect(row).toBeHidden();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(row).toBeVisible();
+});
+
+test("a failed write says so, and the row shows the truth again", async ({
+  page,
+}) => {
+  const id = await food("Peach kefir", { level: "half" });
+  await page.goto("/home");
+  const row = page.getByRole("button", { name: "Peach kefir" });
+  await expect(row).toHaveText("halfPeach kefir");
+  await page.route("**/rpc/set_stock", (route) =>
+    route.fulfill({ status: 400, json: { code: "P0001", message: "refused" } }),
+  );
+  await row.click();
+  await page.getByRole("radio", { name: "Gone" }).click();
+  await expect(page.getByText("Not saved. Try again.")).toBeVisible();
+  await expect(row).toHaveText("halfPeach kefir");
+  expect(await stockOf(id)).toMatchObject([{ level: "half" }]);
+});
+
+test("the other phone sees at once that something is gone, and Undo does not overwrite it", async ({
+  page,
+  secondPhone,
+}) => {
+  const id = await food("Peach kefir");
+  await Promise.all([page.goto("/home"), secondPhone.goto("/home")]);
+  const [mine, theirs] = [page, secondPhone].map((phone) =>
+    phone.getByRole("button", { name: "Peach kefir" }),
+  );
+  if (!mine || !theirs) throw new Error("two phones");
+  await expect(theirs).toBeVisible();
+  await mine.click();
+  await page.getByRole("radio", { name: "Low" }).click();
+  await expect(theirs).toHaveText("lowPeach kefir");
+  await theirs.click();
+  await secondPhone.getByRole("radio", { name: "Gone" }).click();
+  await expect(mine).toBeHidden();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(
+    page.getByText("This food was just changed on the other phone."),
+  ).toBeVisible();
+  await expect(mine).toBeHidden();
+  expect(await stockOf(id)).toMatchObject([{ amount: 0 }]);
+});
+
+test("Use soon: bought but not needed, then the oldest; Still there? for food nobody saw for a week", async ({
+  page,
+}) => {
+  const pork = await food("Pork chops");
+  await food("Smoked trout", { seen: 4 });
+  await food("Baby spinach", { seen: 9 });
+  await food("Plum jam", { seen: 70, location: "cupboard" });
+  const today = todayIn("America/Los_Angeles");
+  const list = await db
+    .rpc("create_shopping_list", { p_dates: [addDays(today, 1)] })
+    .throwOnError();
+  await db
+    .from("shopping_items")
+    .insert({
+      list_id: list.data,
+      source: "plan",
+      product_id: pork,
+      label: "Pork chops",
+      checked_at: new Date().toISOString(),
+      bought_g: 500,
+      need_g: 500,
+    })
+    .throwOnError();
+
+  await page.goto("/home");
+  const soon = page.getByRole("region", { name: "Use soon" });
+  await expect(soon.getByRole("button")).toHaveText([
+    "Pork chopsnot needed now",
+    "Baby spinachStill there?",
+    "Smoked trout4 days ago",
+  ]);
+  await expect(
+    page.getByRole("region", { name: "Cupboard" }).getByRole("button", {
+      name: "Plum jam",
+    }),
+  ).toHaveText("Plum jamStill there?");
+  await expect(page.getByRole("button", { name: "Pork chops" })).toHaveCount(1);
+  await checkLook(page);
+
+  await soon.getByRole("button", { name: "Baby spinach" }).click();
+  await page.getByRole("radio", { name: "Plenty" }).click();
+  await expect(
+    page
+      .getByRole("region", { name: "Fridge" })
+      .getByRole("button", { name: "Baby spinach" }),
+  ).toHaveText("Baby spinach");
+});
+
+// ---- typing food in -------------------------------------------------------------------------------------------------------
+
+test("adds a saved food by name, and Undo takes it out again", async ({
+  page,
+}) => {
+  const id = await food("Apple juice", null);
+  await page.goto("/home");
+  await page.getByRole("textbox", { name: "Add food" }).fill("apple juice");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Apple juice, in the fridge")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Apple juice" })).toBeVisible();
+  await expect.poll(() => stockOf(id)).toMatchObject([{ location: "fridge" }]);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByRole("button", { name: "Apple juice" })).toBeHidden();
+  await expect.poll(() => stockOf(id)).toEqual([]);
+});
+
+test("offers similar foods, or makes a new one in the place that is tapped", async ({
+  page,
+}) => {
+  await food("Kimchi", null);
+  await page.goto("/home");
+  await page.getByRole("textbox", { name: "Add food" }).fill("red kimchi");
+  await page.keyboard.press("Enter");
+  const sheet = page.getByRole("dialog", { name: "Red kimchi" });
+  await expect(
+    sheet.getByRole("button", { name: "Kimchi", exact: true }),
+  ).toBeVisible();
+  await checkLook(page);
+  await sheet.getByRole("button", { name: "In the freezer" }).click();
+  await expect(
+    page
+      .getByRole("region", { name: "Freezer" })
+      .getByRole("button", { name: "Red kimchi" }),
+  ).toBeVisible();
+  const made = () =>
+    db
+      .from("products")
+      .select("nutrition_source, stock_items(location)")
+      .eq("name", "Red kimchi")
+      .throwOnError();
+  await expect
+    .poll(async () => (await made()).data)
+    .toEqual([
+      { nutrition_source: "missing", stock_items: [{ location: "freezer" }] },
+    ]);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(async () => (await made()).data).toEqual([]);
+});
+
+emptyTest("an empty kitchen has one line and its button", async ({ page }) => {
+  await page.goto("/home");
+  await expect(page.getByText("No food here yet.")).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Photograph food" }),
+  ).toBeVisible();
+  await checkLook(page);
+});
+
+// ---- one food --------------------------------------------------------------------------------------------------------------
+
+test("one food: name, usual shop, usual place, Always keep, how much", async ({
+  page,
+}) => {
+  const id = await food("Kimchi", { level: "half" });
+  await page.goto("/home");
+  await page.getByRole("button", { name: "Kimchi" }).click();
+  await page.getByRole("link", { name: "About this food" }).click();
+  await expect(page.getByRole("heading", { name: "Kimchi" })).toBeVisible();
+  await expect(page.getByText("In the fridge")).toBeVisible();
+  await expect(page.getByText("seen today")).toBeVisible();
+  await checkLook(page);
+
+  await page.getByText("No usual shop").click();
+  await checkLook(page);
+  await page.getByRole("radio", { name: "Costco" }).click();
+  await expect(page.getByRole("button", { name: "Costco" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Fridge usual place" }).click();
+  await page.getByRole("radio", { name: "Freezer" }).click();
+  await expect(page.getByText("In the freezer")).toBeVisible();
+
+  await page.getByRole("checkbox", { name: "Always keep" }).click();
+  await expect(
+    page.getByRole("checkbox", { name: "Always keep" }),
+  ).toBeChecked();
+
+  await page.getByRole("button", { name: "Rename" }).click();
+  await checkLook(page);
+  await page.getByRole("textbox", { name: "Name" }).fill("Red kimchi");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: "Red kimchi" })).toBeVisible();
+
+  await expect
+    .poll(
+      async () =>
+        (
+          await db
+            .from("products")
+            .select(
+              "name, location, is_staple, stock_items(location, level), product_stores(stores(name)), product_aliases(alias)",
+            )
+            .eq("id", id)
+            .throwOnError()
+        ).data[0],
+    )
+    .toEqual({
+      name: "Red kimchi",
+      location: "freezer",
+      is_staple: true,
+      stock_items: [{ location: "freezer", level: "half" }],
+      product_stores: [{ stores: { name: "Costco" } }],
+      product_aliases: [{ alias: "kimchi" }],
+    });
+
+  // Back on the list the sheet is closed, and the new name is there.
+  await page.getByRole("link", { name: "Back" }).click();
+  await expect(page.getByRole("button", { name: "Red kimchi" })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("Always keep on food that is gone does not bring it back", async ({
+  page,
+}) => {
+  const id = await food("Kimchi", { amount: 0, unit: "g" });
+  await page.goto(`/home/${id}`);
+  await expect(page.getByText("Not at home")).toBeVisible();
+  await page.getByRole("checkbox", { name: "Always keep" }).click();
+  await expect
+    .poll(
+      async () =>
+        (await db.from("products").select("is_staple").eq("id", id).single())
+          .data,
+    )
+    .toEqual({ is_staple: true });
+  expect(await stockOf(id)).toMatchObject([{ amount: 0 }]);
+  await expect(page.getByText("Not at home")).toBeVisible();
+});
+
+test("a food that does not exist says so", async ({ page }) => {
+  for (const id of ["nonsense", randomUUID()]) {
+    await page.goto(`/home/${id}`);
+    await expect(page.getByText("This food is no longer here.")).toBeVisible();
+    await checkLook(page);
+  }
+});
+
+// ---- photos ---------------------------------------------------------------------------------------------------------------
+
+/** What a camera writes beside the picture: its name, "turn me by 90 degrees" and a position (made up, in the ocean). */
+function cameraData(): Buffer {
+  const text = (value: string) => Buffer.from(`${value}\0`, "latin1");
+  const short = (n: number) => {
+    const b = Buffer.alloc(2);
+    b.writeUInt16LE(n);
+    return b;
+  };
+  const long = (...all: number[]) =>
+    Buffer.concat(
+      all.map((n) => {
+        const b = Buffer.alloc(4);
+        b.writeUInt32LE(n);
+        return b;
+      }),
+    );
+  const four = (b: Buffer) =>
+    Buffer.concat([b, Buffer.alloc(4)]).subarray(0, 4);
+  const entry = (tag: number, type: number, count: number, value: Buffer) =>
+    Buffer.concat([short(tag), short(type), long(count), four(value)]);
+  const make = text("TestCamera");
+  const [ASCII, SHORT, LONG, RATIONAL] = [2, 3, 4, 5];
+  const makeAt = 8 + 2 + 3 * 12 + 4;
+  const gpsAt = makeAt + make.length + (make.length % 2);
+  const degreesAt = gpsAt + 2 + 4 * 12 + 4;
+  const tiff = Buffer.concat([
+    Buffer.from("II*\0", "latin1"),
+    long(8),
+    short(3),
+    entry(0x010f, ASCII, make.length, long(makeAt)),
+    entry(0x0112, SHORT, 1, short(6)),
+    entry(0x8825, LONG, 1, long(gpsAt)),
+    long(0),
+    make,
+    Buffer.alloc(make.length % 2),
+    short(4),
+    entry(1, ASCII, 2, text("N")),
+    entry(2, RATIONAL, 3, long(degreesAt)),
+    entry(3, ASCII, 2, text("E")),
+    entry(4, RATIONAL, 3, long(degreesAt + 24)),
+    long(0),
+    long(1, 1, 2, 1, 3, 1),
+    long(4, 1, 5, 1, 6, 1),
+  ]);
+  const body = Buffer.concat([Buffer.from("Exif\0\0", "latin1"), tiff]);
+  const head = Buffer.from([0xff, 0xe1, 0, 0]);
+  head.writeUInt16BE(body.length + 2, 2);
+  return Buffer.concat([head, body]);
+}
+
+/** Everything a JPEG says beside its pixels. */
+function inspect(jpeg: Buffer) {
+  const segments: string[] = [];
+  let size = { width: 0, height: 0 };
+  let at = 2;
+  while (at < jpeg.length && jpeg[at] === 0xff) {
+    const marker = jpeg[at + 1] ?? 0;
+    const length = jpeg.readUInt16BE(at + 2);
+    const body = jpeg.subarray(at + 4, at + 2 + length);
+    if (marker >= 0xe0 && marker <= 0xef)
+      segments.push(`APP${marker - 0xe0} ${body.toString("latin1", 0, 4)}`);
+    if (marker === 0xfe) segments.push("COMMENT");
+    if (marker === 0xc0 || marker === 0xc2)
+      size = { width: body.readUInt16BE(3), height: body.readUInt16BE(1) };
+    if (marker === 0xda) break;
+    at += 2 + length;
+  }
+  const hasCameraName = jpeg.includes("TestCamera");
+  const hasExif = segments.some((name) => name.startsWith("APP1 "));
+  return { segments, size, hasCameraName, hasExif };
+}
+
+/** A photo as a phone takes it: 3000 x 2000 pixels that have to be turned, with camera data and a position. */
+async function photo(page: import("@playwright/test").Page): Promise<Buffer> {
+  const plain = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 3000;
+    canvas.height = 2000;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("no canvas");
+    context.fillStyle = "red"; // the left side, which is the top once it is turned
+    context.fillRect(0, 0, 1500, 2000);
+    context.fillStyle = "blue";
+    context.fillRect(1500, 0, 1500, 2000);
+    return canvas.toDataURL("image/jpeg", 0.9).split(",")[1] ?? "";
+  });
+  const jpeg = Buffer.from(plain, "base64");
+  return Buffer.concat([jpeg.subarray(0, 2), cameraData(), jpeg.subarray(2)]);
+}
+const asFile = (buffer: Buffer, name = "photo.jpg") => ({
+  name,
+  mimeType: "image/jpeg",
+  buffer,
+});
+const keptIds = (page: import("@playwright/test").Page): Promise<string[]> =>
+  page.evaluate(() =>
+    JSON.parse(sessionStorage.getItem("food-photos") ?? "[]").map(
+      (kept: { id: string }) => kept.id,
+    ),
+  );
+const CAMERA = 'label:has-text("photo") input[capture]';
+
+test("a stored photo has no camera data and no position, and only the household can read it", async ({
+  page,
+}) => {
+  await page.goto("/home");
+  await page.getByRole("link", { name: "Photograph food" }).click();
+  await expect(
+    page.getByText("No people, letters or medicine in the picture."),
+  ).toBeVisible();
+  await checkLook(page);
+  const original = await photo(page);
+  // The checker finds what is there. Otherwise the test below could not fail.
+  expect(inspect(original)).toMatchObject({
+    hasExif: true,
+    hasCameraName: true,
+    size: { width: 3000, height: 2000 },
+  });
+
+  await page.setInputFiles(CAMERA, asFile(original));
+  await expect(page.getByRole("button", { name: "Photo 1" })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Read 1 photo" }),
+  ).toBeVisible();
+  const [id] = await keptIds(page);
+  const bucket = db.storage.from("imports");
+  const stored = async (size: string) => {
+    const { data, error } = await bucket.download(`${id}/${size}.jpg`);
+    if (error) throw error;
+    return Buffer.from(await data.arrayBuffer());
+  };
+  const full = await stored("full");
+  const thumb = await stored("thumb");
+  for (const jpeg of [full, thumb]) {
+    expect(inspect(jpeg)).toMatchObject({
+      hasExif: false,
+      hasCameraName: false,
+    });
+    expect(jpeg.includes("Exif")).toBe(false);
+  }
+  // Turned upright and made smaller.
+  expect(inspect(full).size).toEqual({ width: 1333, height: 2000 });
+  expect(inspect(thumb).size).toEqual({ width: 320, height: 480 });
+  const top = await page.evaluate(async (base64) => {
+    const image = new Image();
+    image.src = `data:image/jpeg;base64,${base64}`;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1;
+    const context = canvas.getContext("2d");
+    context?.drawImage(image, 160, 10, 1, 1, 0, 0, 1, 1);
+    return [...(context?.getImageData(0, 0, 1, 1).data ?? [])];
+  }, thumb.toString("base64"));
+  expect(top[0]).toBeGreaterThan(200); // red
+  expect(top[2]).toBeLessThan(60);
+
+  // Who can read it.
+  const { url, publishable } = localStack();
+  const visitor = createClient(url, publishable);
+  const outsider = (await signIn("nobody")).client;
+  const path = `${id}/full.jpg`;
+  for (const client of [visitor, outsider]) {
+    const files = client.storage.from("imports");
+    expect((await files.download(path)).error).not.toBeNull();
+    expect((await files.createSignedUrl(path, 60)).error).not.toBeNull();
+    expect((await files.list(id)).data ?? []).toEqual([]);
+    const upload = await files.upload(`${randomUUID()}/full.jpg`, thumb, {
+      contentType: "image/jpeg",
+    });
+    expect(upload.error).not.toBeNull();
+  }
+  const open = await fetch(`${url}/storage/v1/object/public/imports/${path}`);
+  expect(open.ok).toBe(false);
+
+  await page.getByRole("button", { name: "Photo 1" }).click();
+  await checkLook(page);
+  await page.getByRole("button", { name: "Remove" }).click();
+  await expect(page.getByRole("button", { name: "Photo 1" })).toBeHidden();
+  await expect.poll(async () => (await bucket.list(id)).data).toEqual([]);
+});
+
+test("photos in a row: a failed one is sent again alone, the others survive a reload, reading starts once", async ({
+  page,
+}) => {
+  await page.goto("/home/photos");
+  const file = asFile(await photo(page));
+  const button = page.locator("label.main");
+  const place = await button.boundingBox();
+  await page.setInputFiles(CAMERA, file);
+  await expect(
+    page.getByRole("button", { name: "Read 1 photo" }),
+  ).toBeVisible();
+  await expect(button).toHaveText("Next photo");
+  expect(await button.boundingBox()).toEqual(place);
+
+  await page.route("**/storage/v1/object/imports/**", (route) => route.abort());
+  await page.setInputFiles(CAMERA, file);
+  const failed = page.getByRole("button", { name: /Photo 2.*Try again/ });
+  await expect(failed).toBeVisible({ timeout: 15_000 });
+  await expect(
+    page.getByRole("button", { name: "Read 1 photo" }),
+  ).toBeVisible();
+  await checkLook(page);
+  await page.unroute("**/storage/v1/object/imports/**");
+  await failed.click();
+  await expect(
+    page.getByRole("button", { name: "Read 2 photos" }),
+  ).toBeVisible();
+  await expect.poll(() => keptIds(page)).toHaveLength(2);
+
+  await page.reload();
+  const read = page.getByRole("button", { name: "Read 2 photos" });
+  await expect(read).toBeVisible();
+
+  // The server takes the photos, but its answer gets lost: the second tap opens that import and starts nothing.
+  const ids = await keptIds(page);
+  let started = 0;
+  const importId = randomUUID();
+  await page.route("**/api/imports", async (route) => {
+    started++;
+    await db
+      .from("imports")
+      .insert({ id: importId, kind: "stock", photo_ids: ids })
+      .throwOnError();
+    await route.abort();
+  });
+  await read.click();
+  await expect(page.getByText("Nothing was sent.")).toBeVisible();
+  await read.click();
+  await page.waitForURL(`**/imports/${importId}`);
+  expect(started).toBe(1);
+  await page.goto("/home/photos");
+  await expect(page.getByText("Take a photo")).toBeVisible();
+  expect(await keptIds(page)).toEqual([]);
+  await db.from("imports").delete().eq("id", importId).throwOnError();
+});
+
+test("ten photos at once are opened one by one, and an eleventh is left out", async ({
+  page,
+}) => {
+  await page.goto("/home/photos");
+  const file = asFile(await photo(page));
+  await page.evaluate(() => {
+    const decode = HTMLImageElement.prototype.decode;
+    let open = 0;
+    HTMLImageElement.prototype.decode = async function () {
+      if (!this.src.startsWith("blob:")) return decode.call(this);
+      open++;
+      const most = Number(document.body.dataset.most ?? 0);
+      document.body.dataset.most = String(Math.max(most, open));
+      await decode.call(this);
+      setTimeout(() => open--, 0);
+    };
+  });
+  await page.setInputFiles(
+    'label:has-text("Choose from your photos") input',
+    Array.from({ length: 11 }, () => file),
+  );
+  await expect(page.getByText("10 photos at most.")).toBeVisible();
+  await expect.poll(() => keptIds(page), { timeout: 30_000 }).toHaveLength(10);
+  await expect(page.locator("body")).toHaveAttribute("data-most", "1");
+  await expect(
+    page.getByRole("button", { name: "Read 10 photos" }),
+  ).toBeVisible();
+  await expect(page.getByText("Next photo")).toBeHidden();
+  await checkLook(page);
+});

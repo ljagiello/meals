@@ -7,9 +7,8 @@ import {
   type StockAmount,
   type StockReviewItem,
 } from "@/domain/drafts";
-import { aliasKey, scannedName } from "@/features/imports/alias";
 import { newFood } from "@/features/imports/food-facts";
-import { nameKey } from "@/features/imports/match-food";
+import { aliasKey, nameKey, scannedName } from "@/features/imports/match-food";
 import { capital, exactFood, type SavedFood } from "./foods";
 import { THERE } from "./stock";
 

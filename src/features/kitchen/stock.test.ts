@@ -223,6 +223,30 @@ describe("the page", () => {
     ).toEqual(["Fridge", "Freezer", "Cupboard"]);
   });
 
+  test("Still there? never doubts what somebody just said, but asks about food from a crowded shelf", () => {
+    const stale = { isStale: true, food: { aisle: "other" } };
+    expect(
+      page([
+        row("Capers", { level: "low" }, stale),
+        row("Harissa", { level: "low", ...seen("2026-03-17") }, stale),
+        row("Kimchi", { level: "low", ...seen("2026-03-12") }, stale),
+        row("Mustard", { needs_check: true }, stale),
+        row("Pickles", {}, stale),
+        row("Tahini", seen("2026-03-19"), stale),
+      ]),
+    ).toEqual([
+      [
+        "Fridge",
+        "Kimchi ?",
+        "Mustard ?",
+        "Tahini ?",
+        "Capers",
+        "Harissa",
+        "Pickles",
+      ],
+    ]);
+  });
+
   test("Still there? for food nobody saw for long, earlier when a coming meal counts on it, never on the day it was seen", () => {
     const check = { needG: 900, state: "check" };
     expect(
