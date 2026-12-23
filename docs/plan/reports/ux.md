@@ -84,10 +84,10 @@ Three tabs: Meals, Shopping, At home. Tonight and the next days share the Meals 
 
 **One page, all shops**
 - Each shop's name is a heading, with its items below in the order of the aisles. There is no page per shop.
-- The amount comes before the name, in store units ("1.25 lb ground beef"). Readable at arm's length.
+- The amount comes before the name, in store units ("1.25 lb ground beef"). Cans are not called canned again: "2 cans crushed tomatoes". Readable at arm's length.
 - Every item has a shop, suggested if need be. A suggestion looks like any other item.
 
-**Adding an item.** It comes into view at once, without a message. "Edit" takes it away again.
+**Adding an item.** No message, and the page stands still while more is typed. When the field is left, the last item comes into view, once. "Edit" takes it away again.
 
 **Moving an item.** "Edit" turns the checks into "Move". Tap an item, then the shop. The app remembers it.
 
@@ -109,7 +109,7 @@ Three tabs: Meals, Shopping, At home. Tonight and the next days share the Meals 
 |---|---|
 | The plan now needs more | A ticked row reopens: "1 lb more" |
 | The meal was canceled after buying | The food moves to "Bought, not needed now". "Use it" shows recipes with it |
-| A pack is much bigger than needed | After the tick: "Freeze the rest?" |
+| A pack is much bigger than needed | After the tick: "Bread: freeze the rest?" Then "Bread: in the freezer", with Undo |
 | It is at home after all | "I already have this", on every open row |
 | A handwritten item was not bought | It moves to the next list |
 

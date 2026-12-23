@@ -158,7 +158,15 @@ export async function send(change: Change): Promise<string | null> {
           .rpc("freeze_item", {
             p_item_id: change.item,
             p_freeze_g: change.grams,
+            p_id: change.id,
           })
+          .abortSignal(signal),
+      );
+      return null;
+    case "unfreeze":
+      answerOf(
+        await supabase
+          .rpc("undo_answer", { p_id: change.freeze })
           .abortSignal(signal),
       );
       return null;
@@ -172,7 +180,7 @@ export async function send(change: Change): Promise<string | null> {
           .abortSignal(signal),
       );
       return null;
-    // The database keeps what the kitchen held before an answer, by the id of the change.
+    // The database keeps what the kitchen held before an answer or a freeze, by the id of the change.
     case "answer":
       answerOf(
         await supabase

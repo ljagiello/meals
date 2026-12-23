@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import {
   aisleOf,
   amountText,
@@ -17,6 +17,7 @@ import {
   tickTotal,
   whoIsHere,
 } from "@/domain/shopping";
+import { NotLoaded } from "@/features/recipes/not-loaded";
 import { addDays } from "@/lib/dates";
 import { useHousehold } from "@/lib/household";
 import { AddField } from "@/ui/field";
@@ -26,6 +27,7 @@ import { useToast } from "@/ui/toast";
 import { dayName } from "./day-name";
 import { DaysSheet } from "./days-sheet";
 import { LineSheet } from "./line-sheet";
+import { useLastAdded } from "./use-last-added";
 import { usePlannedDays, useShopping } from "./use-shopping";
 import { useSingleTaps } from "./use-single-taps";
 
@@ -39,17 +41,6 @@ function useMinute() {
     return () => clearInterval(timer);
   }, []);
   return now;
-}
-
-/** Scrolls to a row that is under the tabs, behind the keyboard or further away. If it is in view, nothing moves. */
-function bringIntoView(row: Element) {
-  const { top, bottom } = row.getBoundingClientRect();
-  const { offsetTop, height } = window.visualViewport ?? {
-    offsetTop: 0,
-    height: window.innerHeight,
-  };
-  const fromMiddle = (top + bottom) / 2 - offsetTop - height / 2;
-  if (Math.abs(fromMiddle) > height / 2 - 100) window.scrollBy(0, fromMiddle);
 }
 
 /**
@@ -70,37 +61,31 @@ export function ShoppingScreen() {
   const [edit, setEdit] = useState(false);
   const [lineId, setLineId] = useState<string | null>(null);
   const [daysOpen, setDaysOpen] = useState(false);
-  /** The item just added, until its row is on the page. */
-  const added = useRef<string>(null);
+  const { setAdded, refOf } = useLastAdded();
   useSingleTaps();
 
   if (!shopping)
-    return (
-      <Page tabs>
-        {isLost ? (
-          <Start
-            text="The list did not load"
-            button="Try again"
-            onTap={retry}
-          />
-        ) : null}
-      </Page>
-    );
+    return <Page tabs>{isLost ? <NotLoaded retry={retry} /> : null}</Page>;
   const { list, lines } = shopping;
   if (!list)
     return (
       <Page tabs>
-        <Start
-          text="No shopping list"
-          button="Make a list"
-          disabled={!planned.data || unsent.length > 0}
-          onTap={() =>
-            change({
-              kind: "days",
-              dates: planned.data?.map(({ date }) => date) ?? [],
-            })
-          }
-        />
+        <div className="pt-11 pl-axis">
+          <h1>No shopping list</h1>
+          <button
+            type="button"
+            className="main mt-[18px]"
+            disabled={!planned.data || unsent.length > 0}
+            onClick={() =>
+              change({
+                kind: "days",
+                dates: planned.data?.map(({ date }) => date) ?? [],
+              })
+            }
+          >
+            Make a list
+          </button>
+        </div>
         <Waiting unsent={unsent} />
       </Page>
     );
@@ -119,9 +104,9 @@ export function ShoppingScreen() {
     const { label, note } = readTyped(text);
     const aisle = aisleOf(label);
     const item = crypto.randomUUID();
-    // No message, and none from before that could cover it: the item is in view, and "Edit" takes it away again.
+    // No message, and none from before that could cover it: the item comes into view, and "Edit" takes it away again.
     toast(null);
-    added.current = item;
+    setAdded(item);
     change({
       kind: "add",
       item,
@@ -133,15 +118,7 @@ export function ShoppingScreen() {
     });
   };
   const name = (line: ShopLine) => (
-    <span
-      ref={(span) => {
-        if (!span || line.id !== added.current) return;
-        added.current = null;
-        bringIntoView(span);
-      }}
-    >
-      {nameText(line)}
-    </span>
+    <span ref={refOf(line.id)}>{nameText(line)}</span>
   );
   const tap = (line: ShopLine, storeId: string | null) => {
     const { id: item, label } = line;
@@ -155,10 +132,16 @@ export function ShoppingScreen() {
     const grams = restToFreeze(line);
     if (grams > 0)
       toast({
-        text: "Freeze the rest?",
+        text: `${label}: freeze the rest?`,
         action: {
           label: "Freeze",
-          run: () => change({ kind: "freeze", item, label, grams }),
+          run: () => {
+            const freeze = change({ kind: "freeze", item, label, grams });
+            toast({
+              text: `${label}: in the freezer`,
+              undo: () => change({ kind: "unfreeze", item, label, freeze }),
+            });
+          },
         },
       });
   };
@@ -294,7 +277,9 @@ export function ShoppingScreen() {
         <Row left="For" onClick={() => setDaysOpen(true)}>
           {daysText(upcoming, dayName) || "No days"}
         </Row>
-        <Row onClick={finish}>Finish this list</Row>
+        <button type="button" className="link ml-axis" onClick={finish}>
+          Finish this list
+        </button>
       </section>
       <Waiting unsent={unsent} />
 
@@ -335,33 +320,6 @@ export function ShoppingScreen() {
         }
       />
     </Page>
-  );
-}
-
-/** Nothing here yet: one line and one button. */
-function Start({
-  text,
-  button,
-  disabled = false,
-  onTap,
-}: {
-  text: string;
-  button: string;
-  disabled?: boolean;
-  onTap: () => void;
-}) {
-  return (
-    <div className="pt-11 pl-axis">
-      <h1>{text}</h1>
-      <button
-        type="button"
-        className="main mt-[18px]"
-        disabled={disabled}
-        onClick={onTap}
-      >
-        {button}
-      </button>
-    </div>
   );
 }
 

@@ -1017,7 +1017,7 @@ isOneToOne: false
             }[]
                            },
 "freeze_item":
-{ Args: { "p_freeze_g": number,"p_item_id": string }; Returns: undefined
+{ Args: { "p_freeze_g": number,"p_id"?: string,"p_item_id": string }; Returns: undefined
                            },
 "home_check":
 { Args: { "p_dates": (string)[] }; Returns: {

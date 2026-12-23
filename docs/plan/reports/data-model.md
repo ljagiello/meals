@@ -153,10 +153,10 @@ The steps of `change_meal`. Most of them run a function that also works on its o
 | Finish the list | `close_shopping_list(id)` | Same |
 | Undo of "Finish" | `reopen_shopping_list(id)` | Same. Refused if there is a newer list |
 | Tick or untick | `check_item(id, checked, bought, store, to_freezer, pack, at)` | Same. `bought` is the total bought on this list, as a target; see below |
-| "Freeze the rest?" after a tick | `freeze_item(id, grams)` | Same. `grams` is how much of what this line brought is in the freezer. Moves only what is still there |
+| "Freeze the rest?" after a tick | `freeze_item(id, grams, tap)` | Same. `grams` is how much of what this line brought is in the freezer. Moves only what is still there. `tap` is an id from the phone, for Undo: sent again with it, nothing changes, not even after the Undo |
 | Move a line to another store | `move_item(id, store)` | Same. The app remembers it for the product |
 | "Buy", or "I already have this" on an open line | `answer_check(id, enough, tap)` | The stock before and after the answer, for Undo; null if nothing changed, because the line is gone, ticked or not a known food. `tap` is an id from the phone: sent again with it, nothing changes and the first answer comes back (null once it was undone) |
-| Undo of that | `undo_answer(null, tap)`, or `undo_answer(answer)` | Same. Refused if the food was bought, or its stock changed in any way, since the answer |
+| Undo of an answer or of "Freeze" | `undo_answer(null, tap)`; for an answer also `undo_answer(answer)` | Same. The stock is exactly as before the tap. Refused if it changed in any way since, and after an answer also if the food was bought |
 | "+ Add something" | `add_shopping_item(id, text, amount, aisle, store)` | Id of the line, the same one again. It is another id if the thing was waiting on the list already; if that line stood under "Maybe at home", it is now to be bought. A text that is exactly the name of a saved food belongs to that food |
 | "Remove from the list", and Undo of "+ Add something" | `remove_shopping_item(id)` | Same. Only a hand-written line that is not ticked; any other line stays, without an error |
 

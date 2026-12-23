@@ -169,6 +169,95 @@ test("I already have this: an amount that is enough stays, however long ago it w
   assert.deepEqual(await stock(chicken), { amount: 2000, unit: "g" });
 });
 
+describe("freeze the rest, and its Undo", () => {
+  const BOUGHT = 5000;
+  const everything = async () => ({
+    // All but the time of writing.
+    stock: await as(
+      "select to_jsonb(s) - 'updated_at' as row from stock_items s order by location",
+    ),
+    item: await as(
+      "select need_g, bought_g, frozen_g, checked_at from shopping_items",
+    ),
+  });
+  const places = async () =>
+    Object.fromEntries(
+      (
+        await as("select location, amount::float8 as amount from stock_items")
+      ).map(({ location, amount }) => [location, amount]),
+    );
+  const freeze = (item: unknown, tap: string) =>
+    as("select freeze_item($1, $2, $3)", item, BOUGHT - 300, tap);
+  const undo = (tap: string) => as("select undo_answer(null, $1)", tap);
+  const changed = { code: "P0010" };
+  /** A pack much bigger than needed was bought. */
+  const buy = async () => {
+    await plan("dinner", [[chicken, 300]]);
+    await list();
+    const id = (await row(chicken))?.id;
+    await as("select check_item($1, true, $2)", id, BOUGHT);
+    return id;
+  };
+
+  test("the stock is exactly as before, and so is the line; both can be sent twice", async () => {
+    await as("select set_stock($1)", [
+      { product_id: chicken, location: "cupboard", amount: 40, unit: "g" },
+    ]);
+    // Counted some time ago: that must come back, too.
+    await db.exec(
+      "update stock_items set last_seen_at = now() - interval '2 days', counted_at = now() - interval '2 days'",
+    );
+    const item = await buy();
+    const before = await everything();
+    const tap = randomUUID();
+    await freeze(item, tap);
+    await freeze(item, tap);
+    assert.deepEqual(await places(), { cupboard: 340, freezer: BOUGHT - 300 });
+    await undo(tap);
+    assert.deepEqual(await everything(), before);
+    await undo(tap);
+    // Its answer got lost and it is sent once more, after the Undo.
+    await freeze(item, tap);
+    assert.deepEqual(await everything(), before);
+    // Everything can be taken back in turn.
+    await as("select check_item($1, false, 0)", item);
+    assert.deepEqual(await places(), { cupboard: 40 });
+  });
+
+  for (const [what, change] of [
+    [
+      "counted it",
+      () =>
+        as("select set_stock($1)", [
+          { product_id: chicken, location: "freezer", amount: 900, unit: "g" },
+        ]),
+    ],
+    [
+      "took the tick back",
+      (item: unknown) => as("select check_item($1, false, 0)", item),
+    ],
+  ] as [string, (item: unknown) => Promise<unknown>][])
+    test(`refused when somebody ${what} since: nothing is written`, async () => {
+      const item = await buy();
+      const tap = randomUUID();
+      await freeze(item, tap);
+      await change(item);
+      const theirs = await everything();
+      await assert.rejects(undo(tap), changed);
+      assert.deepEqual(await everything(), theirs);
+    });
+
+  test("nothing was frozen: Undo changes nothing", async () => {
+    const item = await buy();
+    const tap = randomUUID();
+    await freeze(item, randomUUID());
+    const before = await everything();
+    await freeze(item, tap); // is in the freezer already
+    await undo(tap);
+    assert.deepEqual(await everything(), before);
+  });
+});
+
 describe("nobody knows how much a recipe takes", () => {
   test("never recorded at home: to buy, without an amount; a pinch of something is still only maybe there", async () => {
     await plan("dinner", [

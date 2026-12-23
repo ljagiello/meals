@@ -245,9 +245,17 @@ export const isAtLeast = (l: ShopLine): boolean =>
   ["open", "check"].includes(lineView(l)) &&
   amountText(l) !== "";
 
-/** The name next to it: "1" and "Lemon", "2" and "Lemons". A bunch is one, what is in it is not: "1" and "Chives". */
+/**
+ * The name next to it: "1" and "Lemon", "2" and "Lemons". A bunch is one, what is in it is not: "1" and "Chives".
+ * "2 cans" says already that they are canned.
+ */
 export function nameText(l: ShopLine): string {
-  const isOne = !l.note && isCounted(l) && amountText(l) === "1";
+  const amount = amountText(l);
+  if (/ cans?$/.test(amount))
+    return l.label.replace(/^canned (.)/i, (_, first: string) =>
+      first.toUpperCase(),
+    );
+  const isOne = !l.note && isCounted(l) && amount === "1";
   return isOne && l.pieceG !== l.packG ? nameOfOne(l.label) : l.label;
 }
 
@@ -379,6 +387,8 @@ export const Change = z.discriminatedUnion("kind", [
     storeId: text.nullable(),
   }),
   onLine.extend({ kind: z.literal("freeze"), grams: z.number() }),
+  /** Takes back a freeze: `freeze` is the id of that change. */
+  onLine.extend({ kind: z.literal("unfreeze"), freeze: text }),
   onLine.extend({ kind: z.literal("move"), storeId: text }),
   /** "I already have this" (enough) or "Buy". */
   onLine.extend({ kind: z.literal("answer"), enough: z.boolean() }),
@@ -512,6 +522,7 @@ export function applyChange(
         ? shopping
         : { ...shopping, list: change.list, lines: change.lines };
     case "freeze":
+    case "unfreeze":
       return shopping;
   }
 }

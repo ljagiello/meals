@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { FOODS } from "@/content/foods";
 import {
   aisleOf,
   amountText,
@@ -229,6 +230,45 @@ test("nobody said how much a recipe takes: no amount is made up, on the row or b
   expect(isAtLeast(line())).toBe(false);
   // "To taste" is another matter: a jar of it is what one buys.
   expect(amountText(line({ needG: 0, packG: 70 }))).toBe("2 oz");
+});
+
+test("cans are not called canned a second time, ticked or not", () => {
+  const cans = line({
+    label: "Canned black beans",
+    aisle: "canned",
+    needG: 850,
+    packG: 425,
+  });
+  const text = (l: ShopLine) => [amountText(l), nameText(l)];
+  expect(text(cans)).toEqual(["2 cans", "Black beans"]);
+  expect(
+    text({ ...cans, boughtG: 850, checkedAt: "now", checkedBy: "me" }),
+  ).toEqual(["2 cans", "Black beans"]);
+  expect(text({ ...cans, needG: 400 })).toEqual(["1 can", "Black beans"]);
+  // Without the word beside it, nothing says that it is a can.
+  expect(text({ ...cans, needG: 0, amountOpen: true })).toEqual([
+    "",
+    "Canned black beans",
+  ]);
+  expect(text({ ...cans, note: "3 cans" })).toEqual(["3 cans", "Black beans"]);
+  expect(text({ ...cans, note: "3 bags" })).toEqual([
+    "3 bags",
+    "Canned black beans",
+  ]);
+  expect(text({ ...cans, label: "Coconut milk" })).toEqual([
+    "2 cans",
+    "Coconut milk",
+  ]);
+
+  const names = Object.values(FOODS).flatMap(({ name }) =>
+    /^canned/i.test(name) ? [name] : [],
+  );
+  expect(names.length).toBeGreaterThan(5);
+  for (const label of names) {
+    const [amount, name] = text({ ...cans, label });
+    expect(`${amount} ${name}`).toMatch(/^2 cans [A-Z]/);
+    expect(label.toLowerCase()).toBe(`canned ${name?.toLowerCase()}`);
+  }
 });
 
 test("asks to freeze the rest only for a pack much bigger than needed", () => {

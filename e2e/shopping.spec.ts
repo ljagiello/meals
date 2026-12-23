@@ -228,6 +228,17 @@ async function stockOf(productId: string) {
     ? "some"
     : data.reduce((sum, row) => sum + Number(row.amount), 0);
 }
+/** Grams by place. */
+async function placesOf(productId: string): Promise<Record<string, number>> {
+  const { data } = await a
+    .from("stock_items")
+    .select("location, amount")
+    .eq("product_id", productId)
+    .throwOnError();
+  return Object.fromEntries(
+    data.map((row) => [row.location, Number(row.amount)]),
+  );
+}
 
 test.beforeEach(async ({ context }) => {
   await context.pages(); // the household is filled first
@@ -239,10 +250,13 @@ test.beforeEach(async ({ context }) => {
 });
 test.afterAll(startOver);
 
-/** The name in a row. One onion is "Onion", and the samples decide how many are needed. */
+/** The name in a row. One onion is "Onion", two cans are not called canned again, and the samples decide how many are needed. */
 function rowName(what: Food | string) {
   const name = typeof what === "string" ? what : what.name;
-  const either = [name, nameOfOne(name)]
+  const inCans = name.replace(/^canned (.)/i, (_, first: string) =>
+    first.toUpperCase(),
+  );
+  const either = [name, nameOfOne(name), inCans]
     .map((text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
     .join("|");
   return new RegExp(`^(?:${either})$`);
@@ -731,7 +745,7 @@ test('nobody said how much a recipe takes: no amount, or the other dish\'s with 
     await box(page, meat).click();
     await expect(box(page, meat)).toBeChecked();
     await expect(left(meat)).toHaveText("");
-    await expect(page.getByText("Freeze the rest?")).toHaveCount(0);
+    await expect(page.getByText(/freeze the rest/i)).toHaveCount(0);
     await expect.poll(() => stockOf(meat.id)).toBe("some");
     await page.waitForTimeout(600); // sooner it is a double tap, and that is one
     await box(page, meat).click();
@@ -798,6 +812,13 @@ test("hand-written things: added, removed, undone, and taken to the next list", 
 
   await box(page, typed).click();
   await expect(box(secondPhone, typed)).toBeChecked();
+  // A command, like "Edit": the same size and color.
+  const look = (name: string) =>
+    page.getByRole("button", { name }).evaluate((command) => {
+      const { color, fontSize, fontWeight } = getComputedStyle(command);
+      return { color, fontSize, fontWeight };
+    });
+  expect(await look("Finish this list")).toEqual(await look("Edit"));
   await page.getByRole("button", { name: "Finish this list" }).click();
   await expect(page.getByText("No shopping list")).toBeVisible();
   await expect(secondPhone.getByText("No shopping list")).toBeVisible();
@@ -813,17 +834,19 @@ test("hand-written things: added, removed, undone, and taken to the next list", 
   await expect(box(page, typed)).toHaveCount(0);
 });
 
-test("what was just added is in view, wherever its shop stands", async ({
+test("the page stands still while things are typed; the last one comes into view once, when the field is left", async ({
   page,
 }) => {
   await knownShops();
-  await makeList([]);
-  await page.setViewportSize({ width: 375, height: 320 });
+  await some(foods.home[1]);
+  await makeList();
+  await page.setViewportSize({ width: 375, height: 560 });
   await open(page);
   const field = page.getByLabel("Add something");
   const add = async (text: string) => {
-    await field.fill(text);
+    await field.pressSequentially(text);
     await field.press("Enter");
+    await expect(box(page, text)).toHaveCount(1);
   };
   /** In the middle of its row lies the row itself: no tab, no message. */
   const isInView = (text: string) =>
@@ -836,34 +859,72 @@ test("what was just added is in view, wherever its shop stands", async ({
       return row.contains(there);
     });
   const scrolled = () => page.evaluate(() => scrollY);
-  // In view anyway: nothing moves.
-  await add("Batteries");
-  await expect(box(page, "Batteries")).toBeVisible();
-  await page.evaluate(() => scrollTo(0, 10));
-  await add("Candles");
-  await expect.poll(() => isInView("Candles")).toBe(true);
-  expect(await scrolled()).toBe(10);
+  const farthest = () =>
+    page.evaluate(() => Number(document.documentElement.dataset.farthest ?? 0));
+  await page.evaluate(() => {
+    const { dataset } = document.documentElement;
+    addEventListener("scroll", () => {
+      dataset.farthest = String(Math.max(Number(dataset.farthest), scrollY));
+    });
+    dataset.farthest = "0";
+  });
 
-  // Far below the field, with the last shop.
-  await some(foods.home[1]);
-  await makeList();
-  await page.setViewportSize({ width: 375, height: 560 });
+  // Its shop stands last, far below the field.
   await page.getByRole("button", { name: /Buy$/ }).first().click();
   await expect(page.locator(".toast")).toBeVisible(); // it would lie over the new row
+  await page.evaluate(() => scrollTo(0, 0));
+  await page.waitForTimeout(200);
+  await page.evaluate(() => {
+    document.documentElement.dataset.farthest = "0";
+  });
   await add("Matches");
-  await expect.poll(() => isInView("Matches")).toBe(true);
-  expect(await scrolled()).toBeGreaterThan(10);
-  await expect(page.locator(".toast")).toHaveCount(0);
+  await add("Candles");
   await expect(field).toBeFocused();
+  await page.waitForTimeout(500);
+  expect(await farthest()).toBe(0);
+  expect(await isInView("Candles")).toBe(false);
+  await field.blur();
+  await expect.poll(() => isInView("Candles")).toBe(true);
+  expect(await scrolled()).toBeGreaterThan(100);
+  await expect(page.locator(".toast")).toHaveCount(0);
 
   // Once is enough: from now on the page stays where the finger moves it.
   await page.evaluate(() => scrollTo(0, 0));
+  await field.click();
+  await field.blur();
   await page.getByRole("button", { name: "Edit" }).click();
-  await expect(button(page, "Matches")).toHaveCount(1);
+  await expect(button(page, "Candles")).toHaveCount(1);
   await page.waitForTimeout(600); // later than a double tap
   await page.getByRole("button", { name: "Done" }).click();
-  await expect(box(page, "Matches")).toHaveCount(1);
+  await expect(box(page, "Candles")).toHaveCount(1);
   expect(await scrolled()).toBe(0);
+
+  // Left by a tap on a row: that row is ticked, and it stays under the finger.
+  await add("Napkins");
+  await page.waitForTimeout(600);
+  const first = page.getByRole("checkbox").first();
+  const before = await first.boundingBox();
+  await first.click();
+  await expect(first).toBeChecked();
+  await page.waitForTimeout(300);
+  expect(await first.boundingBox()).toEqual(before);
+});
+
+test("what was added is in view anyway: nothing moves", async ({ page }) => {
+  await knownShops();
+  await makeList([]);
+  await page.setViewportSize({ width: 375, height: 320 });
+  await open(page);
+  const field = page.getByLabel("Add something");
+  for (const text of ["Batteries", "Candles"]) {
+    await field.fill(text);
+    await field.press("Enter");
+    await expect(box(page, text)).toBeInViewport();
+  }
+  await page.evaluate(() => scrollTo(0, 10));
+  await field.blur();
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => scrollY)).toBe(10);
 });
 
 test("a day can be left out, and the list follows", async ({ page }) => {
@@ -999,23 +1060,62 @@ test("a pack much bigger than needed: freeze the rest", async ({ page }) => {
   const need = Number((await lineOf(meat))?.need_g);
   await open(page);
   await box(page, meat).click();
-  await expect(page.getByText("Freeze the rest?")).toBeVisible();
+  const places = () => placesOf(meat.id);
+  const says = (text: string) =>
+    expect(page.locator(".toast span")).toHaveText(`${meat.name}: ${text}`);
+  await says("freeze the rest?");
   await checkLook(page);
+  await expect.poll(places).toEqual({ [meat.location]: 5000 });
+  const freeze = page.getByRole("button", { name: "Freeze", exact: true });
+  await freeze.click();
+  await says("in the freezer");
+  await checkLook(page);
+  const apart = { [meat.location]: need, freezer: 5000 - need };
+  await expect.poll(places).toEqual(apart);
+
+  // Undo: all of it is where it was.
+  await page.waitForTimeout(600); // later than a double tap
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(places).toEqual({ [meat.location]: 5000 });
+  await expect(box(page, meat)).toBeChecked();
+
+  // Refused if the other adult counted it meanwhile.
+  await box(page, meat).click();
+  await expect.poll(places).toEqual({ [meat.location]: 0 });
+  await page.waitForTimeout(600);
+  await box(page, meat).click();
+  await freeze.click();
+  await expect.poll(places).toEqual(apart);
+  await b
+    .rpc("set_stock", {
+      p: [{ product_id: meat.id, location: "freezer", amount: 900, unit: "g" }],
+    })
+    .throwOnError();
+  await page.waitForTimeout(600);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await says("changed since then");
+  expect(await places()).toEqual({ ...apart, freezer: 900 });
+  await expect(box(page, meat)).toBeChecked();
+});
+
+test("an untick takes back what was frozen, too", async ({ page }) => {
+  const { meat } = foods;
+  await a
+    .from("product_stores")
+    .insert({
+      product_id: meat.id,
+      store_id: shopId("Costco"),
+      pack_g: 5000,
+    })
+    .throwOnError();
+  await makeList();
+  await open(page);
+  const places = () => placesOf(meat.id);
+  await box(page, meat).click();
   await page.getByRole("button", { name: "Freeze", exact: true }).click();
-  const places = async () =>
-    Object.fromEntries(
-      (
-        await a
-          .from("stock_items")
-          .select("location, amount")
-          .eq("product_id", meat.id)
-          .throwOnError()
-      ).data.map((row) => [row.location, Number(row.amount)]),
-    );
-  await expect.poll(places).toEqual({
-    [meat.location]: need,
-    freezer: 5000 - need,
-  });
+  await expect
+    .poll(async () => (await places()).freezer ?? 0)
+    .toBeGreaterThan(0);
   await box(page, meat).click();
   await expect.poll(places).toEqual({ [meat.location]: 0, freezer: 0 });
 });
@@ -1234,14 +1334,13 @@ test("every change whose answer got lost is sent again and happens once", async 
   await box(page, meat).click();
   await page.getByRole("button", { name: "Freeze", exact: true }).click();
   await sent(2);
-  const { data: places } = await a
-    .from("stock_items")
-    .select("location, amount")
-    .eq("product_id", meat.id)
-    .throwOnError();
-  expect(
-    Object.fromEntries(places.map((p) => [p.location, Number(p.amount)])),
-  ).toEqual({ [meat.location]: need, freezer: 5000 - need });
+  expect(await placesOf(meat.id)).toEqual({
+    [meat.location]: need,
+    freezer: 5000 - need,
+  });
+  await undo.click();
+  await sent(1);
+  expect(await placesOf(meat.id)).toEqual({ [meat.location]: 5000 });
 
   await page.getByLabel("Add something").fill("Candles");
   await page.getByLabel("Add something").press("Enter");
@@ -1431,7 +1530,7 @@ test("a first visit without signal says so and tries again", async ({
   await makeList();
   await page.route("**/rest/v1/shopping*", (route) => route.abort());
   await page.goto("/shopping");
-  await expect(page.getByText("The list did not load")).toBeVisible({
+  await expect(page.getByText("No connection")).toBeVisible({
     timeout: 15_000,
   });
   await checkLook(page);
