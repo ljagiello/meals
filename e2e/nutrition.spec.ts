@@ -20,6 +20,11 @@ type Who = keyof typeof NAMES;
 const WHO: Who[] = ["adult1", "adult2", "teen"];
 
 const KEYS = Object.keys(PRODUCTS) as ProductKey[];
+const withBasil = Object.values(RECIPES).find((recipe) =>
+  recipe.components.some((part) =>
+    part.ingredients.some(([key]) => key === "basil"),
+  ),
+) as (typeof RECIPES)[keyof typeof RECIPES];
 const sample = (key: ProductKey): SeedProduct => PRODUCTS[key];
 const yieldOf = (key: ProductKey) => sample(key).cookYield ?? 1;
 
@@ -43,6 +48,8 @@ async function reset() {
     .delete()
     .eq("title", "Extra day")
     .throwOnError();
+  await db.from("recipes").delete().eq("title", "Extra recipe").throwOnError();
+  await db.from("products").delete().eq("name", "Extra food").throwOnError();
   for (const who of WHO) {
     const { day } = DAY[who];
     await db
@@ -729,6 +736,227 @@ test("a person without targets starts with empty fields", async ({ page }) => {
   expect(await targetsOf("teen")).toMatchObject([
     { kcal_min: 2100, kcal_target: 2100, kcal_max: null, protein_g: 50 },
   ]);
+});
+
+// ---- the closed sections of a recipe and a food ----------------------------------------------------------------------
+
+/** Opens "Nutrition" at the end of a page. Before that, nothing on the page is about it. */
+async function openSection(page: Page) {
+  const title = shown(page).locator("summary", { hasText: "Nutrition" });
+  await expect(title).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  expect(await page.locator("body").innerText()).not.toMatch(
+    /protein|kcal|calories|carbs|label/i,
+  );
+  await title.click();
+}
+/** The number on the left of a row. */
+const left = (page: Page, name: string) =>
+  shown(page)
+    .locator(".row", { has: page.getByText(name, { exact: true }) })
+    .locator(".left");
+
+test("a recipe says what one serving has", async ({ page }) => {
+  const { data: recipes } = await db
+    .from("recipes")
+    .select("id, title")
+    .throwOnError();
+  // One where everything is known, and one with basil, which has no numbers.
+  for (const sampleRecipe of [RECIPES.chickenRice, withBasil]) {
+    const id = recipes.find(({ title }) => title === sampleRecipe.title)?.id;
+    const list = sampleRecipe.components.flatMap(
+      (part) => part.ingredients as [ProductKey, number, ...unknown[]][],
+    );
+    const sum = list
+      .map(([key, grams]) => food(key, grams / sampleRecipe.servings))
+      .reduce(plus, ZERO);
+    const more = list.some(([key]) => key === "basil") ? "+" : "";
+    await page.goto(`/recipes/${id}`);
+    await openSection(page);
+    await expect(left(page, "Calories")).toHaveText(`${tens(sum.kcal)}${more}`);
+    for (const [name, grams] of [
+      ["Protein", sum.protein],
+      ["Carbs", sum.carbs],
+      ["Fat", sum.fat],
+    ] as const)
+      await expect(left(page, name)).toHaveText(
+        `${Math.round(grams)}${more} g`,
+      );
+    await expect(
+      page.getByText("+ At least. No nutrition yet: Fresh basil"),
+    ).toHaveCount(more ? 1 : 0);
+    await checkLook(page, { nutrition: true });
+  }
+});
+
+test("the numbers of a website stand beside ours, only to compare", async ({
+  page,
+}) => {
+  const { data: egg } = await db
+    .from("products")
+    .select("id")
+    .eq("name", PRODUCTS.egg.name)
+    .single()
+    .throwOnError();
+  const id = randomUUID();
+  const printed = (nutrient: string, amount: number, unit: string) => ({
+    nutrient,
+    amount,
+    unit,
+  });
+  await db
+    .rpc("save_recipe", {
+      p: {
+        id,
+        title: "Extra recipe",
+        servings: 2,
+        slots: ["dinner"],
+        steps: [],
+        source_type: "link",
+        source_url: "https://example.com/eggs",
+        source_site: "example.com",
+        stated_per_serving: [
+          printed("energy", 540, "kcal"),
+          printed("protein", 30, "g"),
+        ],
+        components: [
+          {
+            id: randomUUID(),
+            name: "Eggs",
+            role: "protein",
+            ingredients: [{ product_id: egg.id, grams: 200, unit: "g" }],
+          },
+        ],
+      },
+    })
+    .throwOnError();
+  await page.goto(`/recipes/${id}`);
+  await openSection(page);
+  await expect(left(page, "Protein")).toHaveText("13 g"); // 100 g of eggs
+  await expect(
+    page.getByText("example.com says 540 kcal, 30 g protein"),
+  ).toBeVisible();
+  await checkLook(page, { nutrition: true });
+});
+
+/** A food that only these tests use. */
+async function extraFood(more: { [key: string]: string | null | object } = {}) {
+  const id = randomUUID();
+  await db
+    .rpc("save_product", {
+      p: { id, name: "Extra food", nutrition_source: "missing", ...more },
+    })
+    .throwOnError();
+  return id;
+}
+
+test("the numbers of a label can be typed in, also at the second try", async ({
+  page,
+}) => {
+  const id = await extraFood();
+  await page.goto(`/home/${id}`);
+  await openSection(page);
+  await expect(shown(page).getByText("No nutrition yet")).toBeVisible();
+  await page.getByRole("button", { name: "Type in the numbers" }).click();
+  const sheet = page.getByRole("dialog");
+  const save = sheet.getByRole("button", { name: "Save" });
+  await sheet.getByLabel("Serving").fill("50");
+  await save.click();
+  await expect(sheet.getByRole("alert")).toHaveText(
+    "Calories: a number, 0 if none.",
+  );
+  await checkLook(page, { nutrition: true });
+  await sheet.getByLabel("Calories").fill("190");
+  await sheet.getByLabel(/^Fat/).fill("7");
+  await sheet.getByLabel("Carbs, with fiber").fill("26");
+  await sheet.getByLabel(/^Fiber/).fill("4");
+  await sheet.getByLabel("Protein").fill("6");
+
+  await page.route("**/rpc/set_product_nutrition", (route) =>
+    route.fulfill({ status: 400, json: { code: "22023", message: "no" } }),
+  );
+  await save.click();
+  await expect(sheet.getByRole("alert")).toHaveText("Not saved. Try again.");
+  await expect(sheet.getByLabel("Calories")).toHaveValue("190");
+
+  await page.unroute("**/rpc/set_product_nutrition");
+  await save.click();
+  await expect(sheet).toBeHidden();
+  // Twice the serving of 50 g. Carbs as on the label, with the fiber.
+  await expect(left(page, "Calories")).toHaveText("380");
+  await expect(left(page, "Protein")).toHaveText("12 g");
+  await expect(left(page, "Carbs")).toHaveText("52 g");
+  await expect(left(page, "Fat")).toHaveText("14 g");
+  await expect(page.getByText("Typed in", { exact: true })).toBeVisible();
+  await checkLook(page, { nutrition: true });
+  const { data } = await db
+    .from("products")
+    .select("carbs_g, fiber_g, nutrition_source")
+    .eq("id", id)
+    .single()
+    .throwOnError();
+  expect(data).toEqual({
+    carbs_g: 44,
+    fiber_g: 8,
+    nutrition_source: "manual",
+  });
+});
+
+test("numbers from Open Food Facts name it, with a link", async ({ page }) => {
+  const id = await extraFood({
+    nutrition_source: "database",
+    nutrition_ref: "0000000000017",
+    per_100g: { kcal: 100, protein_g: 10, carbs_g: 10, fat_g: 2 },
+  });
+  await page.goto(`/home/${id}`);
+  await openSection(page);
+  await expect(
+    page.getByRole("link", { name: "Data from Open Food Facts" }),
+  ).toHaveAttribute(
+    "href",
+    "https://world.openfoodfacts.org/product/0000000000017",
+  );
+  await expect(page.getByText("fiber not stated")).toBeVisible();
+  await checkLook(page, { nutrition: true });
+});
+
+test("a label photo is sent for this food, and a failure says so", async ({
+  page,
+}) => {
+  const id = await extraFood();
+  const photo = await page.screenshot();
+  // Nothing reaches the server that reads photos: reading one costs money.
+  await page.route("**/storage/v1/object/**", (route) =>
+    route.fulfill({ json: { Id: "x", Key: "x" } }),
+  );
+  const sent: unknown[] = [];
+  let status = 500;
+  await page.route("**/api/imports", (route) => {
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({ status, json: {} });
+  });
+  await page.goto(`/home/${id}`);
+  await openSection(page);
+  const choose = () =>
+    shown(page)
+      .locator('input[type="file"]')
+      .last()
+      .setInputFiles({ name: "a.png", mimeType: "image/png", buffer: photo });
+  await choose();
+  await expect(
+    page.getByText("Nothing was sent. Check the connection and try again."),
+  ).toBeVisible();
+  await expect(page.getByText("Add a photo of the label")).toBeVisible();
+  status = 201;
+  await choose();
+  await page.waitForURL(/\/imports\//);
+  expect(sent).toHaveLength(2);
+  expect(sent[1]).toMatchObject({
+    from: "photo",
+    kind: "product",
+    productId: id,
+    photoIds: [expect.stringMatching(/^[0-9a-f-]{36}$/)],
+  });
 });
 
 signedInTest("empty", { food: false })(
