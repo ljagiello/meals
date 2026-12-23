@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { AddField } from "@/ui/field";
 import { Row } from "@/ui/row";
 import { Sheet } from "@/ui/sheet";
@@ -42,11 +42,14 @@ export function RecipeEditor({
   value: form,
   onChange,
   note,
+  asked,
 }: {
   value: RecipeForm;
   onChange: (next: RecipeForm) => void;
   /** A small line under the title, such as "From a link, not saved yet". */
   note?: ReactNode;
+  /** The key of a line whose question opens with the page. */
+  asked?: string;
 }) {
   const { data: saved = [] } = useQuery(foodsQuery);
   const foods = foodsFor(saved, form);
@@ -57,6 +60,13 @@ export function RecipeEditor({
     setAbout(next);
     setIsOpen(true);
   };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: every time the page is shown, and not again while typing
+  useEffect(() => {
+    for (const { id, ingredients } of form.components)
+      for (const line of ingredients)
+        if (line.key === asked && line.question)
+          setOpen({ what: "line", part: id, key: asked, before: line });
+  }, []);
   const close = () => {
     setIsOpen(false);
     if (open?.what !== "line") return;

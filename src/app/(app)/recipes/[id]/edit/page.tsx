@@ -7,11 +7,12 @@ export default function EditRecipePage({
 }: PageProps<"/recipes/[id]/edit">) {
   return (
     <Suspense>
-      {Promise.all([params, searchParams]).then(([{ id }, { title }]) => (
+      {Promise.all([params, searchParams]).then(([{ id }, { title, line }]) => (
         <EditScreen
           key={id}
           id={id}
           title={typeof title === "string" ? title : ""}
+          asked={typeof line === "string" ? line : undefined}
         />
       ))}
     </Suspense>

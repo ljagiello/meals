@@ -84,10 +84,7 @@ function Recipe({
         </p>
       </div>
       <section className="section" aria-label="Ingredients">
-        <IngredientList
-          lines={lines}
-          answerAt={`/recipes/${recipe.id}/edit` as Route}
-        />
+        <IngredientList lines={lines} answerIn={recipe.id} />
       </section>
       {recipe.steps.length > 0 ? (
         <section className="section" aria-label="Steps">

@@ -19,7 +19,16 @@ import { emptyRecipe, missingIn, toRecipe } from "./recipe-form";
 import { recipeQuery } from "./recipe-query";
 
 /** Change a saved recipe, or type in a new one: an id that is not saved yet opens an empty recipe. */
-export function EditScreen({ id, title }: { id: string; title: string }) {
+export function EditScreen({
+  id,
+  title,
+  asked,
+}: {
+  id: string;
+  title: string;
+  /** The ingredient whose "How many?" was tapped on the recipe page. */
+  asked?: string;
+}) {
   const recipe = useQuery(recipeQuery(id));
   const [empty] = useState(() => emptyRecipe(id, title));
   const draft = useDraft(id);
@@ -71,6 +80,7 @@ export function EditScreen({ id, title }: { id: string; title: string }) {
         <>
           <RecipeEditor
             value={form}
+            asked={asked}
             onChange={(next) => setDraft(id, edited(next))}
           />
           {isOld ? (

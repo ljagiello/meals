@@ -1180,8 +1180,19 @@ test("the recipe asks how much until somebody says it", async ({ page }) => {
   await expect(asked).toBeVisible();
   await checkLook(page);
 
+  // One tap opens the line, also the second time.
+  const field = page.getByRole("dialog").getByLabel("How much");
+  for (const _ of [1, 2]) {
+    await asked.click();
+    await expect(field).toBeVisible();
+    await done(page);
+    await expect(page.getByRole("dialog")).toBeHidden();
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect(asked).toBeVisible();
+  }
+
   // Another change, saved without an answer: it still asks.
-  await asked.click();
+  await page.getByRole("link", { name: "Edit" }).click();
   await page.getByLabel("Title").fill(`${TITLE}!`);
   await checkLook(page);
   await saved();
@@ -1192,7 +1203,6 @@ test("the recipe asks how much until somebody says it", async ({ page }) => {
 
   // "To taste" is an answer.
   await asked.click();
-  await open();
   await expect(page.getByLabel("Unit")).toHaveValue("");
   await checkLook(page);
   await page.getByLabel("Unit").selectOption("to_taste");

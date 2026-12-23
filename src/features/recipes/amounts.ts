@@ -26,6 +26,8 @@ export type AmountLine = {
   factor: number;
   /** "How many?", while nobody has said it. */
   question?: string | null;
+  /** The line in the editor. */
+  key?: string;
 };
 
 /** The left column of an ingredient. Empty for "to taste". */
@@ -61,7 +63,8 @@ export function amountLines(
     ingredients: (Pick<
       RecipeForm["components"][number]["ingredients"][number],
       "food" | "quantity" | "unit" | "grams"
-    > & { question?: string | null })[];
+    > &
+      Pick<AmountLine, "question" | "key">)[];
   }[],
   factors: Map<string, number> | null,
 ): AmountLine[] {
@@ -69,13 +72,14 @@ export function amountLines(
   const known = [...(factors?.values() ?? [])];
   const usual = known.reduce((a, b) => a + b, 0) / known.length || 1;
   return components.flatMap((part) =>
-    part.ingredients.map(({ food, quantity, unit, grams, question }) => ({
+    part.ingredients.map(({ food, quantity, unit, grams, question, key }) => ({
       name: food.name,
       part: part.name,
       quantity,
       unit,
       grams,
       question,
+      key,
       factor: factors ? (factors.get(part.id) ?? usual) : 1,
     })),
   );
