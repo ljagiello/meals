@@ -114,6 +114,13 @@ export function parseLine(text: string): {
   };
 }
 
+/** A step as it is cooked today. `isAsWritten` = an amount was not understood, so its numbers are those of the recipe. */
+export function stepToday(text: string, lines: AmountLine[]) {
+  const step = scaleStepText(text, lines, ({ factor }) => factor);
+  return { text: step.text, isAsWritten: step.unknown.length > 0 };
+}
+export const writtenFor = (servings: number) => `Written for ${servings}`;
+
 /** Used by the test of the starter recipes. The screens call scaleStepText() and look at what it did not understand. */
 export const scaleStep = (text: string, lines: AmountLine[]): string =>
   scaleStepText(text, lines, ({ factor }) => factor).text;

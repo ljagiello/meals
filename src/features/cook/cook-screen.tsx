@@ -7,11 +7,15 @@ import { useEffect, useRef } from "react";
 import {
   amountLines,
   amountsPerStep,
-  scaleStep,
+  stepToday,
+  writtenFor,
 } from "@/features/recipes/amounts";
+import { IngredientList } from "@/features/recipes/ingredient-list";
 import { recipeQuery, type SavedRecipe } from "@/features/recipes/recipe-query";
+import { useWhileShown } from "@/features/recipes/use-while-shown";
 import { useRefetchOnChange } from "@/lib/live-query";
 import { End, Page } from "@/ui/page";
+import { Sheet } from "@/ui/sheet";
 import { useToast } from "@/ui/toast";
 import {
   type Cooking,
@@ -72,6 +76,7 @@ function useOtherDish(recipeId: string | null) {
 function Steps({ meal, recipe }: { meal: PlannedMeal; recipe: SavedRecipe }) {
   const key = cookingKey(meal.id, recipe.id);
   const { cooking, change } = useCooking(key);
+  const [isListOpen, setListOpen] = useWhileShown(false);
   useWakeLock();
   useEffect(() => {
     document.addEventListener("pointerdown", allowSound);
@@ -106,6 +111,7 @@ function Steps({ meal, recipe }: { meal: PlannedMeal; recipe: SavedRecipe }) {
   );
   const nameOf = (i: number) => steps[i]?.title ?? `Step ${i + 1}`;
   const minutes = step.minutes;
+  const { text, isAsWritten } = stepToday(step.text, lines);
   return (
     <Page>
       <div className="bar">
@@ -129,9 +135,24 @@ function Steps({ meal, recipe }: { meal: PlannedMeal; recipe: SavedRecipe }) {
       <div className="flex flex-1 flex-col items-center justify-center gap-3.5 px-2 py-6 text-center">
         <div className="flex flex-col gap-3.5" aria-live="polite">
           <h1>{nameOf(cooking.step)}</h1>
-          <p className="text-pretty">{scaleStep(step.text, lines)}</p>
-          <Amounts text={amountsPerStep(steps, lines)[cooking.step] ?? ""} />
+          <p className="text-pretty">{text}</p>
+          <Small
+            text={
+              isAsWritten
+                ? writtenFor(recipe.servings)
+                : (amountsPerStep(steps, lines)[cooking.step] ?? "")
+            }
+          />
         </div>
+        {isAsWritten ? (
+          <button
+            type="button"
+            className="link"
+            onClick={() => setListOpen(true)}
+          >
+            Amounts for this meal
+          </button>
+        ) : null}
         {minutes ? (
           <TimerButton
             cooking={cooking}
@@ -175,11 +196,18 @@ function Steps({ meal, recipe }: { meal: PlannedMeal; recipe: SavedRecipe }) {
           </button>
         </div>
       </End>
+      <Sheet
+        open={isListOpen}
+        onClose={() => setListOpen(false)}
+        title="Amounts for this meal"
+      >
+        <IngredientList lines={lines} />
+      </Sheet>
     </Page>
   );
 }
 
-const Amounts = ({ text }: { text: string }) =>
+const Small = ({ text }: { text: string }) =>
   text ? <p className="small text-pretty">{text}</p> : null;
 
 function TimerButton({
@@ -195,30 +223,39 @@ function TimerButton({
   const isRunning = timer !== undefined && timer.endsAt !== null;
   const now = useNow(isRunning);
   const text = clockText(timer ? leftMs(timer, now) : minutes * 60_000);
+  const isFirst = Object.keys(cooking.timers).every(
+    (step) => Number(step) === cooking.step,
+  );
   return (
-    <button
-      type="button"
-      className="mt-3.5 flex min-h-16 items-center gap-4 px-2.5 font-bold text-title tabular-nums"
-      aria-label={
-        text === "Done"
-          ? "Timer done"
-          : `${isRunning ? "Pause" : "Start"} timer, ${text}`
-      }
-      onClick={onTap}
-    >
-      <span>{text}</span>
-      {text === "Done" ? null : (
-        <svg
-          className="size-12 rounded-full border-[1.5px] border-accent fill-accent p-[13px]"
-          viewBox="0 0 24 24"
-          aria-hidden="true"
-        >
-          <path
-            d={isRunning ? "M5 3h5v18H5zM14 3h5v18h-5z" : "M6 2.5v19L21 12z"}
-          />
-        </svg>
-      )}
-    </button>
+    <>
+      <button
+        type="button"
+        className="mt-3.5 flex min-h-16 items-center gap-4 px-2.5 font-bold text-title tabular-nums"
+        aria-label={
+          text === "Done"
+            ? "Timer done"
+            : `${isRunning ? "Pause" : "Start"} timer, ${text}`
+        }
+        onClick={onTap}
+      >
+        <span>{text}</span>
+        {text === "Done" ? null : (
+          <svg
+            className="size-12 rounded-full border-[1.5px] border-accent fill-accent p-[13px]"
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+          >
+            <path
+              d={isRunning ? "M5 3h5v18H5zM14 3h5v18h-5z" : "M6 2.5v19L21 12z"}
+            />
+          </svg>
+        )}
+      </button>
+      {/* A locked phone stops every web page. Said once per meal; its place is kept, so nothing moves. */}
+      <p className={`small ${isRunning && isFirst ? "" : "invisible"}`}>
+        Rings only while Meals is on the screen
+      </p>
+    </>
   );
 }
 

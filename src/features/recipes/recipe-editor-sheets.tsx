@@ -217,8 +217,22 @@ export function Ingredient({
   const quantity = item.quantity ?? 1;
   const isGuess =
     item.gramsSource === "estimate" && item.grams !== null && item.quantity;
+  const { source, similar = [] } = item;
   return (
     <>
+      {source ? <p className="small pb-1.5 pl-axis">{source}</p> : null}
+      {item.question && similar.length > 0 ? (
+        <div className="pb-4">
+          {similar.map((food) => (
+            <Row key={food.id} action="Use" onClick={() => setFood(food)}>
+              {food.name}
+            </Row>
+          ))}
+          <Row action="Keep" onClick={() => change({})}>
+            {item.food.name}
+          </Row>
+        </div>
+      ) : null}
       <div className="row">
         <NumberInput
           label="How much"

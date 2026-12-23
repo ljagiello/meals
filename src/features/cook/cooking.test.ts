@@ -60,7 +60,15 @@ test("each timer rings once", () => {
   expect(first.names).toEqual(["Fry"]);
   expect(ring(first.all, T0 + 6 * MIN).names).toEqual([]);
   expect(nextEnd(first.all)).toBe(T0 + 12 * MIN);
-  expect(ring(first.all, T0 + 99 * MIN).names).toEqual(["Cook the rice"]);
+  expect(ring(first.all, T0 + 42 * MIN).names).toEqual(["Cook the rice"]);
+});
+
+test("a timer that ended long ago is marked, but does not ring", () => {
+  const all = { a: tapTimer(NOT_STARTED, 0, rice, T0) };
+  const late = ring(all, T0 + 43 * MIN);
+  expect(late.names).toEqual([]);
+  expect(nextEnd(late.all)).toBeNull();
+  expect(late.all.a && leftMs(timerOf(late.all.a), T0)).toBe(0);
 });
 
 test("the store survives a reload, ignores rubbish and forgets yesterday", () => {

@@ -28,6 +28,10 @@ export type FormIngredient = Omit<RecipeIngredientInput, "productId"> & {
   gramsPerUnit: number | null;
   /** Shown in green at the end of the line, such as "How many?". Changing the line answers it. */
   question: string | null;
+  /** The line as the page or the photo says it, to compare. */
+  source?: string | null;
+  /** Saved foods it could be instead, best first. Offered while the line has a question. */
+  similar?: FormFood[];
 };
 export type FormPart = {
   /** Keep the id of a saved part: planned meals point to it. */
@@ -96,6 +100,8 @@ export function formIngredient(line: {
   preparation?: string | null;
   optional?: boolean;
   question?: string | null;
+  source?: string | null;
+  similar?: FormFood[];
 }): FormIngredient {
   const quantity = withinReach(line.quantity);
   const unit = quantity === null ? "to_taste" : line.unit;
@@ -109,6 +115,8 @@ export function formIngredient(line: {
     preparation: line.preparation?.slice(0, 120) || null,
     optional: line.optional ?? false,
     question: line.question ?? null,
+    source: line.source ?? null,
+    similar: line.similar ?? [],
   };
 }
 

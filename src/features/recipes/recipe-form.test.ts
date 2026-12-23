@@ -260,6 +260,18 @@ test("a changed line: the grams follow, the question is answered", () => {
   expect(changeLine(three, { food: food("Leeks") }).grams).toBe(300);
 });
 
+test("keeping the food as it was read answers the question and changes nothing else", () => {
+  const rice = formIngredient({
+    food: food("Long grain rice", { isNew: true }),
+    quantity: 1,
+    unit: "cup",
+    question: "Which one?",
+    source: "1 cup long-grain rice",
+    similar: [food("Rice")],
+  });
+  expect(changeLine(rice, {})).toEqual({ ...rice, question: null });
+});
+
 test("new words leave the weight of an imported line alone", () => {
   const line = {
     ...formIngredient({ food: food("Rice"), quantity: 1, unit: "cup" }),

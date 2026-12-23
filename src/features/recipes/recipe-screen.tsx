@@ -21,8 +21,8 @@ import { createClient } from "@/lib/supabase/client";
 import { BackBar, End, Page } from "@/ui/page";
 import { Row } from "@/ui/row";
 import { useToast } from "@/ui/toast";
-import { Amount } from "./amount";
-import { amountLines, lineText, scaleStep } from "./amounts";
+import { amountLines, stepToday, writtenFor } from "./amounts";
+import { IngredientList } from "./ingredient-list";
 import { NotLoaded } from "./not-loaded";
 import { recipeQuery, type SavedRecipe } from "./recipe-query";
 import { useWhileShown } from "./use-while-shown";
@@ -84,34 +84,23 @@ function Recipe({
         </p>
       </div>
       <section className="section" aria-label="Ingredients">
-        {lines.map((line, i) => {
-          const { amount, name } = lineText(line);
-          return (
-            <Row
-              // biome-ignore lint/suspicious/noArrayIndexKey: the same food can stand in the list twice
-              key={i}
-              wrap
-              left={<Amount>{amount}</Amount>}
-              note={
-                lines.some(
-                  (other) => other !== line && other.name === line.name,
-                )
-                  ? line.part
-                  : undefined
-              }
-            >
-              {name}
-            </Row>
-          );
-        })}
+        <IngredientList lines={lines} />
       </section>
       {recipe.steps.length > 0 ? (
         <section className="section" aria-label="Steps">
-          {recipe.steps.map((step, i) => (
-            <Row key={step.key} wrap left={i + 1}>
-              {scaleStep(step.text, lines)}
-            </Row>
-          ))}
+          {recipe.steps.map((step, i) => {
+            const { text, isAsWritten } = stepToday(step.text, lines);
+            return (
+              <Row key={step.key} wrap left={i + 1}>
+                {text}
+                {isAsWritten ? (
+                  <span className="small block">
+                    {writtenFor(recipe.servings)}
+                  </span>
+                ) : null}
+              </Row>
+            );
+          })}
         </section>
       ) : null}
       <Source recipe={recipe} />

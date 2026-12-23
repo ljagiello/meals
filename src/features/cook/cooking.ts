@@ -90,7 +90,13 @@ export function goTo(cooking: Cooking, step: number, now: number): Cooking {
   return { ...cooking, step, timers: wasSeen ? others : cooking.timers };
 }
 
-/** Timers that have just run out, and everything with those marked as finished, so that each rings once. */
+/** "Beef stew: done" the next morning helps nobody. */
+const NEWS_MS = 30 * 60_000;
+
+/**
+ * Timers that have run out, and everything with those marked as finished, so that each rings once. `names` = those to ring for:
+ * one that ended long ago, while the phone was locked, is only marked.
+ */
 export function ring(
   all: AllCooking,
   now: number,
@@ -105,7 +111,7 @@ export function ring(
           Object.entries(cooking.timers).map(([step, timer]) => {
             if (timer.endsAt === null || timer.endsAt > now)
               return [step, timer];
-            names.push(timer.name);
+            if (now - timer.endsAt <= NEWS_MS) names.push(timer.name);
             return [step, { ...timer, endsAt: null, leftMs: 0 }];
           }),
         ),
