@@ -87,7 +87,6 @@ The weakest number is how much food weighs after cooking. Weighing the pot once 
 | Security alerts for Actions pinned to an exact commit | The weekly version update |
 | pnpm, Node and AI model ids | `check-pins.mjs`, which runs monthly and reports what is behind |
 | The Postgres version | An upgrade in the Supabase dashboard; look twice a year |
-| Copied interface components (shadcn) | Compare them when Dependabot updates shadcn |
 
 **Automatic merging** of small updates is recommended, but only after the browser tests are a required check. Every merge goes live.
 
@@ -193,6 +192,8 @@ Each step depends on the one before it. A step is done when its gate passes. **Y
 - **Cheaper:** Supabase Free costs $0 but has no backups and pauses after a quiet week. Your food history can't be recreated, so I recommend Pro.
 
 ## 9. Decisions for Lukasz
+
+The first version uses the recommended answers ([`DECISIONS.md`](plan/DECISIONS.md), points 48 to 52). Every one of them can still be changed.
 
 **Now**
 

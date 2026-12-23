@@ -101,3 +101,17 @@
 45. **Two answers to data-model (mine, 22 December).** Past meals nobody corrected take their ingredients from the stock, also when they were only assumed; a correction puts the food back. This replaces the "Check" rule for assumed meals in point 36, because amounts would otherwise never go down. The list of foods that gave the most protein is built in step 4 with one read function; the schema stays frozen.
 46. **Cooking (owner, 22 December).** "1st step should not be bigger than other steps!" and "I like better claude style of cooking recipe". So: recipe page first, then one step per screen with a title, text, timer and progress line. Things of the same kind always have the same size.
 47. **Gaps in the layout, closed (mine, 22 December).** Recipes, adding a recipe, the photo review and what each person ate now have screens. "Eating out" is one choice in the list of dishes, so canceling for everyone takes two taps. "Trade places" is dropped from the first version.
+48. **The first version is built with the recommended answers (mine, 22 December).** Lukasz asked for a first version before answering the list in section 9 of `PLAN.md`. Until he says otherwise:
+    a. Dependabot waits 3 days before it proposes a version. Nothing merges by itself; `setup/README.md` describes how to turn that on later.
+    b. Everybody signs in with Google again after 30 days.
+    c. The food history stays until somebody deletes it.
+    d. AI runs only where the provider keeps nothing.
+    e. Without a contact address for Open Food Facts the app doesn't look up barcodes; it reads the photo of the label.
+    f. The plates page has "Weighed it?", closed. Nobody has to weigh anything.
+    g. School lunch counts as a normal lunch.
+    h. Each adult sees which shop the other one is in, for two hours after the last tick there.
+    Supabase Pro, AI credits, the Workspace accounts and the test photos stay open, because only Lukasz can settle them.
+49. **A dish stays that dish (mine, 22 December).** The planner reached the protein of the adults by bending dishes: twice the sausage and a third of the pierogi. Now the whole dish follows the calories, and the main parts of a plate may be at most 1.5 times out of the recipe's proportions. Protein that is missing comes from an ordinary side or from the other meals, or it is missing. Nothing on the screen says so.
+50. **What differs from the layout (mine, 22 December).** Meals has a block "Today" below tonight's dinner: breakfast until 10:00, lunch until 14:00. A past meal nobody planned can be filled in under "Earlier meals". No interface kit is copied into the repo; the few parts are in `src/ui`.
+51. **Two phones (mine, 22 December).** A write never overwrites what the phone hasn't seen: other people at the table, weights, portions set by hand, a newer record, a newer recipe. It is refused, and the page shows the new state. Phones hear about changes on a private channel of the household; a message says only which table changed.
+52. **Not in the first version (mine, 22 December).** Opening a page without a signal, timers that ring on a locked phone, rating dishes, barcodes, more than one household on the same site (photos are not separated by household), and a limit for AI per day. The monthly budget in AI Gateway is the limit.
