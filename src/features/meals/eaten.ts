@@ -83,6 +83,7 @@ export function entryAgain(meal: Meal, record: EatenRecord): IntakeEntry {
   const items: IntakeEntry["items"] = [];
   // Two parts can have the same name: they come in the order of the dish.
   const left = [...meal.plan.components];
+  const plate = plateOf(meal.plan, record.eaterId);
   for (const { kind, name, productId, grams, estimate } of record.items) {
     if (kind === "estimate") items.push(estimate ?? NOWHERE);
     else if (kind === "extra")
@@ -90,8 +91,11 @@ export function entryAgain(meal: Meal, record: EatenRecord): IntakeEntry {
     else {
       const i = left.findIndex((part) => part.name === name);
       const [part] = i < 0 ? [] : left.splice(i, 1);
+      const of = plate.find((p) => p.position === part?.position)?.grams;
       items.push(
-        part && grams !== null ? { position: part.position, grams } : NOWHERE,
+        part && grams !== null
+          ? { position: part.position, grams, ...(of && { of }) }
+          : NOWHERE,
       );
     }
   }

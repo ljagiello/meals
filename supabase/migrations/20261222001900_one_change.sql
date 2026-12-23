@@ -26,7 +26,7 @@ begin
   new.last_change := private.this_change();
   return new;
 end $$;
--- Not for is_settled and updated_at: the end of a day and food taken from stock change nothing that a screen could overwrite.
+-- Not for is_settled, cooked_at and updated_at: the end of a day and food taken from stock change nothing that a screen could overwrite.
 create trigger planned_meals_mark before update of date, slot, recipe_id, leftover_of, title, status, is_pinned, extra_servings on public.planned_meals
   for each row execute function private.mark_row();
 create trigger intake_meals_mark before update on public.intake_meals for each row execute function private.mark_row();
@@ -56,7 +56,7 @@ revoke all on function private.mark_row(), private.mark_meal() from public, anon
 --         aside {meal_id, expected, entries: [{eater_id}]}: these records stay as they are. They only step aside while the meal is written,
 --         because no other function writes a meal that somebody ate from.
 --         dislike {id, eater_id, recipe_id, from_date, until_date} | undislike {id}
---         For one person, with "change" (of the meal) and "was" (of that person's record, null = none), as the phone saw them, record and forget need
+--         For one person, with "change" (of the meal, not null) and "was" (of that person's record, null = none), as the phone saw them, record and forget need
 --         no p_seen: only that record has to be unchanged, so two people can say at the same moment what each of them ate.
 -- Returns saved, or why nothing at all was written: changed_by_someone_else | cancelled | already_eaten | person_is_away | not_found
 create function public.change_meal(p_id uuid, p_mine uuid[], p_seen jsonb, p_steps jsonb) returns text
@@ -83,7 +83,7 @@ begin
     end loop;
 
     for x in select * from jsonb_array_elements(p_steps) loop
-      if not x ? 'change' and exists (
+      if (x->>'change' is null or x->>'do' not in ('record', 'forget')) and exists (
           select 1 from public.planned_meals p where p.id <> all (v_seen) and p.last_change <> all (v_mine) and p.id in (
             select (x->>'meal_id')::uuid union all select (x->'meal'->>'id')::uuid
             union all select (e->>'id')::uuid from jsonb_array_elements(coalesce(x->'meals', '[]')) e)) then
@@ -107,7 +107,11 @@ begin
       when 'record', 'forget', 'aside' then
         select * into m from public.planned_meals where id = (x->>'meal_id')::uuid for update;
         if not found then raise exception using errcode = 'P0011', message = 'not_found'; end if;
-        v_known := not x ? 'change' or coalesce(m.last_change = any (v_mine || (x->>'change')::uuid), false);
+        if exists (select 1 from jsonb_array_elements(x->'entries') e, jsonb_array_elements(coalesce(e->'items', '[]')) i
+                   where i ? 'of' and coalesce((i->>'of')::numeric, 0) <= 0) then
+          raise exception 'a part of nothing' using errcode = '22023';
+        end if;
+        v_known := x->>'change' is null or coalesce(m.last_change = any (v_mine || (x->>'change')::uuid), false);
         if not private.as_seen(m, x->'expected') or not v_known and exists (      -- grams of a plate that nobody knows mean nothing
             select 1 from jsonb_array_elements(x->'entries') e, jsonb_array_elements(coalesce(e->'items', '[]')) i where i ? 'position' and not i ? 'of')
           or not v_known and exists (
@@ -135,7 +139,8 @@ begin
           v_good := '{recorded}';
         elsif x->>'do' = 'aside' then
           select v_aside || coalesce(jsonb_agg(jsonb_build_object('id', i.id, 'status', i.status)), '[]') into v_aside
-            from public.intake_meals i join jsonb_array_elements(x->'entries') e on i.eater_id = (e->>'eater_id')::uuid where i.planned_meal_id = m.id;
+            from public.intake_meals i join jsonb_array_elements(x->'entries') e on i.eater_id = (e->>'eater_id')::uuid
+            where i.planned_meal_id = m.id and i.status <> 'unknown';
           update public.intake_meals set status = 'unknown' where id in (select (e->>'id')::uuid from jsonb_array_elements(v_aside) e);
           v_answer := 'aside'; v_good := '{aside}';
         else
@@ -159,14 +164,21 @@ begin
       if v_answer is null or v_answer <> all (v_good) then raise exception using errcode = 'P0011', message = coalesce(v_answer, 'changed_by_someone_else'); end if;
     end loop;
 
-    for r in select i.id, i.eater_id, i.planned_meal_id, e->>'status' as status from jsonb_array_elements(v_aside) e join public.intake_meals i on i.id = (e->>'id')::uuid loop
-      if r.status in ('as_planned', 'changed') and not exists (
+    for r in select i.id, i.eater_id, i.planned_meal_id, i.date, i.slot, e->>'status' as status
+             from jsonb_array_elements(v_aside) e join public.intake_meals i on i.id = (e->>'id')::uuid and i.status = 'unknown' loop      -- said anew meanwhile: that counts
+      if not exists (select 1 from public.planned_meals p where p.id = r.planned_meal_id and p.date = r.date and p.slot = r.slot)
+        or r.status in ('as_planned', 'changed') and not exists (
           select 1 from public.planned_meal_eaters pe where pe.planned_meal_id = r.planned_meal_id and pe.eater_id = r.eater_id and pe.status = 'eating') then
         raise exception using errcode = 'P0011', message = 'changed_by_someone_else';
       end if;
       update public.intake_meals set status = r.status where id = r.id;
       if r.status in ('as_planned', 'changed') then update public.planned_meals set status = 'cooked' where id = r.planned_meal_id and status = 'planned'; end if;
       perform private.take_stock(r.planned_meal_id);
+    end loop;
+
+    -- Nobody says any more that they ate it: the time goes too, or food counted since would not be used when it is eaten after all.
+    for r in update public.planned_meals set cooked_at = null where cooked_at is not null and status <> 'cooked' returning id loop
+      perform private.take_stock(r.id);
     end loop;
   exception when sqlstate 'P0011' then
     return sqlerrm;

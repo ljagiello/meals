@@ -279,14 +279,14 @@ isOneToOne: false
                   ]
                 },"planned_meals": {
                   Row: {
-                    "created_at": string,"date": string,"extra_servings": number,"household_id": string,"id": string,"is_pinned": boolean,"is_settled": boolean,"last_change": string,"leftover_of": string | null,"recipe_id": string | null,"slot": string,"status": string,"title": string,"updated_at": string
+                    "cooked_at": string | null,"created_at": string,"date": string,"extra_servings": number,"household_id": string,"id": string,"is_pinned": boolean,"is_settled": boolean,"last_change": string,"leftover_of": string | null,"recipe_id": string | null,"slot": string,"status": string,"title": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"date": string,"extra_servings"?: number,"household_id"?: string,"id"?: string,"is_pinned"?: boolean,"is_settled"?: boolean,"last_change"?: string,"leftover_of"?: string | null,"recipe_id"?: string | null,"slot": string,"status"?: string,"title": string,"updated_at"?: string
+                    "cooked_at"?: string | null,"created_at"?: string,"date": string,"extra_servings"?: number,"household_id"?: string,"id"?: string,"is_pinned"?: boolean,"is_settled"?: boolean,"last_change"?: string,"leftover_of"?: string | null,"recipe_id"?: string | null,"slot": string,"status"?: string,"title": string,"updated_at"?: string
                   }
                   Update: {
-                    "created_at"?: string,"date"?: string,"extra_servings"?: number,"household_id"?: string,"id"?: string,"is_pinned"?: boolean,"is_settled"?: boolean,"last_change"?: string,"leftover_of"?: string | null,"recipe_id"?: string | null,"slot"?: string,"status"?: string,"title"?: string,"updated_at"?: string
+                    "cooked_at"?: string | null,"created_at"?: string,"date"?: string,"extra_servings"?: number,"household_id"?: string,"id"?: string,"is_pinned"?: boolean,"is_settled"?: boolean,"last_change"?: string,"leftover_of"?: string | null,"recipe_id"?: string | null,"slot"?: string,"status"?: string,"title"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {

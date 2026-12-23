@@ -662,7 +662,7 @@ const phone = () => {
     said: (
       m: PlannedMealInput,
       eater: string,
-      status: "changed" | "skipped" | null,
+      status: "changed" | "skipped" | "as_planned" | null,
       grams = 100,
     ) => ({
       do: status ? "record" : "forget",
@@ -754,6 +754,22 @@ describe("two phones change the same meal", () => {
   const back = (m: PlannedMealInput, now = m) => ({
     do: "save",
     meals: [json(m, seen(now))],
+  });
+
+  /** Counts the food, or only looks how much there is. */
+  const stock = async (set?: number) => {
+    if (set !== undefined)
+      await rows(
+        "insert into stock_items (household_id, product_id, location, amount, unit, counted_at) select id, $1, 'cupboard', $2, 'g', clock_timestamp() from households on conflict (product_id, location) do update set amount = excluded.amount, counted_at = excluded.counted_at",
+        [FOOD[0], set],
+      );
+    return Number((await rows("select amount from stock_items"))[0]?.amount);
+  };
+  const aside = (m: PlannedMealInput, eater: string) => ({
+    do: "aside",
+    meal_id: m.id,
+    expected: seen(m, null),
+    entries: [{ eater_id: eater }],
   });
 
   for (const [name, step] of [
@@ -1034,14 +1050,6 @@ describe("two phones change the same meal", () => {
   test("food counted after a dinner is not taken a second time when its record is taken back and comes again", async () => {
     const m = meal(await day(0), "dinner");
     await save(m);
-    const stock = async (set?: number) => {
-      if (set !== undefined)
-        await rows(
-          "insert into stock_items (household_id, product_id, location, amount, unit, counted_at) select id, $1, 'cupboard', $2, 'g', clock_timestamp() from households on conflict (product_id, location) do update set amount = excluded.amount, counted_at = excluded.counted_at",
-          [FOOD[0], set],
-        );
-      return Number((await rows("select amount from stock_items"))[0]?.amount);
-    };
     const one = phone();
     await one.load();
     const said = one.said(m, A, "changed", 70);
@@ -1061,6 +1069,59 @@ describe("two phones change the same meal", () => {
     ]);
     assert.equal(await stock(), 4100);
   });
+
+  for (const how of ["Undo", "nothing", "as planned", "ate out"] as const)
+    test(`food counted after a dinner is not taken a second time when the first record changes and another stays: ${how}`, async () => {
+      const m = meal(await day(0), "dinner");
+      await save(m);
+      await stock(5000);
+      const one = phone();
+      await one.load();
+      assert.equal(
+        await one.change([], one.said(m, C, "changed", 70)),
+        "saved",
+      );
+      const taken = await stock();
+      assert.ok(taken < 5000);
+      await stock(4100);
+      await one.load();
+      assert.equal(
+        await one.change([], one.said(m, B, "changed", 70)),
+        "saved",
+      );
+      assert.equal(await stock(), 4100);
+      await one.load();
+      const steps =
+        how === "ate out"
+          ? [
+              { ...one.said(m, C, null), change: undefined },
+              aside(m, B),
+              leaving(m),
+            ]
+          : [
+              one.said(
+                m,
+                C,
+                how === "Undo"
+                  ? null
+                  : how === "nothing"
+                    ? "skipped"
+                    : "as_planned",
+              ),
+            ];
+      assert.equal(await one.change([m], ...steps), "saved");
+      assert.equal(await stock(), 4100);
+      // Nobody ate it any more, and it is eaten later after all: now it is taken.
+      if (how !== "Undo") return;
+      await one.load();
+      assert.equal(await one.change([m], one.said(m, B, null)), "saved");
+      await one.load();
+      assert.equal(await one.change([], one.said(m, B, "skipped")), "saved");
+      assert.equal(await stock(), 4100);
+      await one.load();
+      assert.equal(await one.change([], one.said(m, A, "changed", 9)), "saved");
+      assert.equal(await stock(), 4100 - 760);
+    });
 
   test("less is less of the plate as it is now, also on a screen that has not seen a new weight", async () => {
     const m = await dinner();
@@ -1090,6 +1151,96 @@ describe("two phones change the same meal", () => {
       }),
       "changed_by_someone_else",
     );
+  });
+
+  test("a past meal nobody said anything about has used its food; the last one who did not eat it gives it back", async () => {
+    const m = meal(await day(-1), "dinner");
+    await rows(
+      "insert into stock_items (household_id, product_id, location, amount, unit, counted_at) select id, $1, 'cupboard', 5000, 'g', now() - interval '3 days' from households",
+      [FOOD[0]],
+    );
+    await save(m);
+    assert.equal(await stock(), 5000 - 760);
+    const one = phone();
+    for (const [eater, left] of [
+      [A, 5000 - 760],
+      [B, 5000 - 760],
+      [C, 5000],
+    ] as const) {
+      await one.load();
+      assert.equal(
+        await one.change([], one.said(m, eater, "skipped")),
+        "saved",
+      );
+      assert.equal(await stock(), left);
+    }
+  });
+
+  test("a request that the app does not send leaves no gap", async () => {
+    const m = await dinner();
+    const one = phone();
+    await one.load();
+    assert.equal(await one.change([], one.said(m, A, "skipped")), "saved");
+    assert.equal(await one.change([], one.said(m, B, "changed", 70)), "saved");
+    const before = await all();
+    // "change" stands for "I have seen it" only when one person says what they ate, and only if it says something.
+    for (const change of [null, randomUUID()])
+      for (const step of [cancel(m), leaving(m), back(m), aside(m, A)])
+        assert.equal(
+          await phone().change([], { ...step, change }),
+          "changed_by_someone_else",
+        );
+    assert.equal(
+      await phone().change([], {
+        ...one.said(m, B, "skipped"),
+        change: null,
+      }),
+      "changed_by_someone_else",
+    );
+    for (const plate of [0, -5, null])
+      await assert.rejects(
+        one.change([], {
+          ...one.said(m, B, "changed"),
+          entries: [
+            {
+              eater_id: B,
+              status: "changed",
+              items: [{ position: 0, grams: 9, of: plate }],
+            },
+          ],
+        }),
+      );
+    assert.equal(await all(), before);
+    // Put aside twice, it still comes back as it was.
+    const eaten = await ate(m);
+    await one.load();
+    assert.equal(
+      await one.change([m], aside(m, A), aside(m, A), aside(m, B)),
+      "saved",
+    );
+    assert.deepEqual(await ate(m), eaten);
+    // Put aside and then said anew: the new word counts.
+    await one.load();
+    assert.equal(
+      await one.change([m], aside(m, B), {
+        ...one.said(m, B, "skipped"),
+        change: undefined,
+      }),
+      "saved",
+    );
+    assert.deepEqual(await ate(m), { A: "skipped", B: "skipped" });
+    // A record does not stay behind on the old day.
+    await one.load();
+    const still = await all();
+    const moved = { ...json(m, seen(m)), date: await day(3) };
+    assert.notEqual(
+      await one.change([m], aside(m, A), aside(m, B), {
+        do: "save",
+        meals: [moved],
+      }),
+      "saved",
+    );
+    assert.equal(await all(), still);
   });
 
   test("somebody else's household cannot be changed", async () => {

@@ -394,6 +394,7 @@ create table public.planned_meals (
   is_pinned     boolean not null default false,       -- "fill the days" and suggestions leave it alone
   extra_servings numeric(4,1) not null default 0 check (extra_servings between 0 and 20),   -- deliberate leftovers
   is_settled    boolean not null default false,       -- its day is over and its ingredients were taken from stock, see settle_past_meals()
+  cooked_at     timestamptz,                          -- when somebody first said that they ate it; stays when that record goes and another one is left
   created_at    timestamptz not null default now(),
   updated_at    timestamptz not null default now(),
   check (leftover_of is null or leftover_of <> id),
@@ -1498,7 +1499,7 @@ end $$;
 
 -- ---- eaten --------------------------------------------------------------------------------------------------------------
 
--- When a meal was eaten, for comparing with the moment food was counted. Recorded on the day itself: the time of that record, which later corrections do not move.
+-- When a meal was eaten, for comparing with the moment food was counted. Recorded on the day itself: the time of the first record, which later corrections do not move.
 -- Otherwise the usual end of that meal.
 create function private.meal_time(p_date date, p_slot text, p_recorded timestamptz default null) returns timestamptz
 language sql stable security definer set search_path = '' as $$
@@ -1540,7 +1541,8 @@ language plpgsql security invoker set search_path = '' as $$
 declare m public.planned_meals; v_at timestamptz; v_over boolean; u record;
 begin
   select * into m from public.planned_meals where id = p_meal for update;
-  v_at := private.meal_time(m.date, m.slot, (select min(r.created_at) from public.intake_meals r where r.planned_meal_id = m.id and r.status in ('as_planned','changed')));
+  m.cooked_at := least(m.cooked_at, (select min(r.created_at) from public.intake_meals r where r.planned_meal_id = m.id and r.status in ('as_planned','changed')));
+  v_at := private.meal_time(m.date, m.slot, m.cooked_at);
   v_over := m.date < private.today();
   perform private.put_back(m.id, null);
   for u in
@@ -1556,7 +1558,8 @@ begin
     group by x.product_id loop
     perform private.use_stock(m.id, null, u.product_id, u.g, v_at);
   end loop;
-  update public.planned_meals set is_settled = v_over where id = m.id and is_settled <> v_over;
+  update public.planned_meals set is_settled = v_over, cooked_at = m.cooked_at
+    where id = m.id and (is_settled <> v_over or cooked_at is distinct from m.cooked_at);
 end $$;
 
 -- Nobody has to confirm anything: once a day is over, its meals take their ingredients from stock. Doing it again does nothing.

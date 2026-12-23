@@ -98,14 +98,9 @@ describe("what somebody ate", () => {
       const now = told(meal, { [A1]: ate });
       const [record] = now.records;
       expect(howOf(now, A1)).toEqual(ate);
-      const entry = entryFor(meal, A1, ate);
-      // Undo sends plain grams: they belong to a record, not to the plate on the screen.
-      const items = entry.items.map((item) =>
-        "position" in item
-          ? { position: item.position, grams: item.grams }
-          : item,
+      expect(record && entryAgain(now, record)).toEqual(
+        entryFor(meal, A1, ate),
       );
-      expect(record && entryAgain(now, record)).toEqual({ ...entry, items });
     }
   });
 
