@@ -98,6 +98,16 @@ describe("recipe data in a page", () => {
       ],
     });
   });
+  test("title and ingredients are all it needs", () => {
+    expect(pageRecipe({ recipeIngredient: ["1 egg"] })).toEqual({
+      title: "",
+      servings: null,
+      totalMinutes: null,
+      lines: ["1 egg"],
+      steps: [],
+      statedPerServing: [],
+    });
+  });
   test("without ingredients it is no recipe; odd types do no harm", () => {
     expect(pageRecipe({ name: "x" })).toBeNull();
     expect(pageRecipe({ name: "x", recipeIngredient: "1 egg" })).toBeNull();

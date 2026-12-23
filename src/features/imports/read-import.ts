@@ -1,13 +1,10 @@
 // The work behind one import: from photos, a page, text or a wish to the draft that people review. No writes here.
-import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ProductDraft, RecipeDraft } from "../../domain/drafts.ts";
 import { toGrams } from "../../domain/normalize.ts";
-import { todayIn } from "../../lib/dates.ts";
 import type { Database } from "../../lib/supabase/database.types.ts";
 import type { AiOptions, Photo, TaskId } from "./ai/ai-task.ts";
 import {
   generateRecipe,
-  HIGH_PROTEIN_G,
   type MatchedLine,
   type Wish,
 } from "./ai/generate-recipe.ts";
@@ -16,7 +13,6 @@ import { type ImportDraft, readPhotos } from "./ai/read-photos.ts";
 import { readLines } from "./ai/recipe-lines.ts";
 import { recipeJsonLd } from "./ai/recipe-url.ts";
 import { scanStock } from "./ai/scan-stock.ts";
-import { loadFoods } from "./load-foods.ts";
 import { type FoodIndex, findKnown, findSimilar } from "./match-food.ts";
 import type { ImportErrorCode } from "./messages.ts";
 import { foodToMake, reviewDraft, reviewPage } from "./recipe-review.ts";
@@ -24,7 +20,6 @@ import { stockItems } from "./stock-items.ts";
 import type { LabelReview, StoredDraft } from "./stored-draft.ts";
 import type { World } from "./world.ts";
 
-type Db = SupabaseClient<Database>;
 export type ImportRow = Pick<
   Database["public"]["Tables"]["imports"]["Row"],
   | "id"
@@ -36,6 +31,13 @@ export type ImportRow = Pick<
   | "product_id"
   | "high_protein"
 >;
+/** What an import needs from our own database. */
+export type Home = {
+  foods: () => Promise<FoodIndex>;
+  /** null = one of them is gone. */
+  photos: (ids: string[]) => Promise<Photo[] | null>;
+  wish: (row: ImportRow) => Promise<Wish>;
+};
 type Used = { modelId: string; inputTokens: number; outputTokens: number };
 export type Reading =
   | { ok: true; draft: StoredDraft; used: Used | null }
@@ -48,7 +50,7 @@ const SHORTEST_PAGE = 200;
 
 export async function readImport(
   row: ImportRow,
-  db: Db,
+  home: Home,
   world: World,
   deadline: number,
 ): Promise<Reading> {
@@ -57,7 +59,7 @@ export async function readImport(
     deadline,
   });
   if (row.kind === "stock") {
-    const photos = await loadPhotos(row.photo_ids, db);
+    const photos = await home.photos(row.photo_ids);
     if (!photos) return failed("unreadable");
     const seen = await scanStock(photos, options("stock-scan"));
     if (!seen.ok) return seen;
@@ -68,13 +70,13 @@ export async function readImport(
       used: seen,
       draft: {
         type: "stock",
-        items: await stockItems(seen.value, await loadFoods(db), world.lookUp),
+        items: await stockItems(seen.value, await home.foods(), world.lookUp),
         unusablePhotos,
       },
     };
   }
   if (row.kind === "product") {
-    const photos = await loadPhotos(row.photo_ids, db);
+    const photos = await home.photos(row.photo_ids);
     if (!photos) return failed("unreadable");
     const read = await readPhotos(
       "read-label",
@@ -84,7 +86,7 @@ export async function readImport(
     if (!read.ok) return read;
     const { products } = read.value;
     if (products.length === 0) return failed(nothingFound(read.value));
-    const foods = await loadFoods(db);
+    const foods = await home.foods();
     return {
       ok: true,
       used: read,
@@ -99,7 +101,7 @@ export async function readImport(
     };
   }
   if (row.source_type === "ai") {
-    const [wish, foods] = await Promise.all([readWish(row, db), loadFoods(db)]);
+    const [wish, foods] = await Promise.all([home.wish(row), home.foods()]);
     const written = await generateRecipe(
       wish,
       async (draft) => proteinLines(draft, foods),
@@ -128,7 +130,7 @@ export async function readImport(
     if (recipe) {
       const [sorted, foods] = await Promise.all([
         readLines(recipe, options("recipe-lines")),
-        loadFoods(db),
+        home.foods(),
       ]);
       // Everything but the sorting is there already, so a missing or tired AI does not stop the import.
       return {
@@ -143,7 +145,7 @@ export async function readImport(
     text = pageText(page.html);
     if (text.length < SHORTEST_PAGE) return failed("blocked");
   }
-  const photos = await loadPhotos(row.photo_ids, db);
+  const photos = await home.photos(row.photo_ids);
   if (!photos) return failed("unreadable");
   const read = await readPhotos(
     "read-recipe",
@@ -155,7 +157,7 @@ export async function readImport(
     recipe.components.some((part) => part.ingredients.length > 0),
   );
   if (recipes.length === 0) return failed(nothingFound(read.value));
-  const foods = await loadFoods(db);
+  const foods = await home.foods();
   return {
     ok: true,
     used: read,
@@ -170,22 +172,6 @@ const nothingFound = ({ photos }: ImportDraft): ImportErrorCode =>
   photos.length > 0 && photos.every((photo) => photo.kind === "unreadable")
     ? "unreadable"
     : "bad_output";
-
-/** null = one of them is gone. */
-async function loadPhotos(ids: string[], db: Db): Promise<Photo[] | null> {
-  const files = await Promise.all(
-    ids.map((id) => db.storage.from("imports").download(`${id}/full.jpg`)),
-  );
-  const photos: Photo[] = [];
-  for (const { data } of files) {
-    if (!data) return null;
-    photos.push({
-      bytes: new Uint8Array(await data.arrayBuffer()),
-      mediaType: "image/jpeg",
-    });
-  }
-  return photos;
-}
 
 export function labelReview(
   product: ProductDraft,
@@ -231,46 +217,4 @@ export function proteinLines(
             : food.proteinPer100g,
       };
     });
-}
-
-/** Only what the recipe needs: how many eat, what to leave out now, and what is at home. No names, ages or targets. */
-async function readWish(row: ImportRow, db: Db): Promise<Wish> {
-  const { data: household } = await db
-    .from("households")
-    .select("timezone")
-    .single();
-  const today = todayIn(household?.timezone ?? "America/Los_Angeles");
-  const [eaters, dislikes, stock] = await Promise.all([
-    db.from("eaters").select("id").eq("is_active", true),
-    db
-      .from("reactions")
-      .select("food_group, products (name), recipes (title)")
-      .eq("reaction", "dislike")
-      .lte("from_date", today)
-      .gte("until_date", today),
-    db
-      .from("stock_items")
-      .select("products (name)")
-      .or("amount.is.null,amount.gt.0")
-      .order("last_seen_at", { ascending: false })
-      .limit(40),
-  ]);
-  for (const { error } of [eaters, dislikes, stock]) if (error) throw error;
-  return {
-    text: row.source_text ?? "",
-    servings: Math.max(1, eaters.data?.length ?? 0),
-    highProteinG: row.high_protein ? HIGH_PROTEIN_G : null,
-    avoid: [
-      ...new Set(
-        (dislikes.data ?? []).flatMap(
-          (one) =>
-            one.products?.name ??
-            one.recipes?.title ??
-            one.food_group?.replace("_", " ") ??
-            [],
-        ),
-      ),
-    ],
-    atHome: [...new Set((stock.data ?? []).map((one) => one.products.name))],
-  };
 }

@@ -9,7 +9,7 @@ const Page = z.object({
   recipeYield: z.union([Text, z.array(Text)]).nullish(),
   totalTime: z.string().nullish().catch(null),
   recipeIngredient: z.array(Text).optional(),
-  recipeInstructions: z.unknown(),
+  recipeInstructions: z.unknown().optional(),
   nutrition: z.record(z.string(), z.unknown()).nullish().catch(null),
 });
 export type PageRecipe = {

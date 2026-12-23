@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "../../lib/supabase/database.types.ts";
+import { homeFrom } from "./load-home.ts";
 import type { ImportErrorCode } from "./messages.ts";
 import { type ImportRow, readImport } from "./read-import.ts";
 import { theWorld, type World } from "./world.ts";
@@ -49,7 +50,7 @@ export async function runImport(
 ): Promise<void> {
   let result: Awaited<ReturnType<typeof readImport>>;
   try {
-    result = await readImport(claim, db, world, Date.now() + WORK_MS);
+    result = await readImport(claim, homeFrom(db), world, Date.now() + WORK_MS);
   } catch (error) {
     // Only the kind of error: its text can hold what was read.
     console.error(
