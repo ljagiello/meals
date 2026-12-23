@@ -120,7 +120,7 @@ All are Postgres functions called with `rpc()`. They run as the signed-in user, 
 | Action | Function | Answer, and what a second tap does |
 |---|---|---|
 | Save, extend or rearrange the plan | `save_plan(meals)` | `saved` again. All or nothing. Two meals can trade places |
-| New portions for planned meals, after a changed recipe or new targets | `resize_meals(meals)` | `saved` again. All or nothing. Refused if a meal is gone, was weighed, has a portion set by hand, or eats other leftovers than the phone thought; the app then reads the plan again and repeats, three times at most |
+| New portions for planned meals, after a changed recipe or new targets | `resize_meals(meals)` | `saved` again. All or nothing. Refused if a meal is gone, was weighed, has a portion set by hand, or eats other leftovers than the phone thought; the app then reads the plan again and repeats, three tries in all |
 | Undo of "Plan more days", or of a dish put on an empty day | `remove_meals(meals)` | `removed` again. All or nothing. Refused if a meal was weighed, has a portion set by hand, or another meal is waiting for its leftovers. The open list follows: what nobody bought goes, what was bought stays bought |
 | Replace a meal | `replace_meal(seen, meal, reaction)` | `replaced`, then `already` |
 | Cancel for everyone | `cancel_meal(id, seen)` | `cancelled` again |
