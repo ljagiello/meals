@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import { readHousehold } from "../src/features/household/read-household";
+import { resizePlannedMeals } from "../src/features/meals/resize-meals";
 import { addDays, todayIn } from "../src/lib/dates";
 import {
   DAY,
@@ -31,7 +33,7 @@ const yieldOf = (key: ProductKey) => sample(key).cookYield ?? 1;
 let db: Client;
 let ids: Record<Who, string>;
 
-/** The household as it was filled: nothing recorded, the first targets. */
+/** The household as it was filled: nothing recorded, the first targets, portions that fit them. */
 async function reset() {
   await db
     .from("intake_meals")
@@ -69,6 +71,13 @@ async function reset() {
       })
       .throwOnError();
   }
+  // The sample marks a pot as weighed when its recipe knows the weight. Weighed meals keep their portions, and nobody weighed these.
+  await db
+    .from("planned_components")
+    .update({ cooked_g_measured: false })
+    .eq("cooked_g_measured", true)
+    .throwOnError();
+  await resizePlannedMeals(db, await readHousehold(db), today);
 }
 
 test.beforeEach(async ({ context }) => {
@@ -120,15 +129,20 @@ const LUNCH_ELSEWHERE: Meal = {
   missing: 0,
 };
 
-/** Every past planned meal of one person, by "date slot". */
-async function pastMeals(who: Who): Promise<Map<string, Meal>> {
+/** Every planned meal of one person between two days, by "date slot". */
+async function mealsOf(
+  who: Who,
+  from: string,
+  to: string,
+): Promise<Map<string, Meal>> {
   const { data: rows } = await db
     .from("planned_meal_eaters")
     .select(
       "date, slot, status, portions(grams, planned_components(name)), planned_boosters(grams, products(name)), planned_meals!inner(title)",
     )
     .eq("eater_id", ids[who])
-    .lt("date", today)
+    .gte("date", from)
+    .lte("date", to)
     .throwOnError();
   const meals = new Map<string, Meal>();
   for (const row of rows) {
@@ -178,6 +192,8 @@ async function pastMeals(who: Who): Promise<Map<string, Meal>> {
   }
   return meals;
 }
+
+const pastMeals = (who: Who) => mealsOf(who, "2000-01-01", yesterday);
 
 type DaySum = Omit<Meal, "foods"> & { date: string };
 /** From 15 g on, food without nutrition can matter. */
@@ -783,6 +799,138 @@ test("new targets apply from today on, and past days keep the old ones", async (
   await expect(page.getByText("Adult 1’s own goal is 160 g.")).toBeVisible();
 });
 
+/** What the coming days have for one person, from the plates in the database. */
+const kcalOn = async (who: Who, date: string) => {
+  const [sum] = perDay(await mealsOf(who, date, date), date, date);
+  if (!sum) throw new Error(`Nothing planned on ${date}`);
+  return sum.sum.kcal;
+};
+const tomorrow = addDays(today, 1);
+
+test("meals that are already planned follow the new targets", async ({
+  page,
+}) => {
+  const later = addDays(today, 2);
+  const kcalOfBreakfast = async () =>
+    (await mealsOf("adult1", later, later)).get(`${later} breakfast`)?.sum.kcal;
+  // Confirmed ahead of time: this one is no longer a plan.
+  await record("adult1", later, "breakfast", "as_planned");
+  const before = {
+    breakfast: await kcalOfBreakfast(),
+    past: await kcalOn("adult1", yesterday),
+    tomorrow: await kcalOn("adult1", tomorrow),
+    later: await kcalOn("adult1", later),
+    other: await kcalOn("adult2", tomorrow),
+  };
+  await page.goto("/targets");
+  await page.getByLabel("Adult 1: Calories").fill("3000");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  // "Saved" comes last: the plates are right by now.
+  for (const [date, was] of [
+    [tomorrow, before.tomorrow],
+    [later, before.later],
+  ] as const) {
+    const now = await kcalOn("adult1", date);
+    expect(now).toBeGreaterThan(was + 200);
+    expect(Math.abs(now - 3000)).toBeLessThan(Math.abs(was - 3000));
+  }
+  expect(before.breakfast).toBeGreaterThan(0);
+  expect(await kcalOfBreakfast()).toBe(before.breakfast);
+  expect(await kcalOn("adult1", yesterday)).toBe(before.past);
+  expect(await kcalOn("adult2", tomorrow)).toBe(before.other);
+});
+
+/** On the screen without scrolling, and nothing on top of it. */
+const isInSight = (message: Locator) =>
+  message.evaluate((element) => {
+    const { x, y, width, height } = element.getBoundingClientRect();
+    return [y + 1, y + height - 1].every((at) =>
+      element.contains(document.elementFromPoint(x + width / 2, at)),
+    );
+  });
+
+test("targets stay when the planned meals could not follow, and a second try does only the rest", async ({
+  page,
+}) => {
+  const was = await kcalOn("adult1", tomorrow);
+  let saves = 0;
+  page.on("request", (request) => {
+    if (
+      request.url().endsWith("/rpc/set_targets") &&
+      request.method() === "POST"
+    )
+      saves++;
+  });
+  await page.route("**/rpc/resize_meals", (route) =>
+    route.fulfill({ status: 400, json: { code: "22023", message: "no" } }),
+  );
+  await page.goto("/targets");
+  await page.getByLabel("Adult 1: Calories").fill("3000");
+  await page.getByRole("button", { name: "Save" }).click();
+  const problem = shown(page).getByRole("alert");
+  await expect(problem).toContainText(
+    "Saved, but the planned meals still have their old portions.",
+  );
+  expect(await isInSight(problem)).toBe(true);
+  await expect(page.getByText("Saved", { exact: true })).toHaveCount(0);
+  // The fields started afresh with the new number, and the message is still there.
+  await expect(
+    shown(page)
+      .getByText(/^since /)
+      .first(),
+  ).toBeVisible();
+  await expect(page.getByLabel("Adult 1: Calories")).toHaveValue("3,000");
+  await expect(problem).toBeVisible();
+  expect((await targetsOf("adult1")).at(-1)).toMatchObject({
+    effective_from: today,
+    kcal_target: 3000,
+  });
+  expect(await kcalOn("adult1", tomorrow)).toBe(was);
+  await checkLook(page, { nutrition: true });
+
+  // Again without luck, then with it.
+  const refused = page.waitForResponse("**/rpc/resize_meals");
+  await problem.getByRole("button", { name: "Try again" }).click();
+  await refused;
+  await expect(problem).toBeVisible();
+  await page.unroute("**/rpc/resize_meals");
+  await problem.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  await expect(problem).toHaveCount(0);
+  expect(await kcalOn("adult1", tomorrow)).toBeGreaterThan(was + 200);
+  expect(saves).toBe(1);
+});
+
+test("somebody who left the page at once hears of old portions, too", async ({
+  page,
+}) => {
+  const was = await kcalOn("adult1", tomorrow);
+  await page.route("**/rpc/resize_meals", async (route) => {
+    await new Promise((done) => setTimeout(done, 2000));
+    await route.fulfill({
+      status: 400,
+      json: { code: "22023", message: "no" },
+    });
+  });
+  await page.goto("/nutrition");
+  await page.getByRole("link", { name: "What the planner uses" }).click();
+  await page.getByLabel("Adult 1: Calories").fill("3000");
+  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("link", { name: "Back" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Nutrition");
+  await expect(
+    page.getByText(
+      "Saved, but the planned meals still have their old portions.",
+    ),
+  ).toBeVisible();
+  await checkLook(page, { nutrition: true });
+  await page.unroute("**/rpc/resize_meals");
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  expect(await kcalOn("adult1", tomorrow)).toBeGreaterThan(was + 200);
+});
+
 test("a later date, a number that makes no sense, and a failed save", async ({
   page,
 }) => {
@@ -794,6 +942,7 @@ test("a later date, a number that makes no sense, and a failed save", async ({
   await expect(
     page.getByText("Adult 2, Protein: a number from 10 to 400."),
   ).toBeVisible();
+  expect(await isInSight(shown(page).getByRole("alert"))).toBe(true);
   await checkLook(page, { nutrition: true });
 
   await protein.fill("120");

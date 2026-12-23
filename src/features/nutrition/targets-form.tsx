@@ -1,9 +1,10 @@
 "use client";
 
 import { useMutation } from "@tanstack/react-query";
-import { useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { resizePlannedMeals } from "@/features/meals/resize-meals";
 import { addDays, type IsoDate } from "@/lib/dates";
-import type { Eater } from "@/lib/household";
+import { type Eater, useHousehold } from "@/lib/household";
 import { useSettle } from "@/lib/live-query";
 import { failureText } from "@/lib/outcome";
 import { createClient } from "@/lib/supabase/client";
@@ -24,6 +25,8 @@ import {
 
 type Person = Eater & { versions: TargetVersion[] };
 
+const OLD_PORTIONS =
+  "Saved, but the planned meals still have their old portions.";
 const INPUT =
   "h-11 border-b border-line bg-transparent focus:border-accent outline-0";
 
@@ -91,6 +94,9 @@ function Field({
   );
 }
 
+type Rows = { from: IsoDate; rows: ReturnType<typeof toJson>[] };
+
+/** Saves new targets, then gives the meals that are already planned their new portions. "Saved" means both. */
 export function TargetsForm({
   people,
   today,
@@ -100,6 +106,77 @@ export function TargetsForm({
 }) {
   const toast = useToast();
   const settle = useSettle("nutrition");
+  const household = useHousehold();
+  const shared = {
+    mutationKey: ["nutrition"],
+    scope: { id: "nutrition" },
+    onSettled: settle,
+  };
+  const isOpen = useRef(true);
+  useEffect(() => {
+    isOpen.current = true;
+    return () => {
+      isOpen.current = false;
+    };
+  }, []);
+  const resize = useMutation({
+    ...shared,
+    mutationFn: () =>
+      resizePlannedMeals(createClient(), household, household.today),
+    onSuccess: () => toast({ text: "Saved" }),
+    // This page says it below. Somebody who has left it already must hear it, too.
+    onError: () => {
+      if (!isOpen.current) toast({ text: OLD_PORTIONS, action: tryAgain });
+    },
+  });
+  const tryAgain = { label: "Try again", run: () => resize.mutate() };
+  const save = useMutation({
+    ...shared,
+    mutationFn: async ({ from, rows }: Rows) => {
+      const { error } = await createClient().rpc("set_targets", {
+        p_from: from,
+        p: rows,
+      });
+      if (error) throw error;
+    },
+    onSuccess: () => resize.mutate(),
+    onError: (error) => toast({ text: failureText(error) }),
+  });
+  const isSaving = save.isPending || resize.isPending;
+  return (
+    // New numbers from this or the other phone start the fields afresh. What went wrong stays.
+    <Fields
+      key={JSON.stringify(people)}
+      people={people}
+      today={today}
+      isSaving={isSaving}
+      onSave={save.mutate}
+    >
+      {resize.isError && !isSaving ? (
+        <div className="pb-3 text-center" role="alert">
+          <p>{OLD_PORTIONS}</p>
+          <button type="button" className="link" onClick={tryAgain.run}>
+            {tryAgain.label}
+          </button>
+        </div>
+      ) : null}
+    </Fields>
+  );
+}
+
+function Fields({
+  people,
+  today,
+  isSaving,
+  onSave,
+  children,
+}: {
+  people: Person[];
+  today: IsoDate;
+  isSaving: boolean;
+  onSave: (rows: Rows) => void;
+  children: ReactNode;
+}) {
   const before = new Map(
     people.map((person) => [person.id, start(person, today)]),
   );
@@ -115,21 +192,6 @@ export function TargetsForm({
       was?.proteinG !== is?.proteinG ||
       was?.reviewOn !== is?.reviewOn
     );
-  });
-
-  const save = useMutation({
-    mutationKey: ["nutrition"],
-    scope: { id: "nutrition" },
-    mutationFn: async (rows: ReturnType<typeof toJson>[]) => {
-      const { error } = await createClient().rpc("set_targets", {
-        p_from: from,
-        p: rows,
-      });
-      if (error) throw error;
-    },
-    onSuccess: () => toast({ text: "Saved" }),
-    onError: (error) => toast({ text: failureText(error) }),
-    onSettled: settle,
   });
 
   const submit = () => {
@@ -148,7 +210,7 @@ export function TargetsForm({
       );
     }
     setProblem(null);
-    save.mutate(rows);
+    onSave({ from, rows });
   };
 
   return (
@@ -222,17 +284,20 @@ export function TargetsForm({
             onChange={(event) => setFrom(event.currentTarget.value)}
           />
         </label>
-        {problem ? (
-          <p className="small" role="alert">
-            {problem}
-          </p>
-        ) : null}
       </section>
       <End>
+        {/* Here, because the bar covers the end of the page on a small phone. */}
+        {problem ? (
+          <p className="pb-3 text-center" role="alert">
+            {problem}
+          </p>
+        ) : (
+          children
+        )}
         <button
           type="submit"
           className="main"
-          disabled={changed.length === 0 || save.isPending}
+          disabled={changed.length === 0 || isSaving}
         >
           Save
         </button>

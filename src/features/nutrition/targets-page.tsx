@@ -11,8 +11,7 @@ export async function Targets() {
       <KeepFresh />
       <BackBar href="/nutrition" />
       <h1 className="pt-2">What the planner uses</h1>
-      {/* New numbers from this or the other phone start the form afresh. */}
-      <TargetsForm key={JSON.stringify(people)} people={people} today={today} />
+      <TargetsForm people={people} today={today} />
     </Page>
   );
 }
