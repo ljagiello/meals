@@ -254,7 +254,7 @@ All are Postgres functions called with `rpc()`. They run as the signed-in user, 
 
 **No numbers to size by:** a person without a target, or a dish with too much food without nutrition, gets ordinary servings. Missing numbers never block a plan.
 
-**A changed recipe or new targets:** `resizePlannedMeals()` works out new portions for the meals still ahead. The recipe editor calls it after saving. The Targets page does not yet. Dishes, sides and people stay. A meal that was weighed or has a portion set by hand keeps its amounts.
+**A changed recipe or new targets:** `resizePlannedMeals()` works out new portions for the meals still ahead. The recipe editor and the Targets page call it after saving. Dishes, sides and people stay. A meal that was weighed or has a portion set by hand keeps its amounts.
 
 **Options compared** (600 random three-part plates for adults, before extras):
 
