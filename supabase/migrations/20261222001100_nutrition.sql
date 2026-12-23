@@ -75,6 +75,9 @@ begin
   insert into public.eater_targets (eater_id, effective_from, kcal_min, kcal_target, kcal_max, protein_g, carbs_g, fat_g, fiber_g, review_on)
     select t.eater_id, p_from, t.kcal_min, t.kcal_target, t.kcal_max, t.protein_g, t.carbs_g, t.fat_g, t.fiber_g, t.review_on
     from jsonb_to_recordset(p) t(eater_id uuid, kcal_min numeric, kcal_target numeric, kcal_max numeric, protein_g numeric, carbs_g numeric, fat_g numeric, fiber_g numeric, review_on date);
+  -- A small or big usual meal elsewhere that was worked out for a later target, now gone, follows the new one.
+  update public.usual_meals u set estimate = private.sized_meal(u.eater_id, u.effective_from, u.slot, u.size)
+    where u.effective_from > p_from and u.is_away and u.size in ('small', 'big') and u.eater_id in (select (x->>'eater_id')::uuid from jsonb_array_elements(p) x);
 end $$;
 
 revoke all on function public.protein_sources(date, date, uuid), public.set_targets(date, jsonb) from public, anon, authenticated;

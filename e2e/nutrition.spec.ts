@@ -1,0 +1,746 @@
+import { randomUUID } from "node:crypto";
+import type { Page } from "@playwright/test";
+import { addDays, todayIn } from "../src/lib/dates";
+import {
+  DAY,
+  PRODUCTS,
+  type ProductKey,
+  RECIPES,
+  type SeedProduct,
+} from "../tests/database/sample";
+import { type Client, signIn } from "../tests/support/local";
+import { checkLook } from "./look";
+import { expect, signedInTest } from "./test";
+
+const test = signedInTest("nutrition");
+const today = todayIn("America/Los_Angeles");
+const yesterday = addDays(today, -1);
+const NAMES = { adult1: "Adult 1", adult2: "Adult 2", teen: "Teen" } as const;
+type Who = keyof typeof NAMES;
+const WHO: Who[] = ["adult1", "adult2", "teen"];
+
+const KEYS = Object.keys(PRODUCTS) as ProductKey[];
+const sample = (key: ProductKey): SeedProduct => PRODUCTS[key];
+const yieldOf = (key: ProductKey) => sample(key).cookYield ?? 1;
+
+let db: Client;
+let ids: Record<Who, string>;
+
+/** The household as it was filled: nothing recorded, the first targets. */
+async function reset() {
+  await db
+    .from("intake_meals")
+    .delete()
+    .gte("date", "2000-01-01")
+    .throwOnError();
+  await db
+    .from("planned_meals")
+    .update({ status: "planned" })
+    .eq("status", "cooked")
+    .throwOnError();
+  await db
+    .from("planned_meals")
+    .delete()
+    .eq("title", "Extra day")
+    .throwOnError();
+  for (const who of WHO) {
+    const { day } = DAY[who];
+    await db
+      .from("eater_targets")
+      .delete()
+      .eq("eater_id", ids[who])
+      .throwOnError();
+    await db
+      .from("eater_targets")
+      .insert({
+        eater_id: ids[who],
+        effective_from: addDays(today, -60),
+        kcal_min: day.kcalMin,
+        kcal_target: day.kcalTarget,
+        kcal_max: day.kcalMax,
+        protein_g: day.proteinG,
+      })
+      .throwOnError();
+  }
+}
+
+test.beforeEach(async ({ context }) => {
+  await context.pages(); // the household is filled first
+  ({ client: db } = await signIn("nutrition", 1));
+  const { data } = await db.from("eaters").select("id, name").throwOnError();
+  const idOf = (who: Who) =>
+    data.find(({ name }) => name === NAMES[who])?.id ?? "";
+  ids = { adult1: idOf("adult1"), adult2: idOf("adult2"), teen: idOf("teen") };
+  await reset();
+});
+test.afterAll(reset);
+
+// ---- the same numbers, worked out a second time ----------------------------------------------------------------------
+// From the raw ingredients of the sample recipes and the grams on each plate. None of the app's sums or database functions.
+
+type Sum = { kcal: number; protein: number; carbs: number; fat: number };
+const ZERO: Sum = { kcal: 0, protein: 0, carbs: 0, fat: 0 };
+const plus = (a: Sum, b: Sum): Sum => ({
+  kcal: a.kcal + b.kcal,
+  protein: a.protein + b.protein,
+  carbs: a.carbs + b.carbs,
+  fat: a.fat + b.fat,
+});
+const food = (key: ProductKey, grams: number): Sum => {
+  const { per100, fiberG = 0 } = sample(key);
+  if (!per100) return ZERO;
+  const x = grams / 100;
+  return {
+    kcal: per100.kcal * x,
+    protein: per100.proteinG * x,
+    carbs: (per100.carbsG + fiberG) * x,
+    fat: per100.fatG * x,
+  };
+};
+type Meal = {
+  sum: Sum;
+  foods: Map<string, number>;
+  estimate: boolean;
+  atLeast: boolean;
+  changed?: boolean;
+};
+/** A teen's normal lunch: 35% of 2,500 kcal, 15% of it from protein. The same numbers as in data-model.md, section 5. */
+const LUNCH_ELSEWHERE: Meal = {
+  sum: { kcal: 880, protein: 33, carbs: Number.NaN, fat: Number.NaN },
+  foods: new Map([["Meals elsewhere", 33]]),
+  estimate: true,
+  atLeast: false,
+};
+
+/** Every past planned meal of one person, by "date slot". */
+async function pastMeals(who: Who): Promise<Map<string, Meal>> {
+  const { data: rows } = await db
+    .from("planned_meal_eaters")
+    .select(
+      "date, slot, status, portions(grams, planned_components(name)), planned_boosters(grams, products(name)), planned_meals!inner(title)",
+    )
+    .eq("eater_id", ids[who])
+    .lt("date", today)
+    .throwOnError();
+  const meals = new Map<string, Meal>();
+  for (const row of rows) {
+    const at = `${row.date} ${row.slot}`;
+    if (row.status === "away") {
+      meals.set(at, LUNCH_ELSEWHERE);
+      continue;
+    }
+    const recipe = Object.values(RECIPES).find(
+      ({ title }) => title === row.planned_meals.title,
+    );
+    const meal: Meal = {
+      sum: ZERO,
+      foods: new Map(),
+      estimate: false,
+      atLeast: false,
+    };
+    const eat = (key: ProductKey, grams: number) => {
+      const sum = food(key, grams);
+      const { name } = PRODUCTS[key];
+      meal.sum = plus(meal.sum, sum);
+      meal.foods.set(name, (meal.foods.get(name) ?? 0) + sum.protein);
+      if (key === "basil") meal.atLeast = true;
+    };
+    for (const { grams, planned_components: part } of row.portions) {
+      const component = recipe?.components.find(
+        ({ name }) => name === part.name,
+      );
+      if (!component) throw new Error(`No part ${part.name}`);
+      const list = component.ingredients as [
+        ProductKey,
+        number,
+        ...unknown[],
+      ][];
+      const cooked =
+        "cookedWeightG" in component
+          ? component.cookedWeightG
+          : list.reduce((sum, [key, raw]) => sum + raw * yieldOf(key), 0);
+      for (const [key, raw] of list) eat(key, (raw * grams) / cooked);
+    }
+    for (const { grams, products } of row.planned_boosters) {
+      const key = KEYS.find((k) => PRODUCTS[k].name === products.name);
+      if (!key) throw new Error(`No sample food ${products.name}`);
+      eat(key, grams);
+    }
+    meals.set(at, meal);
+  }
+  return meals;
+}
+
+type DaySum = Omit<Meal, "foods"> & { date: string };
+function perDay(meals: Map<string, Meal>, from: string, to: string): DaySum[] {
+  const days = new Map<string, DaySum>();
+  for (const [at, meal] of meals) {
+    const date = at.slice(0, 10);
+    if (date < from || date > to) continue;
+    const day = days.get(date);
+    days.set(date, {
+      date,
+      sum: plus(day?.sum ?? ZERO, meal.sum),
+      estimate: (day?.estimate ?? false) || meal.estimate,
+      atLeast: (day?.atLeast ?? false) || meal.atLeast,
+    });
+  }
+  return [...days.values()].sort((a, b) => a.date.localeCompare(b.date));
+}
+const mean = (list: number[]) =>
+  list.reduce((sum, n) => sum + n, 0) / list.length;
+const tens = (n: number) => (Math.round(n / 10) * 10).toLocaleString("en-US");
+
+const open = async (page: Page, who: Who, more = "") => {
+  await page.goto(`/nutrition?person=${ids[who]}${more}`);
+  await expect(page.getByRole("link", { name: NAMES[who] })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+};
+/** The page that is shown. Next keeps the pages before it in the document, hidden. */
+const shown = (page: Page) => page.locator("main:visible");
+/** The number on the right of a row, such as "Carbs" or "Eggs". */
+const fact = (page: Page, name: string) =>
+  shown(page)
+    .locator(".row", { has: page.getByText(name, { exact: true }) })
+    .locator("span")
+    .last();
+
+/** Everything on the page about one person, against the second calculation. */
+async function checkNumbers(
+  page: Page,
+  meals: Map<string, Meal>,
+  from: string,
+  to: string,
+) {
+  const days = perDay(meals, from, to);
+  const plusSign = days.some((day) => day.atLeast) ? "+" : "";
+  await expect(page.getByRole("heading", { level: 2 }).first()).toHaveText(
+    `${plusSign ? "At least " : ""}${Math.round(mean(days.map((d) => d.sum.protein)))} g of protein a day`,
+  );
+  await expect(fact(page, "Calories a day")).toHaveText(
+    `${tens(mean(days.map((d) => d.sum.kcal)))}${plusSign}`,
+  );
+  const exact = days.filter((day) => !day.estimate);
+  for (const [name, key] of [
+    ["Carbs", "carbs"],
+    ["Fat", "fat"],
+  ] as const)
+    if (exact.length < 4)
+      await expect(shown(page).getByText(name, { exact: true })).toHaveCount(0);
+    else
+      await expect(fact(page, name)).toHaveText(
+        `${Math.round(mean(exact.map((d) => d.sum[key])))}${plusSign} g`,
+      );
+
+  const inRange = [...meals].filter(
+    ([at]) => at.slice(0, 10) >= from && at.slice(0, 10) <= to,
+  );
+  const foods = new Map<string, number>();
+  for (const [, meal] of inRange)
+    for (const [name, protein] of meal.foods)
+      foods.set(name, (foods.get(name) ?? 0) + protein);
+  const total = [...foods.values()].reduce((sum, n) => sum + n, 0);
+  const largest = [...foods].sort(([, a], [, b]) => b - a);
+  const rest = largest.slice(5).reduce((sum, [, n]) => sum + n, 0);
+  const rows = shown(page)
+    .locator("section", { hasText: "Where the protein came from" })
+    .locator(".row");
+  await expect(rows).toHaveCount(6);
+  let sum = 0;
+  for (const [i, [name, protein]] of [
+    ...largest.slice(0, 5),
+    ["Everything else", rest] as const,
+  ].entries()) {
+    const [shownName, percent] = (await rows.nth(i).innerText()).split("\n");
+    expect(shownName).toBe(name);
+    expect(
+      Math.abs(Number(percent?.replace("%", "")) - (protein * 100) / total),
+      name,
+    ).toBeLessThan(1);
+    sum += Number(percent?.replace("%", ""));
+  }
+  expect(sum).toBe(100);
+
+  const estimated = inRange.filter(([, meal]) => meal.estimate).length;
+  const changed = inRange.filter(([, meal]) => meal.changed).length;
+  const parts = [
+    `${inRange.length - estimated - changed} as planned`,
+    changed ? `${changed} changed` : "",
+    estimated ? `${estimated} estimated` : "",
+  ].filter(Boolean);
+  await expect(
+    page.getByText(`${inRange.length} meals: ${parts.join(", ")}.`),
+  ).toBeVisible();
+}
+
+const WEEK = addDays(today, -7);
+const longDay = (date: string) =>
+  new Date(`${date}T00:00:00Z`).toLocaleDateString("en-US", {
+    timeZone: "UTC",
+    weekday: "long",
+    month: "short",
+    day: "numeric",
+  });
+
+// ---- the page --------------------------------------------------------------------------------------------------------
+
+for (const who of WHO)
+  test(`every number of ${NAMES[who]}'s week and month is right`, async ({
+    page,
+  }) => {
+    const meals = await pastMeals(who);
+    await open(page, who);
+    await checkNumbers(page, meals, WEEK, yesterday);
+    const week = perDay(meals, WEEK, yesterday);
+    const bars = shown(page).locator("ol").getByRole("link");
+    await expect(bars).toHaveCount(week.length);
+    for (const [i, { date, sum, estimate, atLeast }] of week.entries()) {
+      const protein = Math.round(sum.protein);
+      await expect(bars.nth(i)).toHaveAccessibleName(
+        `${longDay(date)}: ${atLeast ? "at least " : ""}${protein} g of protein${estimate ? ", estimate" : ""}`,
+      );
+      await expect(bars.nth(i)).toContainText(
+        `${protein}${atLeast ? "+" : ""}`,
+      );
+    }
+    await expect(page.getByText("Estimate", { exact: true })).toHaveCount(
+      week.some((day) => day.estimate) ? 1 : 0,
+    );
+    await checkLook(page, { nutrition: true });
+
+    await page.getByRole("link", { name: "Month" }).click();
+    await expect(page.getByRole("link", { name: "Week" })).toBeVisible();
+    await checkNumbers(page, meals, addDays(today, -28), yesterday);
+    await checkLook(page, { nutrition: true });
+  });
+
+test("protein_sources adds up to day_totals for every person and day", async ({
+  page: _,
+}) => {
+  for (const who of WHO)
+    for (let ago = 0; ago <= 12; ago++) {
+      const range = {
+        p_from: addDays(today, -ago),
+        p_to: addDays(today, -ago),
+        p_eater_id: ids[who],
+      };
+      const [foods, total] = await Promise.all([
+        db.rpc("protein_sources", range).throwOnError(),
+        db.rpc("day_totals", range).single().throwOnError(),
+      ]);
+      expect(
+        foods.data.reduce((sum, row) => sum + row.protein_g, 0),
+      ).toBeCloseTo(total.data.protein_g ?? 0, 6);
+    }
+});
+
+test("an adult has a goal and, from 14 past days on, a usual range", async ({
+  page,
+}) => {
+  const days = perDay(await pastMeals("adult1"), "2000-01-01", yesterday);
+  await open(page, "adult1");
+  await expect(page.getByText("Adult 1’s own goal is 150 g.")).toBeVisible();
+  if (days.length < 14)
+    await expect(
+      page.getByText(
+        `${days.length} past days so far. A usual range needs 14.`,
+      ),
+    ).toBeVisible();
+
+  // 14 more days, before the first one: 60 g, 63 g, 66 g ... 99 g of protein, all from eggs (12.6%).
+  const { data: egg } = await db
+    .from("products")
+    .select("id")
+    .eq("name", PRODUCTS.egg.name)
+    .single()
+    .throwOnError();
+  const first = days[0]?.date ?? today;
+  const added = Array.from({ length: 14 }, (_, i) => 60 + 3 * i);
+  const meals = added.map((protein, i) => ({
+    id: randomUUID(),
+    date: addDays(first, -1 - i),
+    slot: "dinner",
+    title: "Extra day",
+    eaters: [{ eater_id: ids.adult1 }],
+    boosters: [
+      {
+        eater_id: ids.adult1,
+        product_id: egg.id,
+        grams: Math.round((protein / 12.6) * 1000) / 10,
+      },
+    ],
+  }));
+  await db.rpc("save_plan", { p_meals: meals }).throwOnError();
+  await page.reload();
+  // A sixth of the days is below the range and a sixth above it.
+  const sorted = [...added, ...days.map((day) => day.sum.protein)].sort(
+    (a, b) => a - b,
+  );
+  const outside = Math.floor(sorted.length / 6);
+  const low = Math.floor((sorted.at(outside) ?? 0) / 5) * 5;
+  const high = Math.ceil((sorted.at(-1 - outside) ?? 0) / 5) * 5;
+  await expect(
+    page.getByText(`Usually ${low} to ${high} g. Adult 1’s own goal is 150 g.`),
+  ).toBeVisible();
+
+  // The weeks before can be opened, until the first known day.
+  for (let week = 1; week <= 3; week++) {
+    await page.getByRole("link", { name: "Earlier" }).click();
+    await page.waitForURL(new RegExp(`from=${addDays(WEEK, -7 * week)}`));
+  }
+  await expect(page.getByRole("link", { name: "Later" })).toBeVisible();
+  // The first known day. Only its dinner is known, so it is "at least".
+  await expect(
+    shown(page).locator("ol").getByRole("link").first(),
+  ).toHaveAccessibleName(
+    `${longDay(addDays(first, -14))}: at least 99 g of protein`,
+  );
+  await checkLook(page, { nutrition: true });
+});
+
+test("lowest amounts are not a goal: the teen gets plain numbers", async ({
+  page,
+}) => {
+  await open(page, "teen");
+  for (const words of [/goal/i, /usual/i, /range/i, /\b55\b/, /2,[25]00/])
+    await expect(shown(page)).not.toContainText(words);
+});
+
+test("a starting value is never called a goal", async ({ page }) => {
+  await db
+    .from("eater_targets")
+    .update({
+      kcal_min: 1850,
+      kcal_target: 2000,
+      kcal_max: 2150,
+      protein_g: 100,
+    })
+    .eq("eater_id", ids.adult1)
+    .throwOnError();
+  await open(page, "adult1");
+  await expect(shown(page)).not.toContainText("goal");
+  await page.goto("/targets");
+  await expect(page.getByText("starting value")).toHaveCount(1);
+});
+
+/** One person's record for a meal, the way "Something was different" writes it. */
+async function record(
+  who: Who,
+  date: string,
+  slot: string,
+  status: string,
+  items: { [key: string]: string | number }[] = [],
+) {
+  const { data: meal } = await db
+    .from("planned_meals")
+    .select("id, recipe_id, title, date, slot, status")
+    .eq("date", date)
+    .eq("slot", slot)
+    .single()
+    .throwOnError();
+  const { data } = await db
+    .rpc("record_intake", {
+      p_meal_id: meal.id,
+      p_expected: meal,
+      p_entries: [{ eater_id: ids[who], status, items }],
+    })
+    .throwOnError();
+  expect(data).toBe("recorded");
+}
+
+test("today is left out until it is over", async ({ page }) => {
+  await open(page, "adult1");
+  const before = await shown(page).innerText();
+  await record("adult1", today, "lunch", "as_planned");
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 2 }).first()).toBeVisible();
+  expect(await shown(page).innerText()).toBe(before);
+});
+
+test("a day opens into its meals: skipped, changed and guessed", async ({
+  page,
+}) => {
+  const meals = await pastMeals("adult1");
+  const { data: egg } = await db
+    .from("products")
+    .select("id")
+    .eq("name", PRODUCTS.egg.name)
+    .single()
+    .throwOnError();
+  await record("adult1", yesterday, "breakfast", "skipped");
+  await record("adult1", yesterday, "lunch", "changed", [
+    { product_id: egg.id, grams: 200 },
+  ]);
+  await record("adult1", yesterday, "dinner", "elsewhere");
+  const lunch = food("egg", 200);
+  meals.set(`${yesterday} breakfast`, {
+    sum: ZERO,
+    foods: new Map(),
+    estimate: false,
+    atLeast: false,
+    changed: true,
+  });
+  meals.set(`${yesterday} lunch`, {
+    sum: lunch,
+    foods: new Map([[PRODUCTS.egg.name, lunch.protein]]),
+    estimate: false,
+    atLeast: false,
+    changed: true,
+  });
+  // A normal dinner: 40% of 2,400 kcal, 15% of it from protein.
+  meals.set(`${yesterday} dinner`, {
+    sum: { kcal: 960, protein: 36, carbs: Number.NaN, fat: Number.NaN },
+    foods: new Map([["Meals elsewhere", 36]]),
+    estimate: true,
+    atLeast: false,
+  });
+  await open(page, "adult1");
+  await checkNumbers(page, meals, WEEK, yesterday);
+  await expect(
+    page.getByText("21 meals: 18 as planned, 2 changed, 1 estimated."),
+  ).toBeVisible();
+  await checkLook(page, { nutrition: true });
+  const total = Math.round(lunch.protein + 36);
+  const name = `${longDay(yesterday)}: ${total} g of protein, estimate`;
+  await page.getByRole("link", { name }).click();
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    longDay(yesterday),
+  );
+  const row = (n: number) => shown(page).locator("button.row").nth(n);
+  const { data: planned } = await db
+    .from("planned_meals")
+    .select("slot, title")
+    .eq("date", yesterday)
+    .throwOnError();
+  const dish = (slot: string) =>
+    planned.find((meal) => meal.slot === slot)?.title ?? "missing";
+  await expect(row(0)).toContainText("0 g");
+  await expect(row(0)).toContainText(dish("breakfast"));
+  await expect(row(0)).toContainText("Ate nothing");
+  await expect(row(1)).toContainText(dish("lunch"));
+  await expect(row(1)).toContainText("Changed");
+  await expect(row(1)).toContainText(`${Math.round(lunch.protein)} g`);
+  await expect(row(1)).toContainText(
+    `${tens(lunch.kcal)} kcal, ${Math.round(lunch.carbs)} g carbs, ${Math.round(lunch.fat)} g fat`,
+  );
+  await expect(row(2)).toContainText("Elsewhere");
+  await expect(row(2)).not.toContainText(dish("dinner"));
+  // 960 kcal, 25% less and more, 10% to 20% of it from protein
+  await expect(row(2)).toContainText("Estimate");
+  await expect(row(2)).toContainText(
+    "720 to 1,200 kcal, 18 to 60 g of protein",
+  );
+  const sum = shown(page).locator("div.row", { hasText: "Protein" });
+  await expect(sum).toContainText(`${total} g`);
+  await expect(sum).toContainText(
+    `Estimate, ${Math.round(lunch.protein + 18)} to ${Math.round(lunch.protein + 60)} g`,
+  );
+  // A day with a guess has no carbs and no fat.
+  await expect(
+    shown(page).locator("div.row", { hasText: "Carbs" }),
+  ).toHaveCount(0);
+  await checkLook(page, { nutrition: true });
+
+  await page.getByRole("link", { name: "Teen" }).click();
+  await expect(page.getByRole("link", { name: "Teen" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    longDay(yesterday),
+  );
+  await page.getByRole("link", { name: "Back" }).click();
+  await expect(page.getByRole("link", { name: "Teen" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+});
+
+test("the page follows the other phone", async ({ page, secondPhone }) => {
+  await open(page, "adult1");
+  await open(secondPhone, "adult1");
+  await expect(secondPhone.getByText("21 meals: 21 as planned.")).toBeVisible();
+  await secondPhone.waitForTimeout(1500); // Realtime connects
+  await record("adult1", yesterday, "breakfast", "skipped");
+  for (const phone of [page, secondPhone])
+    await expect(
+      phone.getByText("21 meals: 20 as planned, 1 changed."),
+    ).toBeVisible({ timeout: 10_000 });
+});
+
+test("a past day without a plan or a record stays empty", async ({ page }) => {
+  const long = addDays(today, -200);
+  await db
+    .rpc("save_plan", {
+      p_meals: [
+        {
+          id: randomUUID(),
+          date: long,
+          slot: "dinner",
+          title: "Extra day",
+          eaters: [{ eater_id: ids.adult1 }],
+        },
+      ],
+    })
+    .throwOnError();
+  // A planned meal without a dish counts as a normal dinner: 36 g for this person's target, but there was no target yet.
+  await open(page, "adult1", `&from=${addDays(long, -3)}`);
+  await expect(
+    page.getByRole("heading", { name: "Nothing known about these days" }),
+  ).toBeVisible();
+  await expect(shown(page)).not.toContainText("0 g");
+  await page.goto(`/nutrition/${addDays(long, 1)}?person=${ids.adult1}`);
+  await expect(
+    page.getByRole("heading", { name: "Nothing known about this day" }),
+  ).toBeVisible();
+  await checkLook(page, { nutrition: true });
+});
+
+test("an address of a day that is not over leads to the page", async ({
+  page,
+}) => {
+  for (const date of [today, "soon"]) {
+    await page.goto(`/nutrition/${date}?person=${ids.adult2}`);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+      "Nutrition",
+    );
+    await expect(page.getByRole("link", { name: "Adult 2" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+  }
+});
+
+// ---- what the planner uses -------------------------------------------------------------------------------------------
+
+const targetsOf = async (who: Who) =>
+  (
+    await db
+      .from("eater_targets")
+      .select(
+        "effective_from, kcal_min, kcal_target, kcal_max, protein_g, review_on",
+      )
+      .eq("eater_id", ids[who])
+      .order("effective_from")
+      .throwOnError()
+  ).data;
+
+test("new targets apply from today on, and past days keep the old ones", async ({
+  page,
+}) => {
+  await page.goto("/nutrition");
+  await page.getByRole("link", { name: "What the planner uses" }).click();
+  const save = page.getByRole("button", { name: "Save" });
+  await expect(save).toBeDisabled();
+  await page.getByLabel("Adult 1: Calories").fill("2600");
+  await page.getByLabel("Adult 1: Protein").fill("160");
+  await page.getByLabel("Teen: Calories, at least").fill("2300");
+  await page.getByLabel("Teen: Look again on").fill(addDays(today, 180));
+  await checkLook(page, { nutrition: true });
+  await save.click();
+  await expect(page.getByText("Saved")).toBeVisible();
+  await expect(page.getByText(/^since /)).toHaveCount(3);
+  await expect(save).toBeDisabled();
+  await expect(page.getByLabel("Adult 1: Calories")).toHaveValue("2,600");
+
+  expect(await targetsOf("adult1")).toEqual([
+    {
+      effective_from: addDays(today, -60),
+      kcal_min: 2250,
+      kcal_target: 2400,
+      kcal_max: 2550,
+      protein_g: 150,
+      review_on: null,
+    },
+    {
+      effective_from: today,
+      kcal_min: 2450,
+      kcal_target: 2600,
+      kcal_max: 2750,
+      protein_g: 160,
+      review_on: null,
+    },
+  ]);
+  expect((await targetsOf("teen")).at(-1)).toEqual({
+    effective_from: today,
+    kcal_min: 2300,
+    kcal_target: 2300,
+    kcal_max: null,
+    protein_g: 55,
+    review_on: addDays(today, 180),
+  });
+  expect(await targetsOf("adult2")).toHaveLength(1);
+  await page.getByRole("link", { name: "Back" }).click();
+  await expect(page.getByText("Adult 1’s own goal is 160 g.")).toBeVisible();
+});
+
+test("a later date, a number that makes no sense, and a failed save", async ({
+  page,
+}) => {
+  await page.goto("/targets");
+  const save = page.getByRole("button", { name: "Save" });
+  const protein = page.getByLabel("Adult 2: Protein");
+  await protein.fill("lots");
+  await save.click();
+  await expect(
+    page.getByText("Adult 2, Protein: a number from 10 to 400."),
+  ).toBeVisible();
+  await checkLook(page, { nutrition: true });
+
+  await protein.fill("120");
+  const later = addDays(today, 5);
+  await page.getByLabel("New numbers from").fill(later);
+  await page.route("**/rpc/set_targets", (route) =>
+    route.fulfill({ status: 400, json: { code: "22023", message: "no" } }),
+  );
+  await save.click();
+  await expect(page.getByText("Not saved. Try again.")).toBeVisible();
+  await expect(protein).toHaveValue("120");
+  expect(await targetsOf("adult2")).toHaveLength(1);
+
+  await page.unroute("**/rpc/set_targets");
+  await save.click();
+  await expect(
+    page.getByText(/^From \w+ \d+: 1,900 kcal, 120 g of protein$/),
+  ).toBeVisible();
+  // Until then the old number counts.
+  await expect(protein).toHaveValue("115");
+  await checkLook(page, { nutrition: true });
+});
+
+test("a person without targets starts with empty fields", async ({ page }) => {
+  await db
+    .from("eater_targets")
+    .delete()
+    .eq("eater_id", ids.teen)
+    .throwOnError();
+  await page.goto("/targets");
+  await expect(page.getByLabel("Teen: Calories, at least")).toHaveValue("");
+  await expect(page.getByLabel("Teen: Protein, at least")).toHaveValue("");
+  await page.getByLabel("Teen: Calories, at least").fill("2100");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText(/^Teen, Protein/)).toBeVisible();
+  await page.getByLabel("Teen: Protein, at least").fill("50");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Saved")).toBeVisible();
+  expect(await targetsOf("teen")).toMatchObject([
+    { kcal_min: 2100, kcal_target: 2100, kcal_max: null, protein_g: 50 },
+  ]);
+});
+
+signedInTest("empty", { food: false })(
+  "a household without past days",
+  async ({ page }) => {
+    await page.goto("/nutrition");
+    await expect(
+      page.getByRole("heading", { name: "No past days yet" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Plan more days" }),
+    ).toBeVisible();
+    await checkLook(page, { nutrition: true });
+  },
+);

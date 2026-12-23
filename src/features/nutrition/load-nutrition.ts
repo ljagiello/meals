@@ -149,7 +149,7 @@ export type DayMeal = {
   slot: string;
   mealId: string | null;
   state: string;
-  title: string | null;
+  title: string;
   estimated: boolean;
   atLeast: boolean;
   kcal: number | null;
@@ -174,6 +174,13 @@ export type DayTotal = Pick<
   | "proteinHigh"
 > & { fiberPartial: boolean };
 
+/** For a recorded meal that nobody had planned. */
+const SLOT_NAMES: Record<string, string> = {
+  breakfast: "Breakfast",
+  lunch: "Lunch",
+  dinner: "Dinner",
+};
+
 /** One past day of one person, or null if the address names no past day. */
 export async function loadDay(
   person: Eater,
@@ -196,14 +203,19 @@ export async function loadDay(
     .filter(({ state }) => state !== "none")
     .sort((a, b) => order.indexOf(a.slot) - order.indexOf(b.slot))
     .map((row): DayMeal => {
+      const dish = dishOf.get(row.planned_meal_id) ?? null;
+      const wasElsewhere = row.state === "away" || row.state === "elsewhere";
       // For somebody who ate elsewhere, the dish of the others would be the wrong name.
-      const isOthersDish =
-        row.state === "away" && row.title === dishOf.get(row.planned_meal_id);
+      const title = wasElsewhere
+        ? row.title === dish || !row.title
+          ? "Elsewhere"
+          : row.title
+        : row.title || dish || SLOT_NAMES[row.slot] || row.slot;
       return {
         slot: row.slot,
         mealId: row.planned_meal_id,
         state: row.state,
-        title: isOthersDish ? null : row.title,
+        title,
         estimated: row.is_estimate,
         atLeast: row.missing_count > 0,
         kcal: row.kcal,

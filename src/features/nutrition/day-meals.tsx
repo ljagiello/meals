@@ -43,7 +43,7 @@ export function DayMeals({ meals }: { meals: DayMeal[] }) {
             }
             onClick={mealId ? () => setOpen(mealId) : undefined}
           >
-            {meal.title || "Elsewhere"}
+            {meal.title}
             <span className="small block font-normal">{details(meal)}</span>
           </Row>
         );
