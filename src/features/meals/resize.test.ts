@@ -113,21 +113,40 @@ describe("new portions for planned meals", () => {
         (f) => f.date === plan.date && f.slot === plan.slot,
       );
       expect(again?.recipeId).toBe(plan.recipeId);
-      const day = (list: PlannedMealInput[], who: string) =>
+      const sidesOf = (list: PlannedMealInput[], who: string) =>
         list
           .filter((p) => p.date === plan.date)
           .flatMap((p) => p.boosters.filter((b) => b.eaterId === who));
       for (const { id } of eaters) {
-        const mine = day(
+        const mine = sidesOf(
           now.map((m) => m.plan),
           id,
         );
-        if (JSON.stringify(mine) !== JSON.stringify(day(fresh, id))) continue;
+        if (JSON.stringify(mine) !== JSON.stringify(sidesOf(fresh, id)))
+          continue;
         compared++;
         expect(grams(plan, id)).toEqual(again && grams(again, id));
       }
     }
     expect(compared).toBeGreaterThan(12);
+    // Where a fresh plan would add a side, the day stays lower, but by no more than one side brings.
+    const kcalOf = (list: PlannedMealInput[], date: string, who: string) =>
+      list
+        .filter((p) => p.date === date)
+        .reduce((sum, p) => sum + plate(p, who).kcal, 0);
+    const behind = [0, 1, 2, 3].flatMap((n) =>
+      eaters.map(
+        ({ id }) =>
+          kcalOf(fresh, day(n), id) -
+          kcalOf(
+            now.map((m) => m.plan),
+            day(n),
+            id,
+          ),
+      ),
+    );
+    expect(Math.max(...behind)).toBeLessThan(160);
+    expect(Math.max(...behind)).toBeGreaterThan(100); // sides really are kept: if this fails, they are planned anew
     // And they are bigger than before for the first adult, who needs more now.
     const total = (list: Meal[], who: string) =>
       list.reduce((sum, m) => sum + plate(m.plan, who).kcal, 0);

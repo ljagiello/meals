@@ -48,7 +48,7 @@ function WhichMeal({
   slot: (typeof SLOTS)[number];
 }) {
   const { today, eaters } = useHousehold();
-  useLiveMeals(); // the page around it listens to recipes only
+  useLiveMeals(); // whatever the page around it listens to
   const { situation, coming } = useSituation();
   const { load } = usePlanning(today);
   const change = usePlannedChange(load);

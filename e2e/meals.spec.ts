@@ -84,22 +84,11 @@ test.beforeEach(async ({ context }) => {
   const { data: foods } = await db
     .from("products")
     .select("id")
+    .is("archived_at", null)
     .order("name")
     .limit(16)
     .throwOnError();
-  await db
-    .from("stock_items")
-    .insert(
-      foods.map(({ id }, i) => ({
-        product_id: id,
-        location: "cupboard",
-        amount: i % 2 ? null : 5000,
-        unit: i % 2 ? null : "g",
-        is_rough: i % 2 === 1,
-        counted_at: `${day(-20)}T12:00:00Z`,
-      })),
-    )
-    .throwOnError();
+  await atHome(foods.map(({ id }, i) => ({ id, isCounted: i % 2 === 0 })));
   // The sample targets start today. Here they hold for the days before, too.
   await db
     .from("eater_targets")
@@ -116,6 +105,22 @@ test.beforeEach(async ({ context }) => {
   await db.rpc("settle_past_meals").throwOnError();
 });
 
+/** 5 kg of what was counted, long before the first meal; "there is some" of the rest. */
+const atHome = async (foods: { id: string; isCounted: boolean }[]) =>
+  db
+    .from("stock_items")
+    .upsert(
+      foods.map(({ id, isCounted }) => ({
+        product_id: id,
+        location: "cupboard",
+        amount: isCounted ? 5000 : null,
+        unit: isCounted ? "g" : null,
+        is_rough: !isCounted,
+        counted_at: `${day(-20)}T12:00:00Z`,
+      })),
+      { onConflict: "product_id,location" },
+    )
+    .throwOnError();
 const know = async () => ({
   ...(await loadKnowledge(db, today)),
   daySlots: await loadDaySlots(db, day(-PAST), day(COMING)),
@@ -147,6 +152,8 @@ const run = async (change: Change) => {
 };
 
 test.describe("every change can be taken back, to the gram", () => {
+  // Hundreds of writes, each sent twice.
+  test.describe.configure({ timeout: 90_000 });
   const sorted = <T>(rows: T[]) =>
     rows
       .map((row) => JSON.stringify(row))
@@ -223,6 +230,15 @@ test.describe("every change can be taken back, to the gram", () => {
     })),
     said: eaters.map(({ id }) => howOf(meal, id)),
   });
+  /** Food that went out and came back: the database keeps hundredths of a pack, and counts it as "roughly" from then on. */
+  const roughlyBack = (
+    food: Awaited<ReturnType<typeof everything>>["stock"][number],
+  ) => ({
+    ...food,
+    est_g: food.est_g === null ? null : expect.closeTo(food.est_g, -1),
+    low_g: expect.anything(),
+    high_g: food.est_g === null ? food.high_g : expect.anything(),
+  });
   /** Does it and takes it back. The screen must show at once what the database will hold. */
   async function thereAndBack(change: Change, id?: string) {
     const before = await everything();
@@ -246,15 +262,7 @@ test.describe("every change can be taken back, to the gram", () => {
     const { stock, ...rest } = await everything();
     const { stock: stockBefore, ...restBefore } = before;
     expect(rest).toEqual(restBefore);
-    // Food that went out and came back: the database keeps hundredths of a pack, and counts it as "roughly" from then on.
-    expect(stock).toEqual(
-      stockBefore.map((food) => ({
-        ...food,
-        est_g: food.est_g === null ? null : expect.closeTo(food.est_g, -1),
-        low_g: expect.anything(),
-        high_g: food.est_g === null ? food.high_g : expect.anything(),
-      })),
-    );
+    expect(stock).toEqual(stockBefore.map(roughlyBack));
     return after;
   }
   const otherDish = (meal: Meal, all: Meal[]) =>
@@ -265,6 +273,7 @@ test.describe("every change can be taken back, to the gram", () => {
       recipeId: one(
         planning.dishes.find(
           (d) =>
+            !d.isArchived &&
             d.recipe.id !== meal.plan.recipeId &&
             d.candidate.slots.includes(meal.plan.slot),
         ),
@@ -394,6 +403,43 @@ test.describe("every change can be taken back, to the gram", () => {
     }
   });
 
+  test("a past meal nobody planned: Undo also gives the food back that opening the app has taken for it", async () => {
+    const { plan } = await mealOn(day(-1), "lunch");
+    const settle = () => db.rpc("settle_past_meals").throwOnError();
+    // Removed as the app does it, so that its food is at home again.
+    await run(
+      one(addMeals([{ plan: { ...plan, id: plan.id }, look }], "").undo)(),
+    );
+    const { data: parts } = await db
+      .from("recipe_components")
+      .select("recipe_ingredients (product_id)")
+      .eq("recipe_id", one(plan.recipeId))
+      .throwOnError();
+    const foods = parts.flatMap((part) =>
+      part.recipe_ingredients.map((i) => i.product_id),
+    );
+    await atHome([...new Set(foods)].map((id) => ({ id, isCounted: true })));
+    await settle();
+    await db.rpc("sync_shopping_list").throwOnError(); // the food was put there behind its back
+    const before = await everything();
+    expect(before.meals.some((m) => m.plan.id === plan.id)).toBe(false);
+    const add = addMeals(
+      [{ plan: { ...plan, id: randomUUID(), expected: null }, look }],
+      "",
+    );
+    await run(add);
+    await settle(); // the other phone opens the app
+    const eaten = await everything();
+    expect(eaten.meals).toHaveLength(before.meals.length + 1);
+    expect(eaten.stock).not.toEqual(before.stock);
+    await run(one(add.undo)());
+    await settle();
+    const { stock, ...rest } = await everything();
+    const { stock: stockBefore, ...restBefore } = before;
+    expect(rest).toEqual(restBefore);
+    expect(stock).toEqual(stockBefore.map(roughlyBack));
+  });
+
   test("new days", async () => {
     const open = SLOTS.map((slot) => ({ date: day(COMING + 1), slot }));
     const plans = planOpen(planning, situation(await allMeals()), open);
@@ -406,7 +452,6 @@ test.describe("every change can be taken back, to the gram", () => {
   });
 
   test("less, more, nothing, something else, out", async () => {
-    test.slow(); // every record after every other one, each taken back: about 30 seconds
     const id = one(ids()[2]);
     const guess = sizedMeal(planning, id, day(-1), "dinner", "big", "Else");
     const all: Ate[] = [
@@ -583,6 +628,7 @@ test.describe("every change can be taken back, to the gram", () => {
     const third = one(
       planning.dishes.find(
         (d) =>
+          !d.isArchived &&
           d.candidate.slots.includes("dinner") &&
           d.recipe.id !== old.plan.recipeId &&
           d.recipe.id !== otherDish(old, []).recipeId,
@@ -971,7 +1017,7 @@ test.describe("Meals", () => {
     await seat(first).click();
     await expect(toast(page)).toContainText(`${first} eats out tonight`);
     await expect(page.locator("main p").first()).toHaveText(
-      `30 minutes, ${first} out`,
+      `${before.minutes} minutes, ${first} out`,
     );
     const smaller = await mealOn(today);
     for (const [i, part] of smaller.plan.components.entries())
@@ -1013,7 +1059,9 @@ test.describe("Meals", () => {
     await rowOf(page, day(1), "breakfast").click();
     // A dish that is not offered for breakfast can still be found.
     const wanted = one(
-      planning.dishes.find((d) => !d.candidate.slots.includes("breakfast")),
+      planning.dishes.find(
+        (d) => !d.isArchived && !d.candidate.slots.includes("breakfast"),
+      ),
     );
     const name = nameOfRecipe(wanted.recipe.id);
     const field = sheet(page).getByRole("textbox");
@@ -1034,7 +1082,9 @@ test.describe("Meals", () => {
     await link.click();
     await page.waitForURL("**/recipes/new?q=*");
     await page.goBack();
-    await expect(page.locator("main h1")).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+      (await mealOn(today)).plan.title,
+    );
     await expect(sheet(page)).toHaveCount(0);
   });
 
@@ -1323,7 +1373,10 @@ test.describe("Earlier meals", () => {
     const other = nameOfRecipe(
       one(
         planning.dishes.find(
-          (d) => d.candidate.kcal > 300 && d.candidate.slots.includes("lunch"),
+          (d) =>
+            !d.isArchived &&
+            d.candidate.kcal > 300 &&
+            d.candidate.slots.includes("lunch"),
         ),
       ).recipe.id,
     );
@@ -1524,7 +1577,9 @@ async function freeDinner(): Promise<string> {
   return one(
     planning.dishes.find(
       (d) =>
-        d.candidate.slots.includes("dinner") && !planned.includes(d.recipe.id),
+        !d.isArchived &&
+        d.candidate.slots.includes("dinner") &&
+        !planned.includes(d.recipe.id),
     ) ?? planning.dishes.find((d) => d.recipe.id === planned[3]),
   ).recipe.id;
 }
