@@ -1,0 +1,71 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Safe for pull requests from forks and from Dependabot: a read-only token and no secrets.
+# Never switch this to pull_request_target.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    env: # placeholders, not secrets
+      NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ci-placeholder
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with:
+          cache: true
+          require-lockfile: true
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+
+  database:
+    runs-on: ubuntu-latest
+    env: # any text; the local Supabase config only checks that they are set
+      LOCAL_GOOGLE_CLIENT_ID: ci-placeholder
+      LOCAL_GOOGLE_SECRET: ci-placeholder
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with:
+          cache: true
+          require-lockfile: true
+      - run: pnpm supabase config validate --resolve-env
+      - run: pnpm supabase db start # replays every migration on an empty database
+      - run: pnpm supabase test db # includes the check that anon can reach nothing
+      - run: pnpm supabase gen types > src/lib/supabase/database.types.ts
+      - run: git diff --exit-code src/lib/supabase/database.types.ts
+
+  e2e:
+    runs-on: ubuntu-latest
+    env: # any text; the local Supabase config only checks that they are set
+      LOCAL_GOOGLE_CLIENT_ID: ci-placeholder
+      LOCAL_GOOGLE_SECRET: ci-placeholder
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with:
+          cache: true
+          require-lockfile: true
+      - run: pnpm supabase start # local stack with the sample adult from supabase/seed.sql
+      - run: scripts/local-env.sh # points the app and the test login at the local stack
+      - run: pnpm build
+      - run: pnpm playwright install --with-deps webkit
+      - run: pnpm test:e2e

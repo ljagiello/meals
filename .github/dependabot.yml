@@ -1,0 +1,68 @@
+# Dependabot keeps every dependency current. No `ignore` rules, on purpose.
+# When a new kind of manifest is added (Dockerfile, devcontainer.json, ...), add its ecosystem here
+# in the same pull request. What Dependabot cannot update is listed in scripts/check-pins.mjs.
+version: 2
+
+updates:
+  # All npm packages, production and development. "npm" is also the value for pnpm.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: America/Los_Angeles
+    # The default of 5 would hide pending updates. This is far above the number of direct dependencies.
+    open-pull-requests-limit: 100
+    # Version updates wait 3 days; security updates never wait. Longer than pnpm's own 1-day rule, so
+    # the two do not conflict.
+    cooldown:
+      default-days: 3
+    # A package joins the first group that matches. Each pull request lists everything it contains.
+    groups:
+      # Released together: these take major versions in the same pull request too.
+      next-react:
+        patterns:
+          - next
+          - "@next/*"
+          - react
+          - react-dom
+          - "@types/react"
+          - "@types/react-dom"
+          - babel-plugin-react-compiler
+      ai-sdk:
+        patterns:
+          - ai
+          - "@ai-sdk/*"
+      supabase:
+        patterns:
+          - supabase
+          - "@supabase/*"
+      tailwind:
+        patterns:
+          - tailwindcss
+          - "@tailwindcss/*"
+      # Everything else. Major versions are left out here, so each one gets its own pull request.
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      # Security updates have a fixed limit of 10 open pull requests. One group keeps us below it.
+      security:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  # Actions used in .github/workflows.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: America/Los_Angeles
+    open-pull-requests-limit: 100
+    cooldown:
+      default-days: 3
+    groups:
+      actions:
+        patterns: ["*"]
+        update-types: [minor, patch]

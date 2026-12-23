@@ -1,0 +1,78 @@
+"use client";
+
+import type { ReactNode } from "react";
+
+/** The "+" line for adding or looking for something. `after` sits on its right, such as a photo button. */
+export function AddField({
+  label,
+  placeholder,
+  onSubmit,
+  enterKeyHint = "done",
+  after,
+}: {
+  label: string;
+  placeholder: string;
+  onSubmit: (text: string) => void;
+  enterKeyHint?: "done" | "go" | "search";
+  after?: ReactNode;
+}) {
+  return (
+    <form
+      className="field"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const input = event.currentTarget.elements.namedItem("text");
+        if (!(input instanceof HTMLInputElement)) return;
+        const text = input.value.trim();
+        if (!text) return;
+        input.value = "";
+        onSubmit(text);
+      }}
+    >
+      <span className="left" aria-hidden="true">
+        +
+      </span>
+      <input
+        name="text"
+        aria-label={label}
+        placeholder={placeholder}
+        autoComplete="off"
+        enterKeyHint={enterKeyHint}
+      />
+      {after}
+    </form>
+  );
+}
+
+/** Opens the camera or the photo library. Never list HEIC: Safari converts to the first listed type. */
+export function PhotoButton({
+  children,
+  className = "link",
+  camera = false,
+  multiple = false,
+  onPhotos,
+}: {
+  children: ReactNode;
+  className?: "link" | "main";
+  camera?: boolean;
+  multiple?: boolean;
+  onPhotos: (files: File[]) => void;
+}) {
+  return (
+    <label className={`${className} relative focus-within:outline-2`}>
+      {children}
+      <input
+        type="file"
+        className="absolute size-px opacity-0"
+        accept="image/jpeg,image/png,image/webp"
+        capture={camera ? "environment" : undefined}
+        multiple={multiple}
+        onChange={(event) => {
+          const files = [...(event.currentTarget.files ?? [])];
+          event.currentTarget.value = "";
+          if (files.length > 0) onPhotos(files);
+        }}
+      />
+    </label>
+  );
+}

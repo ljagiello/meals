@@ -1,0 +1,10 @@
+# pnpm's own default, set explicitly so it fails instead of falling back.
+minimumReleaseAge: 1440
+minimumReleaseAgeStrict: true
+savePrefix: ""
+allowBuilds:
+  sharp: false
+  unrs-resolver: false
+permissions:
+  ai:
+    skills: false

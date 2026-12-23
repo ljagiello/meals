@@ -1,0 +1,107 @@
+"use client";
+
+import {
+  QueryClient,
+  QueryClientProvider,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { type ReactNode, useEffect, useState } from "react";
+import { NotWritten } from "@/lib/outcome";
+import { createClient } from "@/lib/supabase/client";
+import type { Database } from "@/lib/supabase/database.types";
+
+/** The tables that schema.sql publishes to Realtime. Change both together. */
+type LiveTable = Extract<
+  keyof Database["public"]["Tables"],
+  | "shopping_items"
+  | "shopping_lists"
+  | "planned_meals"
+  | "planned_meal_eaters"
+  | "intake_meals"
+>;
+
+/**
+ * Postgres refused the write itself, so repeating it cannot help: raised by our
+ * functions (P0), bad data (22, 23) or not allowed (42).
+ */
+const isFinal = (error: Error) =>
+  error instanceof NotWritten ||
+  ("code" in error && /^(P0|22|23|42)/.test(String(error.code)));
+
+export function createQueryClient() {
+  return new QueryClient({
+    defaultOptions: {
+      queries: { staleTime: 30_000, refetchOnWindowFocus: "always" },
+      mutations: {
+        retry: (failures, error) => failures < 3 && !isFinal(error),
+      },
+    },
+  });
+}
+
+/** One client for all live screens, so a pending tap survives navigation. */
+export function LiveQueryProvider({ children }: { children: ReactNode }) {
+  const [client] = useState(createQueryClient);
+  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+}
+
+/**
+ * First element of every query key and mutation key. A write in one place can change what another shows
+ * (a ticked item is at home, a new dish needs other food), so useSettle() marks all of them as old.
+ */
+export type LiveKey =
+  "meals" | "recipes" | "shopping" | "kitchen" | "nutrition";
+
+/** Fetch again once the last pending write of a screen settles. Screens with writes still waiting keep what they show. */
+export function useSettle(key: LiveKey) {
+  const client = useQueryClient();
+  return () => {
+    if (client.isMutating({ mutationKey: [key] }) !== 1) return;
+    return client.invalidateQueries({
+      predicate: ({ queryKey }) =>
+        queryKey[0] === key ||
+        client.isMutating({ mutationKey: [queryKey[0]] }) === 0,
+    });
+  };
+}
+
+/**
+ * Treats every Realtime event as "refetch", so events carry only the row id and
+ * never food data. Also refetches on each (re)connect, because events sent while
+ * the phone was asleep are lost.
+ */
+export function useRefetchOnChange(
+  name: LiveKey,
+  tables: readonly LiveTable[],
+) {
+  const client = useQueryClient();
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const refetch = () => {
+      timer = undefined;
+      if (client.isMutating({ mutationKey: [name] }) === 0) {
+        void client.invalidateQueries({ queryKey: [name] });
+      }
+    };
+    // One save sends several events. Collect them, then refetch once.
+    const refetchSoon = () => {
+      timer ??= setTimeout(refetch, 250);
+    };
+    const supabase = createClient();
+    const channel = supabase.channel(name);
+    for (const table of tables) {
+      channel.on(
+        "postgres_changes",
+        { event: "*", schema: "public", table, select: ["id"] },
+        refetchSoon,
+      );
+    }
+    channel.subscribe((status) => {
+      if (status === "SUBSCRIBED") refetchSoon();
+    });
+    return () => {
+      clearTimeout(timer);
+      void supabase.removeChannel(channel);
+    };
+  }, [client, name, tables]);
+}

@@ -1,0 +1,39 @@
+{
+  "$schema": "https://supabase.com/schemas/config/v1.json",
+  // Local stack only. Production settings live in the Supabase dashboard (docs/plan/reports/infra.md, section 7).
+  "project_id": "meals",
+  "db": { "major_version": 17 },
+  // Not used by the app, so not downloaded or started.
+  "studio": { "enabled": false },
+  "analytics": { "enabled": false },
+  "edge_runtime": { "enabled": false },
+  "local_smtp": { "enabled": false },
+  "auth": {
+    "site_url": "http://127.0.0.1:3000",
+    "additional_redirect_urls": [
+      "http://127.0.0.1:3000/**",
+      "http://localhost:3000/**"
+    ],
+    "enable_signup": true,
+    "enable_anonymous_sign_ins": false,
+    "email": { "enabled": false },
+    "external": {
+      "google": {
+        "enabled": true,
+        "client_id": "env(LOCAL_GOOGLE_CLIENT_ID)",
+        "secret": "env(LOCAL_GOOGLE_SECRET)",
+        "redirect_uri": "http://127.0.0.1:54321/auth/v1/callback"
+      }
+    },
+    "hook": {
+      "before_user_created": {
+        "enabled": true,
+        "uri": "pg-functions://postgres/private/hook_before_user_created"
+      },
+      "custom_access_token": {
+        "enabled": true,
+        "uri": "pg-functions://postgres/private/hook_custom_access_token"
+      }
+    }
+  }
+}
