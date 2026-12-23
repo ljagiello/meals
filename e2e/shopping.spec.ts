@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Locator, Page } from "@playwright/test";
+import { nameOfOne } from "../src/domain/step-text";
 import { addDays, todayIn } from "../src/lib/dates";
 import { type Client, signIn } from "../tests/support/local";
 import { checkLook as checkOneSize } from "./look";
@@ -234,13 +235,17 @@ test.beforeEach(async ({ context }) => {
 });
 test.afterAll(startOver);
 
+/** The name in a row. One onion is "Onion", and the samples decide how many are needed. */
+function rowName(what: Food | string) {
+  const name = typeof what === "string" ? what : what.name;
+  const either = [name, nameOfOne(name)]
+    .map((text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+    .join("|");
+  return new RegExp(`^(?:${either})$`);
+}
 /** The row with exactly this name. */
 const withName = (page: Page, what: Food | string) => ({
-  has: page.locator(".what", {
-    hasText: new RegExp(
-      `^${(typeof what === "string" ? what : what.name).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`,
-    ),
-  }),
+  has: page.locator(".what", { hasText: rowName(what) }),
 });
 const box = (page: Page, what: Food | string) =>
   page.getByRole("checkbox").filter(withName(page, what));
@@ -336,7 +341,7 @@ test("from Meals to a list with all planned days in two taps", async ({
     .single()
     .throwOnError();
   expect(data.dates).toEqual(await plannedDates());
-  await expect(under(page, "Maybe at home")).toHaveText([home.name]);
+  await expect(under(page, "Maybe at home")).toHaveText([rowName(home)]);
   await checkLook(page);
   await checkAmounts(page);
 });
@@ -560,16 +565,16 @@ test("Edit moves an item to another shop, and only that item", async ({
   await page.getByRole("dialog").getByRole("button", { name: "Done" }).click();
   await page.getByRole("button", { name: "Done" }).click();
   for (const phone of [page, secondPhone]) {
-    await expect(under(phone, "Costco")).toHaveText([dairy.name]);
+    await expect(under(phone, "Costco")).toHaveText([rowName(dairy)]);
     expect(await under(phone, "Whole Foods").allInnerTexts()).toEqual(
-      before.filter((name) => name !== dairy.name),
+      before.filter((name) => !rowName(dairy).test(name)),
     );
   }
   // The next list remembers.
   const old = await lineOf(dairy);
   await a.rpc("close_shopping_list", { p_list_id: old?.list_id ?? "" });
   await makeList();
-  await expect(under(page, "Costco")).toContainText([dairy.name]);
+  await expect(under(page, "Costco")).toContainText([rowName(dairy)]);
   expect((await lineOf(dairy))?.is_suggested_store).toBe(false);
 });
 
@@ -738,7 +743,9 @@ test("a canceled meal: what was bought for it stands apart", async ({
     .throwOnError();
   await makeList((await plannedDates()).filter((date) => date !== once.day));
   await open(page);
-  await expect(under(page, "Bought, not needed now")).toHaveText([once.name]);
+  await expect(under(page, "Bought, not needed now")).toHaveText([
+    rowName(once),
+  ]);
   await expect(box(page, once)).toHaveCount(0);
   await checkLook(page);
 });
@@ -775,7 +782,7 @@ test("days that leave the plan again: their food goes, what was bought stays bou
     expect(answer).toBe("removed");
     await expect(page.getByRole("checkbox")).toHaveCount(0);
     await expect(under(page, "Bought, not needed now")).toHaveText([
-      bought?.label ?? "",
+      rowName(bought?.label ?? ""),
     ]);
     await expect(page.getByText("No days")).toBeVisible();
     expect(await stockOf(bought?.product_id ?? "")).toBe(grams);
@@ -1095,7 +1102,7 @@ test("Undo still works after the page was loaded again before it was sent", asyn
   await expect(page.getByText("No signal. 1 change waiting.")).toBeVisible();
   await page.reload();
   await expect(page.getByText("No signal. 1 change waiting.")).toBeVisible();
-  await expect(under(page, "Maybe at home")).toHaveText([home.name]);
+  await expect(under(page, "Maybe at home")).toHaveText([rowName(home)]);
   await page.unroute("**/rest/v1/**");
   await expect.poll(() => stockOf(home.id), { timeout: 15_000 }).toBe("some");
   expect((await lineOf(home))?.state).toBe("check");

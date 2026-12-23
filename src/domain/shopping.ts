@@ -1,6 +1,7 @@
 // The shared shopping list as the phone shows it. What to buy is decided by home_check() and sync_shopping_list() in the database,
 // the only place that knows plan and stock. Here: grouping, amounts for the shelf, and changes that show before they are sent.
 import { z } from "zod";
+import { nameOfOne } from "./step-text.ts";
 
 export const AISLES = [
   "produce",
@@ -155,18 +156,21 @@ function weightText(g: number, exact: boolean, ounces: boolean): string {
   if (inPounds && (!exact || near(lb, quarters, 0.02))) return `${quarters} lb`;
   return `${Math.max(1, exact ? Math.round(oz) : Math.ceil(oz * 0.95))} oz`;
 }
-function volumeText(ml: number, exact: boolean): string {
+/** Gallons only if the pack is that big or unknown: two cartons of broth are "2 qt". */
+function volumeText(ml: number, packMl: number | null): string {
   const flOz = ml / 29.57;
   for (const [unit, size, from] of [
     ["gal", 128, 0.5],
     ["qt", 32, 1],
   ] as const) {
+    if (unit === "gal" && packMl !== null && packMl < 1800) continue;
     const half = Math.round((flOz / size) * 2) / 2;
     if (half >= from && near(flOz / size, half, 0.03))
       return `${halves(half)} ${unit}`;
   }
   if (flOz > 99) return `${halves(Math.ceil((flOz / 128) * 2) / 2)} gal`;
-  return `${Math.max(1, exact ? Math.round(flOz) : Math.ceil(flOz * 0.95))} fl oz`;
+  const whole = packMl === null ? Math.ceil(flOz * 0.95) : Math.round(flOz);
+  return `${Math.max(1, whole)} fl oz`;
 }
 /** Many foods have a density, because recipes measure them in cups. Only these are sold by volume. */
 const LIQUID =
@@ -183,23 +187,33 @@ type Amount = Pick<
 const plural = (n: number, one: string) =>
   n === 1 ? `1 ${one}` : `${n} ${one}s`;
 
+/** Sold by the piece: eggs, peppers, a head of garlic. Tortillas have a piece, too, but come in packs. */
+const isCounted = ({ aisle, packG, pieceG }: Amount): boolean =>
+  pieceG !== null &&
+  (packG === null ||
+    ((aisle === "dairy_eggs" || aisle === "produce") && pieceG <= packG));
+
 /** Grams as somebody would ask for them in the shop: "24" eggs, "2 packs", "1.25 lb", "48 oz", "½ gal". At most 8 characters: the column is 60 px wide. */
 function shelfText(l: Amount, g: number): string {
   const count = (size: number) => Math.max(1, Math.ceil(g / size - 0.05));
   const sized = l.packG !== null;
-  if (l.pieceG !== null && l.pieceG < (l.packG ?? Number.POSITIVE_INFINITY)) {
-    // Eggs and peppers are counted, tortillas come in packs.
-    const counted = l.aisle === "dairy_eggs" || l.aisle === "produce";
-    if (l.packG === null || counted) return String(count(l.pieceG));
+  if (l.pieceG !== null && isCounted(l)) return String(count(l.pieceG));
+  if (l.pieceG !== null && l.packG !== null && l.pieceG < l.packG) {
     const packs = count(l.packG);
     return packs > 9 ? `${packs} pk` : plural(packs, "pack");
   }
+  // Before the cans: broth stands next to them and comes in cartons.
+  if (l.densityGPerMl !== null && isLiquid(l))
+    return volumeText(
+      g / l.densityGPerMl,
+      l.packG && l.packG / l.densityGPerMl,
+    );
   if (l.packG !== null && l.aisle === "canned")
     return plural(count(l.packG), "can");
   if (l.packG !== null && l.aisle === "bakery") return String(count(l.packG));
-  if (l.densityGPerMl !== null && isLiquid(l))
-    return volumeText(g / l.densityGPerMl, sized);
-  return weightText(g, sized, l.aisle === "dairy_eggs");
+  // Tubs, jars and bottles say ounces.
+  const ounces = l.aisle === "dairy_eggs" || l.aisle === "spices_sauces";
+  return weightText(g, sized, ounces);
 }
 
 /** The left column: what is still to buy, or what the tick bought, in the same words: a number never changes under the finger. Empty if nobody said how much. */
@@ -213,6 +227,12 @@ export function amountText(l: ShopLine): string {
         ? l.boughtG - l.beforeG || l.boughtG
         : tickTotal(l) - l.boughtG;
   return g > 0 ? shelfText(l, g) : "";
+}
+
+/** The name next to it: "1" and "Lemon", "2" and "Lemons". A bunch is one, what is in it is not: "1" and "Chives". */
+export function nameText(l: ShopLine): string {
+  const isOne = !l.note && isCounted(l) && amountText(l) === "1";
+  return isOne && l.pieceG !== l.packG ? nameOfOne(l.label) : l.label;
 }
 
 /* ---------- something written by hand ---------- */

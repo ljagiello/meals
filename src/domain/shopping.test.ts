@@ -9,6 +9,7 @@ import {
   likelyShop,
   lineView,
   nameOf,
+  nameText,
   readTyped,
   restToFreeze,
   type ShopLine,
@@ -40,6 +41,14 @@ const line = (o: Partial<ShopLine> = {}): ShopLine => ({
 });
 const produce = { aisle: "produce", packG: null };
 const dairy = { aisle: "dairy_eggs" };
+const bunch = { packG: 20, pieceG: 20 };
+const pack = { packG: 500, pieceG: 50 };
+const broth = {
+  aisle: "canned",
+  label: "Chicken broth",
+  packG: 946,
+  densityGPerMl: 1,
+};
 
 describe("the amount in the left column", () => {
   test.each<[string, Partial<ShopLine>]>([
@@ -94,6 +103,17 @@ describe("the amount in the left column", () => {
       },
     ],
     ["1", { aisle: "bakery", label: "Bread", packG: 680 }],
+    // One head, one bunch: the piece is the pack.
+    ["1", { ...produce, label: "Garlic", needG: 20, packG: 50, pieceG: 50 }],
+    ["2", { ...produce, label: "Parsley", needG: 90, packG: 60, pieceG: 60 }],
+    ["1", { aisle: "bakery", label: "Bread", packG: 680, pieceG: 680 }],
+    ["1 can", { aisle: "canned", label: "Corn", packG: 500, pieceG: 500 }],
+    // Broth stands with the cans and comes in cartons.
+    ["1 qt", { ...broth, needG: 500 }],
+    ["2 qt", { ...broth, needG: 1500 }],
+    ["1 can", { ...broth, label: "Coconut milk", densityGPerMl: null }],
+    ["20 oz", { aisle: "spices_sauces", label: "Ketchup", packG: 570 }],
+    ["24 oz", { aisle: "spices_sauces", label: "Pickles", packG: 680 }],
     ["", { needG: 0, packG: null }],
     ["2 bags", { source: "manual", needG: 0, note: "2 bags" }],
     ["", { source: "manual", needG: 0 }],
@@ -101,6 +121,21 @@ describe("the amount in the left column", () => {
     expect(amountText(line(o))).toBe(text);
   });
 
+  test.each<[string, Partial<ShopLine>]>([
+    ["1 Lemon", { ...produce, label: "Lemons", needG: 60, pieceG: 80 }],
+    ["2 Lemons", { ...produce, label: "Lemons", needG: 150, pieceG: 80 }],
+    ["1 Baguette", { aisle: "bakery", label: "Baguettes", pieceG: 500 }],
+    // A bunch, a loaf, a pack and a can are one, what is in them is not.
+    ["1 Chives", { ...produce, label: "Chives", needG: 9, ...bunch }],
+    ["1 Rolls", { aisle: "bakery", label: "Rolls", packG: 500 }],
+    ["1 pack Rolls", { aisle: "bakery", label: "Rolls", ...pack }],
+    ["1 can Beans", { aisle: "canned", label: "Beans", packG: 500 }],
+    // Written by hand: as it was written.
+    ["1 lemons", { source: "manual", needG: 0, label: "lemons", note: "1" }],
+  ])("%s", (row, { packG = null, ...o }) => {
+    const l = line({ ...o, packG });
+    expect(`${amountText(l)} ${nameText(l)}`).toBe(row);
+  });
   test("5 % short is fine: 700 g is one pack of 680 g", () => {
     expect(amountText(line({ needG: 700 }))).toBe("1.5 lb");
     expect(amountText(line({ needG: 720 }))).toBe("3 lb");
@@ -119,6 +154,7 @@ describe("the amount in the left column", () => {
   test("never changes under the finger: ticked, a row says what it said before", () => {
     const foods: Partial<ShopLine>[] = [
       { label: "Onions", aisle: "produce", packG: null, pieceG: 110 },
+      { label: "Garlic", aisle: "produce", packG: 50, pieceG: 50 },
       { label: "Carrots", aisle: "produce", packG: null },
       { label: "Potatoes", aisle: "produce", packG: 2268 },
       { label: "Eggs", aisle: "dairy_eggs", packG: 600, pieceG: 50 },
@@ -141,6 +177,7 @@ describe("the amount in the left column", () => {
           expect(amountText(ticked), JSON.stringify(open)).toBe(
             amountText(open),
           );
+          expect(nameText(ticked), JSON.stringify(open)).toBe(nameText(open));
         }
   });
   test("is never longer than the column is wide", () => {

@@ -9,6 +9,7 @@ import {
   likelyShop,
   lineView,
   nameOf,
+  nameText,
   readTyped,
   restToFreeze,
   type ShopLine,
@@ -203,7 +204,7 @@ export function ShoppingScreen() {
                     action="Move"
                     onClick={() => setLineId(line.id)}
                   >
-                    {line.label}
+                    {nameText(line)}
                   </Row>
                 ) : (
                   <CheckRow
@@ -220,7 +221,7 @@ export function ShoppingScreen() {
                             nameOf(line.checkedBy, eaters)
                     }
                   >
-                    {line.label}
+                    {nameText(line)}
                   </CheckRow>
                 ),
               )}
@@ -238,7 +239,7 @@ export function ShoppingScreen() {
               action={edit ? "Move" : "Buy"}
               onClick={() => (edit ? setLineId(line.id) : answer(line, false))}
             >
-              {line.label}
+              {nameText(line)}
             </Row>
           ))}
         </section>
@@ -248,7 +249,7 @@ export function ShoppingScreen() {
           <Heading>Bought, not needed now</Heading>
           {notNeeded.map((line) => (
             <Row key={line.id} left={amountText(line)}>
-              {line.label}
+              {nameText(line)}
             </Row>
           ))}
         </section>
