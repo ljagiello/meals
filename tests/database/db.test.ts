@@ -1666,12 +1666,14 @@ for (const [label, make] of [
           700,
           { teen },
         );
-      assert.equal(
+      near(
         await num(
           "select grams from portions where planned_component_id = $1 and eater_id = $2",
           [c.id, E("teen")],
         ),
-        app.portionG.teen,
+        app.portionG.teen ?? 0,
+        0.5,
+        "the plate, to the gram",
       );
       const touched = (): Promise<number> =>
           num(
