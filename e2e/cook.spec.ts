@@ -287,7 +287,9 @@ test("another day's dish: its own amounts, where it is from, and Plan it", async
   await expect(page.getByText("25 minutes, for 3")).toBeVisible();
   await expect(page.getByText("300 g", { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "example.com" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Plan it" })).toBeVisible();
+  await checkLook(page);
+  await page.getByRole("button", { name: "Plan it" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
   await checkLook(page);
 });
 
@@ -465,6 +467,11 @@ test("who eats what: rounded grams, a glass, nobody who is out", async ({
     "Kefir1 glass",
   ]);
   await checkLook(page);
+  await page.getByRole("button", { name: "Something was different" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Teen");
+  await checkLook(page);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toBeHidden();
   await page.getByRole("link", { name: "Done" }).click();
   await expect(page).toHaveURL(/\/$/);
 });
@@ -486,9 +493,6 @@ test("a weighed pot changes every plate, on both phones, and can be undone", asy
   await field.press("Enter");
   await expect(rice(page)).toHaveText("Rice200 g400 g");
   await expect(page.getByText("Rice: 600 g")).toBeVisible();
-  await expect(rice(secondPhone)).toHaveText("Rice200 g400 g", {
-    timeout: 15_000,
-  });
   const remembered = async () =>
     (
       await db
@@ -502,6 +506,13 @@ test("a weighed pot changes every plate, on both phones, and can be undone", asy
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(rice(page)).toHaveText("Rice150 g300 g");
   await expect.poll(remembered).toBeNull();
+  await expect(rice(secondPhone)).toHaveText("Rice150 g300 g");
+  await field.click();
+  await field.pressSequentially("900");
+  await field.press("Enter");
+  await expect(rice(secondPhone)).toHaveText("Rice300 g600 g", {
+    timeout: 20_000,
+  });
 });
 
 test("a weight that cannot be saved goes back and says so", async ({
