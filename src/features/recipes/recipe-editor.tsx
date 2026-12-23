@@ -23,6 +23,7 @@ import {
   foodsFor,
   foodsLike,
   type RecipeForm,
+  stepsFollow,
 } from "./recipe-form";
 import { foodsQuery } from "./recipe-query";
 import { useWhileShown } from "./use-while-shown";
@@ -30,7 +31,7 @@ import { useWhileShown } from "./use-while-shown";
 type Open =
   | { what: "about" }
   | { what: "part"; id: string }
-  | { what: "line"; part: string; key: string }
+  | { what: "line"; part: string; key: string; before: FormIngredient }
   | { what: "step"; key: string };
 
 /**
@@ -56,7 +57,11 @@ export function RecipeEditor({
     setAbout(next);
     setIsOpen(true);
   };
-  const close = () => setIsOpen(false);
+  const close = () => {
+    setIsOpen(false);
+    // Not while typing: "6" on the way to "600" is no amount.
+    if (open?.what === "line") onChange(stepsFollow(form, open.before));
+  };
   const setPart = (id: string, change: (part: FormPart) => FormPart) =>
     onChange(changePart(form, id, change));
   const hasParts = form.components.length > 1;
@@ -160,7 +165,12 @@ export function RecipeEditor({
               key={item.key}
               item={item}
               onClick={() =>
-                setOpen({ what: "line", part: one.id, key: item.key })
+                setOpen({
+                  what: "line",
+                  part: one.id,
+                  key: item.key,
+                  before: item,
+                })
               }
             />
           ))}
@@ -224,7 +234,7 @@ export function RecipeEditor({
             item={line}
             foods={foods}
             onChange={(next) => {
-              if (!next) close();
+              if (!next) setIsOpen(false);
               setPart(part.id, (old) => ({
                 ...old,
                 ingredients: old.ingredients.flatMap((one) =>

@@ -1009,6 +1009,29 @@ recipesTest(
   },
 );
 
+test("a new amount in a recipe reaches the step that says it", async ({
+  page,
+}) => {
+  await page.goto(`/recipes/${dish.recipe}/edit`);
+  await page
+    .getByRole("button", { name: /Purple rice/ })
+    .first()
+    .click();
+  await page.getByLabel("How much").click();
+  await page.getByLabel("How much").pressSequentially("450", { delay: 60 });
+  await done(page);
+  await expect(rows(page, "Steps").first()).toContainText(
+    "Rinse 450 g purple rice.",
+  );
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page).toHaveURL(`/recipes/${dish.recipe}`);
+  // Tonight's amounts, in the list and in the step.
+  const amount = await rows(page, "Ingredients").first().innerText();
+  await expect(rows(page, "Steps").first()).toContainText(
+    `Rinse ${amount.split("\n")[0]} purple rice.`,
+  );
+});
+
 recipesTest("saving a recipe keeps its parts", async ({ page }) => {
   const { client } = await signIn("recipes");
   const parts = async (recipe: string) =>

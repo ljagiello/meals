@@ -6,6 +6,7 @@ import {
   changePart,
   emptyRecipe,
   type FormFood,
+  type FormIngredient,
   foodsFor,
   foodsLike,
   formIngredient,
@@ -13,6 +14,7 @@ import {
   missingIn,
   type RecipeForm,
   roleOf,
+  stepsFollow,
   toRecipe,
 } from "./recipe-form";
 
@@ -288,6 +290,34 @@ test("only an amount answers how many", () => {
   expect(
     changeLine(line, { unit: "to_taste", quantity: null }).question,
   ).toBeNull();
+});
+
+test("a step follows the amount of its ingredient, not another food", () => {
+  const empty = emptyRecipe(crypto.randomUUID(), "Rice");
+  const rice = formIngredient({
+    food: food("Rice"),
+    quantity: 300,
+    unit: "g",
+  });
+  const now = (line: FormIngredient): RecipeForm => ({
+    ...empty,
+    components: empty.components.map((part) => ({
+      ...part,
+      ingredients: [line],
+    })),
+    steps: [{ key: "a", title: null, text: "Rinse 300 g rice.", minutes: 12 }],
+  });
+  const textAfter = (change: Parameters<typeof changeLine>[1]) =>
+    stepsFollow(now(changeLine(rice, change)), rice).steps[0]?.text;
+  expect(textAfter({ quantity: 600 })).toBe("Rinse 600 g rice.");
+  expect(textAfter({ quantity: 2, unit: "cup" })).toBe("Rinse 2 cups rice.");
+  expect(textAfter({ preparation: "rinsed" })).toBe("Rinse 300 g rice.");
+  expect(textAfter({ unit: "to_taste", quantity: null })).toBe(
+    "Rinse 300 g rice.",
+  );
+  expect(textAfter({ food: food("Quinoa"), quantity: 200 })).toBe(
+    "Rinse 300 g rice.",
+  );
 });
 
 test("what is only there to compare is not saved", () => {

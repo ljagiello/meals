@@ -357,6 +357,14 @@ function pick(text: string, fitting: Line[], lines: Line[]): Line | null {
   return null;
 }
 
+/** "2 onions" where the list says 2 onions: all of it. */
+const isAllOf = ({ quantity, unit, high }: Found, line: StepIngredient) =>
+  high === null &&
+  line.quantity === quantity &&
+  (unit === null
+    ? ["piece", "can", "pack"].includes(line.unit)
+    : line.unit === unit);
+
 /** What happens to one amount: the food it belongs to, a plain factor, or nothing. */
 function judge(
   found: Found,
@@ -387,11 +395,7 @@ function judge(
 
   const phrase = foodAfter(after);
   const near = bestLines(phrase, lines);
-  const isExact = (line: Line) =>
-    line.quantity === quantity &&
-    (unit === null
-      ? ["piece", "can", "pack"].includes(line.unit)
-      : line.unit === unit);
+  const isExact = (line: Line) => isAllOf(found, line);
   if (isWeight) {
     if (CONTAINER.test(after)) return UNKNOWN;
     if (near.length > 0) {
@@ -409,8 +413,7 @@ function judge(
   const isPieceOf =
     isArticle && /\b(?:half|halves|wedge|slice|sauce)\b/i.test(phrase);
   const exact = isPieceOf ? [] : near.filter(isExact);
-  if (exact.length > 0 && found.high === null)
-    return pick(text, exact, lines) ?? UNKNOWN;
+  if (exact.length > 0) return pick(text, exact, lines) ?? UNKNOWN;
   if (isArticle) return LEAVE;
   if (near.length === 0 && unit !== null) {
     // "Crush 2 cloves."
@@ -422,6 +425,38 @@ function judge(
   // "⅓ of the sauce"
   if (unit === null && quantity < 1 && /^\s*of\b/i.test(after)) return LEAVE;
   return UNKNOWN;
+}
+
+/** Every amount in a text, and what it is. */
+function amountsIn(text: string, lines: Line[]) {
+  let previous: Found | undefined;
+  return [...text.matchAll(ANY_AMOUNT)].map((match) => {
+    const [whole, low = "", high, word] = match;
+    const end = match.index + whole.length;
+    const found: Found = {
+      start: match.index,
+      end,
+      isArticle: /^(?:an?|one)$/i.test(low),
+      quantity: parseNumber(low),
+      high: high ? parseNumber(high) : null,
+      unit: unitOf(word),
+      before: text.slice(0, match.index),
+      after: text.slice(end),
+    };
+    const answer = judge(found, previous, text, lines);
+    previous = found;
+    return { found, answer };
+  });
+}
+
+function edited(text: string, edits: Edit[]): string {
+  let out = "";
+  let at = 0;
+  for (const edit of edits) {
+    out += text.slice(at, edit.start) + edit.text;
+    at = edit.end;
+  }
+  return out + text.slice(at);
 }
 
 /** "1 red bell pepper" becomes "1½ red bell peppers": the last word of the food changes when one becomes many, or many one. */
@@ -457,24 +492,10 @@ export function scaleStepText<Ingredient extends StepIngredient>(
     return { text, unknown: [] };
   const edits: Edit[] = [];
   const unknown: string[] = [];
-  let previous: Found | undefined;
-  for (const match of text.matchAll(ANY_AMOUNT)) {
-    const [whole, low = "", high, word] = match;
-    const end = match.index + whole.length;
-    const found: Found = {
-      start: match.index,
-      end,
-      isArticle: /^(?:an?|one)$/i.test(low),
-      quantity: parseNumber(low),
-      high: high ? parseNumber(high) : null,
-      unit: unitOf(word),
-      before: text.slice(0, match.index),
-      after: text.slice(end),
-    };
-    const answer = judge(found, previous, text, lines);
-    previous = found;
+  for (const { found, answer } of amountsIn(text, lines)) {
     if (answer === LEAVE) continue;
     if (answer === UNKNOWN) {
+      const whole = text.slice(found.start, found.end);
       unknown.push(`${whole}${foodAfter(found.after)}`.trim());
       continue;
     }
@@ -486,7 +507,7 @@ export function scaleStepText<Ingredient extends StepIngredient>(
     const from = rounded(found.quantity * by, unit, name);
     edits.push({
       start: found.start,
-      end,
+      end: found.end,
       text:
         found.high === null ? amount : `${numberText(from, unit)} to ${amount}`,
     });
@@ -494,11 +515,38 @@ export function scaleStepText<Ingredient extends StepIngredient>(
       edits.push(...nounEdit(found, name, parseNumber(amount)));
   }
   if (unknown.length > 0) return { text, unknown };
-  let out = "";
-  let at = 0;
-  for (const edit of edits) {
-    out += text.slice(at, edit.start) + edit.text;
-    at = edit.end;
-  }
-  return { text: out + text.slice(at), unknown };
+  return { text: edited(text, edits), unknown };
+}
+
+/**
+ * The recipe itself is changed: 600 g of rice instead of 300. Where a step says all of the old amount, "Rinse 300 g rice", it says the
+ * new one. `ingredients` = the list before the change, `changed` = one of them. What is not clear stays as it is.
+ */
+export function stepWithNewAmount<Ingredient extends StepIngredient>(
+  text: string,
+  ingredients: Ingredient[],
+  changed: Ingredient,
+  to: { quantity: number; unit: Unit },
+): string {
+  // Any other factor than that of the others: an amount that could belong to two lines is then not clear.
+  const lines = ingredients.map((ingredient) => ({
+    ...ingredient,
+    factor: ingredient === changed ? 2 : 1,
+  }));
+  const line = lines[ingredients.indexOf(changed)];
+  const edits = amountsIn(text, lines).flatMap(({ found, answer }): Edit[] =>
+    line && answer === line && isAllOf(found, line)
+      ? [
+          {
+            start: found.start,
+            end: found.end,
+            text: amountText(to.quantity, to.unit),
+          },
+          ...(found.unit === null || to.unit === "piece"
+            ? nounEdit(found, line.name, to.quantity)
+            : []),
+        ]
+      : [],
+  );
+  return edited(text, edits);
 }

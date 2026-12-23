@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Unit } from "./drafts";
-import { scaledText, scaleStepText } from "./step-text";
+import { scaledText, scaleStepText, stepWithNewAmount } from "./step-text";
 
 type Line = {
   name: string;
@@ -206,3 +206,39 @@ test("water that belongs to foods that grow differently is not guessed", () => {
     unknown: ["1 l of water"],
   });
 });
+
+test.each([
+  ["Rinse 300 g rice.", "Rice", 600, "g", "Rinse 600 g rice."],
+  ["Rinse 300 g rice.", "Rice", 1.5, "cup", "Rinse 1½ cups rice."],
+  ["Dice 1 onion.", "Onions", 2, "piece", "Dice 2 onions."],
+  ["Dice one onion.", "Onions", 200, "g", "Dice 200 g onions."],
+  // Only part of it, or somebody else's: nobody knows how much of it is meant.
+  ["Fry in 1 tbsp of the oil.", "Olive oil", 4, "tbsp", null],
+  ["Rinse 200 g rice.", "Rice", 600, "g", null],
+  ["Add 300 g beans and simmer for 2 minutes.", "Rice", 600, "g", null],
+  // The same oil in two parts, and nothing says which one.
+  ["Heat 2 tbsp olive oil.", "Olive oil", 4, "tbsp", null],
+  [
+    "Heat 2 tbsp olive oil. Dress the salad.",
+    "Olive oil",
+    4,
+    "tbsp",
+    "Heat 2 tbsp olive oil. Dress the salad.",
+  ],
+] as const)(
+  "a changed recipe, its step follows: %s",
+  (text, name, quantity, unit, expected) => {
+    const lines = [
+      line("Rice", 300, "g", 1),
+      line("Onions", 1, "piece", 1),
+      line("Olive oil", 2, "tbsp", 1),
+      line("Beans", 300, "g", 1),
+      line("Olive oil", 2, "tbsp", 1, "Salad"),
+    ];
+    const changed = lines.find((one) => one.name === name);
+    if (!changed) throw new Error(name);
+    expect(stepWithNewAmount(text, lines, changed, { quantity, unit })).toBe(
+      expected ?? text,
+    );
+  },
+);

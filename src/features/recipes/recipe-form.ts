@@ -9,6 +9,7 @@ import {
   type Unit,
 } from "@/domain/drafts";
 import { toGrams } from "@/domain/normalize";
+import { stepWithNewAmount } from "@/domain/step-text";
 import { newFood } from "@/features/imports/food-facts";
 import type { parseLine } from "./amounts";
 
@@ -149,6 +150,37 @@ export function changeLine(
   return {
     ...next,
     ...gramsOf(next.food, next.quantity, next.unit, next.gramsPerUnit),
+  };
+}
+
+/** The steps say the amount too, "Rinse 300 g rice". Where they mean all of a line, they follow when that line is changed. */
+export function stepsFollow(
+  form: RecipeForm,
+  before: FormIngredient,
+): RecipeForm {
+  const lines = form.components.flatMap(({ name: part, ingredients }) =>
+    ingredients.map((now) => ({
+      now,
+      part,
+      name: now.food.name,
+      quantity: now.key === before.key ? before.quantity : now.quantity,
+      unit: now.key === before.key ? before.unit : now.unit,
+    })),
+  );
+  const changed = lines.find(({ now }) => now.key === before.key);
+  if (!changed || changed.now.food.id !== before.food.id) return form;
+  const { quantity, unit } = changed.now;
+  if (
+    quantity === null ||
+    (quantity === before.quantity && unit === before.unit)
+  )
+    return form;
+  return {
+    ...form,
+    steps: form.steps.map((step) => ({
+      ...step,
+      text: stepWithNewAmount(step.text, lines, changed, { quantity, unit }),
+    })),
   };
 }
 
