@@ -84,7 +84,7 @@ describe("new portions for planned meals", () => {
     expect(run(planning(), meals)).toEqual([]);
   });
 
-  it("brings every day into the new range, with the same dishes, sides and people", () => {
+  it("gives the plates of a fresh plan, with the same dishes, sides and people", () => {
     const meals = week(first, [0, 1, 2, 3]);
     const plans = run(real(TODAY), meals);
     expect(plans.length).toBeGreaterThan(6);
@@ -98,19 +98,40 @@ describe("new portions for planned meals", () => {
       });
       expect(cooked(plan)).toEqual(closeTo(served(plan)));
     }
-    const total = (list: Meal[], n: number, who: string) =>
-      SLOTS.reduce(
-        (sum, slot) => sum + plate(at(list, n, slot).plan, who).kcal,
-        0,
+    // The same plates as if these dishes were planned today for the first time, wherever that would choose the same sides.
+    const fresh = planOpen(
+      real(TODAY),
+      people,
+      now.map((m) => m.plan),
+      now.flatMap(({ plan: { date, slot, recipeId } }) =>
+        recipeId ? [{ date, slot, recipeId }] : [],
+      ),
+    );
+    let compared = 0;
+    for (const { plan } of now) {
+      const again = fresh.find(
+        (f) => f.date === plan.date && f.slot === plan.slot,
       );
-    for (const n of [0, 1, 2, 3])
-      for (const { eaterId, kcalMin, kcalMax } of targets) {
-        const kcal = total(now, n, eaterId);
-        expect(kcal).toBeGreaterThan(kcalMin * 0.95);
-        if (kcalMax) expect(kcal).toBeLessThan(kcalMax * 1.05);
+      expect(again?.recipeId).toBe(plan.recipeId);
+      const day = (list: PlannedMealInput[], who: string) =>
+        list
+          .filter((p) => p.date === plan.date)
+          .flatMap((p) => p.boosters.filter((b) => b.eaterId === who));
+      for (const { id } of eaters) {
+        const mine = day(
+          now.map((m) => m.plan),
+          id,
+        );
+        if (JSON.stringify(mine) !== JSON.stringify(day(fresh, id))) continue;
+        compared++;
+        expect(grams(plan, id)).toEqual(again && grams(again, id));
       }
-    // The first plan really was too small for the first adult.
-    expect(total(meals, 1, A1)).toBeLessThan(2250 * 0.97);
+    }
+    expect(compared).toBeGreaterThan(12);
+    // And they are bigger than before for the first adult, who needs more now.
+    const total = (list: Meal[], who: string) =>
+      list.reduce((sum, m) => sum + plate(m.plan, who).kcal, 0);
+    expect(total(now, A1)).toBeGreaterThan(total(meals, A1) * 1.03);
   });
 
   it("gives the same portions when it runs again, also after half of it", () => {
