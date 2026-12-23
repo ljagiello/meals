@@ -887,9 +887,13 @@ test("a pot that does not divide evenly: every other screen still reads and reco
     .throwOnError();
   // 300 of 450 g, now of 377 g, and of that 0.7.
   expect(data.map(({ grams }) => grams)).toContain(175.9);
-  for (const path of ["/", "/nutrition", `/cook/${dish.meal}`]) {
+  for (const [path, shown] of [
+    ["/", "Creamy snaps"],
+    ["/nutrition", "of protein a day"],
+    [`/cook/${dish.meal}`, "Cook the rice"],
+  ] as const) {
     await page.goto(path);
-    await expect(page.locator("main h1").first()).toBeVisible();
+    await expect(page.getByText(shown).first()).toBeVisible();
     await expect(page.getByText(/\d\.\d{3,}/)).toHaveCount(0);
   }
 });
