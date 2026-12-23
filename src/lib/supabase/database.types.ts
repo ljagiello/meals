@@ -1066,6 +1066,9 @@ isOneToOne: false
 "replace_meal":
 { Args: { "p_expected": Json,"p_meal": Json,"p_reaction"?: Json }; Returns: string
                            },
+"resize_meals":
+{ Args: { "p_meals": Json }; Returns: string
+                           },
 "restore_stock":
 { Args: { "p_location": string,"p_product_id": string,"p_set": Json,"p_was"?: Json }; Returns: boolean
                            },

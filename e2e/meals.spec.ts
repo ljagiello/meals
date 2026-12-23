@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Locator, Page } from "@playwright/test";
 import { SLOTS, type Slot } from "@/domain/drafts";
-import { mealJson, seenJson } from "@/domain/rpc";
+import { mealJson } from "@/domain/rpc";
 import { readHousehold } from "@/features/household/read-household";
 import {
   addMeals,
@@ -13,14 +13,14 @@ import {
   recordEaten,
   replaceDish,
 } from "@/features/meals/changes";
-import { type Ate, howOf } from "@/features/meals/eaten";
+import { type Ate, howOf, isOut } from "@/features/meals/eaten";
 import { loadOne } from "@/features/meals/load-meals";
 import { loadDaySlots, loadKnowledge } from "@/features/meals/load-planning";
 import {
   MEAL_COLUMNS,
   type Meal,
   nameOf,
-  seen,
+  tableSeen,
   toMeal,
 } from "@/features/meals/meal";
 import {
@@ -30,9 +30,12 @@ import {
   planOpen,
   sizedMeal,
 } from "@/features/meals/planner";
+import { resized } from "@/features/meals/resize";
+import { resizePlannedMeals } from "@/features/meals/resize-meals";
 import { dayAndNumber, longDay, shortDay } from "@/features/meals/words";
 import { addDays, type IsoDate, planDates, todayIn } from "@/lib/dates";
-import type { Eater } from "@/lib/household";
+import type { Eater, Household } from "@/lib/household";
+import type { Database } from "@/lib/supabase/database.types";
 import { type Client, signIn } from "../tests/support/local";
 import { checkLook } from "./look";
 import { expect, signedInTest } from "./test";
@@ -43,6 +46,7 @@ const PAST = 4;
 const COMING = 3;
 
 let db: Client;
+let household: Omit<Household, "userId">;
 let today: IsoDate;
 let eaters: Eater[];
 let planning: Planning;
@@ -56,7 +60,7 @@ const one = <T>(value: T | undefined | null): T => {
 test.beforeEach(async ({ context }) => {
   await context.pages(); // the household is filled first
   db = (await signIn("meals")).client;
-  const household = await readHousehold(db);
+  household = await readHousehold(db);
   today = todayIn(household.timezone);
   eaters = household.eaters;
   for (const table of [
@@ -248,7 +252,7 @@ test.describe("every change can be taken back, to the gram", () => {
     });
     const bigger = {
       ...dinner.plan,
-      expected: seen(dinner),
+      expected: tableSeen(dinner),
       extraServings: 3,
       components: dinner.plan.components.map((part) => {
         const more = one(
@@ -279,6 +283,24 @@ test.describe("every change can be taken back, to the gram", () => {
         id,
       );
       await thereAndBack(cancelForAll(meal, linked, ""), id);
+      // One person leaves and comes back. At the lunch that also changes how much the dinner cooks.
+      const who = one(ids()[0]);
+      const out = leave(meal, who, null, linked, "");
+      await thereAndBack(out, id);
+      await run(out);
+      const away = (await loadOne(db, id)).meals;
+      const now = one(away.find((m) => m.plan.id === id));
+      const back = joinMeal(planning, situation(away), now, who);
+      await thereAndBack(join(now, who, back, away, ""), id);
+      await run(join(now, who, back, away, ""));
+      const { data: pot } = await db
+        .from("planned_components")
+        .select("position, cooked_g")
+        .eq("planned_meal_id", dinner.plan.id)
+        .throwOnError();
+      expect(
+        pot.toSorted((a, b) => a.position - b.position).map((p) => p.cooked_g),
+      ).toEqual(bigger.components.map((c) => expect.closeTo(c.cookedG, 0)));
     }
   });
 
@@ -465,6 +487,40 @@ test.describe("every change can be taken back, to the gram", () => {
     );
   });
 
+  test("nobody is brought back whom the other phone marked as out a moment ago", async () => {
+    const old = await mealOn(day(1));
+    const [first, second] = ids().map((id) => one(id));
+    const swapped = replaceDish(old, otherDish(old, []), look, [old], "");
+    await run(swapped);
+    const mine = await mealOn(day(1));
+    const theirs = leave(mine, one(second), null, [mine], "");
+    await run(theirs);
+    const before = await everything();
+    for (const change of [
+      one(swapped.undo)(),
+      replaceDish(mine, { ...old.plan, expected: null }, look, [mine], ""),
+      join(
+        mine,
+        one(first),
+        { ...mine.plan, expected: tableSeen(mine) },
+        [mine],
+        "",
+      ),
+      one(addMeals([{ plan: mine.plan, look }], "").undo)(),
+    ]) {
+      await expect(run(change)).rejects.toThrow(
+        "This meal was just changed on the other phone.",
+      );
+      expect(await everything()).toEqual(before);
+    }
+    // Two people leaving at the same moment do not get in each other's way.
+    await run(leave(mine, one(first), null, [mine], ""));
+    const now = await mealOn(day(1));
+    expect(now.plan.eaters.filter((e) => e.status === "eating")).toHaveLength(
+      1,
+    );
+  });
+
   test("nothing is written when the other phone was faster", async () => {
     const old = await mealOn(day(1));
     await run(replaceDish(old, otherDish(old, []), look, [old], ""));
@@ -489,7 +545,7 @@ test.describe("every change can be taken back, to the gram", () => {
       replaceDish(old, plan, look, [old], ""),
       cancelForAll(old, [old], ""),
       leave(old, id, null, [old], ""),
-      join(old, id, { ...old.plan, expected: seen(old) }, [old], ""),
+      join(old, id, { ...old.plan, expected: tableSeen(old) }, [old], ""),
       recordEaten(old, id, { how: "less" }, ""),
       one(cancelForAll(old, [old], "").undo)(),
       one(addMeals([{ plan: old.plan, look }], "").undo)(),
@@ -503,7 +559,137 @@ test.describe("every change can be taken back, to the gram", () => {
       );
       expect(await everything()).toEqual(before);
     }
-    expect(seenJson(seen(old))).toBeTruthy();
+  });
+});
+
+test.describe("new portions for what is planned", () => {
+  /** 300 kcal more for everybody, from this day on. */
+  const more = async (from: IsoDate) => {
+    const { data } = await db.from("eater_targets").select().throwOnError();
+    await db
+      .rpc("set_targets", {
+        p_from: from,
+        p: eaters.map(({ id }) => {
+          const now = one(
+            data
+              .filter((t) => t.eater_id === id)
+              .toSorted((a, b) =>
+                b.effective_from.localeCompare(a.effective_from),
+              )[0],
+          );
+          return {
+            ...now,
+            kcal_min: now.kcal_min + 300,
+            kcal_target: now.kcal_target + 300,
+            kcal_max: now.kcal_max && now.kcal_max + 300,
+          };
+        }),
+      })
+      .throwOnError();
+  };
+  let was: Database["public"]["Tables"]["eater_targets"]["Row"][] = [];
+  test.beforeEach(async () => {
+    was = (await db.from("eater_targets").select().throwOnError()).data;
+    await db
+      .rpc("create_shopping_list", { p_dates: planDates(today, COMING + 1) })
+      .throwOnError();
+  });
+  test.afterEach(async () => {
+    for (const { id } of eaters)
+      await db.from("eater_targets").delete().eq("eater_id", id).throwOnError();
+    await db.from("eater_targets").insert(was).throwOnError();
+  });
+  const kcal = (meals: Meal[], date: IsoDate) =>
+    meals
+      .filter((m) => m.plan.date === date)
+      .flatMap((m) =>
+        m.plan.portions.map(
+          (p) =>
+            (one(m.plan.components.find((c) => c.position === p.position))
+              .kcal *
+              p.grams) /
+            100,
+        ),
+      )
+      .reduce((sum, n) => sum + n, 0);
+  const need = async () =>
+    (
+      await db.from("shopping_items").select("need_g").throwOnError()
+    ).data.reduce((sum, item) => sum + (item.need_g ?? 0), 0);
+  const resize = () => resizePlannedMeals(db, household, today);
+  /** A coming meal whose plates grow. Some dishes are at their largest sensible portion already. */
+  const growing = async () => {
+    const meals = await allMeals();
+    const plans = resized(await know(), situation(meals), { today, hour: 23 });
+    const plan = one(plans.find((p) => p.date > today));
+    return one(meals.find((m) => m.plan.id === plan.id));
+  };
+
+  test("the same targets change nothing; bigger ones count from their day, and the list follows", async () => {
+    const before = await allMeals();
+    await resize();
+    expect(await allMeals()).toEqual(before);
+
+    const needed = await need();
+    await more(day(2));
+    await resize();
+    const after = await allMeals();
+    for (const n of [-1, 0, 1])
+      expect(kcal(after, day(n))).toBe(kcal(before, day(n)));
+    for (const n of [2, 3])
+      expect(kcal(after, day(n))).toBeGreaterThan(kcal(before, day(n)) + 300);
+    expect(await need()).toBeGreaterThan(needed);
+    const fixed = (meals: Meal[]) =>
+      meals.map(({ plan }) => [
+        plan.id,
+        plan.recipeId,
+        plan.boosters.map((b) => JSON.stringify(b)).toSorted(),
+      ]);
+    expect(fixed(after)).toEqual(fixed(before));
+    await resize();
+    expect(await allMeals()).toEqual(after);
+  });
+
+  test("the other phone marks somebody as out at the same moment: they stay out, everybody else gets the new portions", async () => {
+    const who = one(eaters[2]).id;
+    await more(today);
+    const dinner = await growing();
+    // Between reading the meals and saving them.
+    const real = globalThis.fetch;
+    let writes = 0;
+    globalThis.fetch = async (input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.includes("/rpc/resize_meals") && ++writes === 1)
+        await run(leave(dinner, who, null, [dinner], ""));
+      return real(input, init);
+    };
+    try {
+      await resize();
+    } finally {
+      globalThis.fetch = real;
+    }
+    expect(writes).toBe(2);
+    const now = await mealOn(dinner.plan.date, dinner.plan.slot);
+    expect(isOut(now, who)).toBe(true);
+    expect(now.plan.portions.some((p) => p.eaterId === who)).toBe(false);
+    const other = one(eaters[0]).id;
+    const plate = (meal: Meal) =>
+      meal.plan.portions
+        .filter((p) => p.eaterId === other)
+        .reduce((sum, p) => sum + p.grams, 0);
+    expect(plate(now)).toBeGreaterThan(plate(dinner));
+  });
+
+  test("asked for one recipe, only its meals change", async () => {
+    const before = await allMeals();
+    await more(today);
+    const recipeId = one((await growing()).plan.recipeId);
+    await resizePlannedMeals(db, household, today, { recipeId });
+    const after = await allMeals();
+    for (const [i, meal] of after.entries())
+      if (meal.plan.recipeId !== recipeId || meal.plan.date < today)
+        expect(meal).toEqual(before[i]);
+    expect(after).not.toEqual(before);
   });
 });
 

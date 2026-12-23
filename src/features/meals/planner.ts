@@ -33,7 +33,7 @@ import {
   isEveryoneOut,
   type Meal,
   mealAt,
-  seen,
+  tableSeen,
 } from "./meal";
 
 /** One saved recipe: what the rotation needs, what the portions need, and what a row shows. */
@@ -256,7 +256,7 @@ function plateOf(
 }
 
 /** The people of one meal with what they need: their target of that day and their other meals. `also` = meals planned in the same go. */
-function dinersFor(
+export function dinersFor(
   planning: Planning,
   eaters: Eater[],
   date: IsoDate,
@@ -320,7 +320,7 @@ function neededDensity(diners: Diner[], slot: Slot): number {
 }
 
 /** Sides somebody at the table does not want these days are left out. */
-const sidesFor = (
+export const sidesFor = (
   { sides, sideGroups, reactions }: Planning,
   seats: Seat[],
   date: IsoDate,
@@ -341,7 +341,7 @@ const sidesFor = (
 
 // ---- dishes ---------------------------------------------------------------------------------------------------------
 
-const dishOf = (planning: Planning, recipeId: string | null) =>
+export const dishOf = (planning: Planning, recipeId: string | null) =>
   planning.dishes.find((d) => d.recipe.id === recipeId);
 
 /** The coming dishes, without the meal that is being changed. */
@@ -439,7 +439,7 @@ export function planMeal(
       recipe: dish.recipe,
       diners: dinersFor(planning, eaters, date, slot, seats, known),
       boosters: sidesFor(planning, seats, date),
-      expected: meal && seen(meal),
+      expected: meal && tableSeen(meal),
       isPinned: meal?.plan.isPinned,
     }),
   );
@@ -474,7 +474,7 @@ export function planWithoutRecipe(
     leftoverOf: null,
     isPinned: meal?.plan.isPinned ?? false,
     extraServings: 0,
-    expected: meal && seen(meal),
+    expected: meal && tableSeen(meal),
     eaters: seats.map((seat) => ({
       eaterId: seat.eaterId,
       status: seat.away ? "away" : "eating",
@@ -607,7 +607,7 @@ export function joinMeal(
   if (!dish)
     return PlannedMealInput.parse({
       ...plan,
-      expected: seen(meal),
+      expected: tableSeen(meal),
       eaters: eatersNow,
     });
   const { date, slot } = plan;
@@ -626,7 +626,7 @@ export function joinMeal(
     recipe: dish.recipe,
     diners: dinersFor(planning, situation.eaters, date, slot, seats, known),
     boosters: sidesFor(planning, seats, date),
-    expected: seen(meal),
+    expected: tableSeen(meal),
     isPinned: plan.isPinned,
   });
   if (isBack) return PlannedMealInput.parse(alone);
@@ -663,7 +663,7 @@ export function joinMeal(
   }
   return PlannedMealInput.parse({
     ...plan,
-    expected: seen(meal),
+    expected: tableSeen(meal),
     eaters: eatersNow,
     components,
     portions,

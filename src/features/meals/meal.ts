@@ -6,6 +6,7 @@ import {
   MealGuess,
   type MealSeen,
   PlannedMealInput,
+  type TableSeen,
   type TypedMeal,
 } from "@/domain/plan";
 import type { IsoDate } from "@/lib/dates";
@@ -253,6 +254,14 @@ export const seen = ({ plan, status }: Meal): MealSeen => ({
   date: plan.date,
   slot: plan.slot,
   status,
+});
+
+/** "expected" of a whole meal that is written over this one. */
+export const tableSeen = (meal: Meal): TableSeen => ({
+  ...seen(meal),
+  eating: meal.plan.eaters.flatMap((e) =>
+    e.status === "eating" ? [e.eaterId] : [],
+  ),
 });
 
 /** The name for a row. */

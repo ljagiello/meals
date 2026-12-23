@@ -17,6 +17,16 @@ export function todayIn(timeZone: string, now = new Date()): IsoDate {
   return `${part("year")}-${part("month")}-${part("day")}`;
 }
 
+/** The hour at the household's home, 0 to 23. */
+export const hourIn = (timeZone: string, now = new Date()): number =>
+  Number(
+    new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      hour: "numeric",
+      hourCycle: "h23",
+    }).format(now),
+  );
+
 /** Calendar arithmetic in UTC, so a 23- or 25-hour day cannot shift it. */
 export function addDays(date: IsoDate, days: number): IsoDate {
   const day = new Date(`${date}T00:00:00Z`);

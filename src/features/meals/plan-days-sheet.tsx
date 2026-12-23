@@ -1,5 +1,6 @@
 "use client";
 
+import { hourIn } from "@/lib/dates";
 import { useHousehold } from "@/lib/household";
 import { Row } from "@/ui/row";
 import { Sheet } from "@/ui/sheet";
@@ -9,15 +10,6 @@ import { planOpen, type Situation, type UsualMeal } from "./planner";
 import { usePlannedChange } from "./use-change";
 import { usePlanning } from "./use-meals";
 import { dayAndNumber } from "./words";
-
-const hourIn = (timeZone: string) =>
-  Number(
-    new Intl.DateTimeFormat("en-US", {
-      timeZone,
-      hour: "numeric",
-      hourCycle: "h23",
-    }).format(new Date()),
-  );
 
 /** "Plan more days": one tap fills the empty days up to that one. */
 export function PlanDaysSheet({

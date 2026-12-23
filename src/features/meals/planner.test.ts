@@ -591,6 +591,7 @@ describe("choosing another dish", () => {
       date: DAY,
       slot: "dinner",
       status: "planned",
+      eating: [A1, A2],
     });
     expect(plan.portions.some((p) => p.eaterId === TEEN)).toBe(false);
   });

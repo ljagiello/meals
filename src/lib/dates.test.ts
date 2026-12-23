@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { planDates, todayIn } from "./dates";
+import { hourIn, planDates, todayIn } from "./dates";
 
 const zone = "America/Los_Angeles";
 
@@ -37,4 +37,14 @@ test("a plan has every date once across both clock changes and the year end", ()
     "2027-11-08",
   ]);
   expect(planDates("2026-12-31", 2)).toEqual(["2026-12-31", "2027-01-01"]);
+});
+
+test("the hour at home, whatever zone the phone is in, on both sides of midnight and of a clock change", () => {
+  const hour = (instant: string) => hourIn(zone, new Date(instant));
+  expect(hour("2026-12-22T17:59:59Z")).toBe(9);
+  expect(hour("2026-12-22T18:00:00Z")).toBe(10);
+  expect(hour("2026-12-22T07:59:59Z")).toBe(23);
+  expect(hour("2026-12-22T08:00:00Z")).toBe(0);
+  expect(hour("2027-03-14T09:59:59Z")).toBe(1);
+  expect(hour("2027-03-14T10:00:00Z")).toBe(3);
 });

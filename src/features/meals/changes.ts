@@ -20,6 +20,7 @@ import {
   linkedMeals,
   type Meal,
   seen,
+  tableSeen,
 } from "./meal";
 import { leaveMeal, withNobody } from "./planner";
 
@@ -155,7 +156,7 @@ const undoOf = (before: Meal, now: Meal, all: Meal[]) => (): Change => {
   const back = savePlan(
     linked.map((meal) => ({
       ...meal.plan,
-      expected: seen(meal === before ? now : meal),
+      expected: tableSeen(meal === before ? now : meal),
     })),
   );
   return {
@@ -199,6 +200,7 @@ export function addMeals(
                 title: meal.plan.title,
                 date: meal.plan.date,
                 slot: meal.plan.slot,
+                eating: tableSeen(meal).eating,
               })),
             }),
             "removed",
@@ -233,7 +235,7 @@ export function replaceDish(
       : (supabase) =>
           done(
             supabase.rpc("replace_meal", {
-              p_expected: seenJson(seen(meal)),
+              p_expected: seenJson(tableSeen(meal)),
               p_meal: mealJson(plan),
             }),
           );
@@ -388,6 +390,33 @@ export function recordEaten(
   };
 }
 
+/** The dinner whose leftovers this meal eats, with as much more in the pot as the meal needs now. null = there is none, or it is cooked. */
+function potFor(
+  meal: Meal,
+  plan: PlannedMealInput,
+  all: Meal[],
+): PlannedMealInput | null {
+  const source = all.find((m) => m.plan.id === plan.leftoverOf);
+  if (source?.status !== "planned") return null;
+  const cooked = (of: PlannedMealInput, part: string) =>
+    of.components.find((c) => c.recipeComponentId === part)?.cookedG ?? 0;
+  return {
+    ...source.plan,
+    expected: tableSeen(source),
+    components: source.plan.components.map((part) => {
+      const id = part.recipeComponentId;
+      const cookedG = part.cookedG + cooked(plan, id) - cooked(meal.plan, id);
+      return part.cookedGMeasured
+        ? part
+        : {
+            ...part,
+            cookedG,
+            batchFactor: (part.batchFactor * cookedG) / part.cookedG,
+          };
+    }),
+  };
+}
+
 /** Somebody eats at home after all, or ate here: `plan` comes from joinMeal(). What was recorded about them no longer holds. */
 export function join(
   meal: Meal,
@@ -400,12 +429,22 @@ export function join(
   const records = meal.records.filter((r) => r !== own);
   const now = { ...shown(plan, meal, records), partIds: meal.partIds };
   const undo = undoOf(meal, now, all);
+  const pot = potFor(meal, plan, all);
   return {
     steps: [
-      ...rewrite(meal, now, [savePlan([plan])]),
+      ...rewrite(meal, now, [savePlan(pot ? [pot, plan] : [plan])]),
       ...(own ? forget(now, eaterId) : []),
     ],
-    show: swap(now),
+    show: (meals) =>
+      swap(now)(
+        pot
+          ? meals.map((m) =>
+              m.plan.id === pot.id
+                ? { ...m, plan: { ...pot, expected: null } }
+                : m,
+            )
+          : meals,
+      ),
     text,
     undo: () => ({
       ...undo(),

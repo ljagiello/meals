@@ -37,6 +37,9 @@ export const MealSeen = z.object({
   status: z.enum(["planned", "cooked", "cancelled"]),
 });
 export type MealSeen = z.infer<typeof MealSeen>;
+/** The same with who was at the table. Every write that stores a whole meal needs it, or it brings back somebody who just left. */
+export const TableSeen = MealSeen.extend({ eating: z.array(z.uuid()) });
+export type TableSeen = z.infer<typeof TableSeen>;
 
 /** Per 100 g cooked. More than this is a broken weight, and more than the database column holds. */
 const per100 = (max: number) => z.number().min(0).max(max);
@@ -51,7 +54,7 @@ export const PlannedMealInput = z.object({
   isPinned: z.boolean(),
   extraServings: z.number().min(0).max(20),
   /** The meal as it was on the screen; null for a new one. Needed to move it or to change its dish. */
-  expected: MealSeen.nullable(),
+  expected: TableSeen.nullable(),
   eaters: z.array(
     z.object({
       eaterId: z.uuid(),

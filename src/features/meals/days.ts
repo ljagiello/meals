@@ -10,6 +10,7 @@ type Known = { meals: Meal[]; eaters: Eater[]; usual: UsualMeal[] };
 const HORIZON = 60;
 /** From this hour on, today's meal is over. */
 const OVER: Record<Slot, number> = { breakfast: 10, lunch: 14, dinner: 24 };
+export const isOver = (slot: Slot, hour: number): boolean => hour >= OVER[slot];
 
 /** Nothing is planned, and somebody eats at home. Today is empty when there is no dinner: it is what people still ask for. */
 function isEmpty({ meals, eaters, usual }: Known, today: IsoDate, d: IsoDate) {
@@ -40,7 +41,7 @@ export const openMeals = (
 ): { date: IsoDate; slot: Slot }[] =>
   days.flatMap((date) =>
     openSlots(usual, { eaters, meals }, date)
-      .filter((slot) => date !== today || hour < OVER[slot])
+      .filter((slot) => date !== today || !isOver(slot, hour))
       .map((slot) => ({ date, slot })),
   );
 

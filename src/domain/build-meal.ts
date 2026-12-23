@@ -1,13 +1,15 @@
 // One recipe + the people who eat it -> the planned meal that save_plan() and replace_meal() store. Pure.
 import type { ComponentRole, Slot } from "./drafts.ts";
-import type { MealGuess, MealSeen, PlannedMealInput } from "./plan.ts";
+import type { MealGuess, PlannedMealInput, TableSeen } from "./plan.ts";
 import {
+  add,
   type Booster,
   cookAmount,
   type Eater,
   type Macros,
   macrosOf,
   type PlanComponent,
+  portionFor,
   withSide,
 } from "./portioning.ts";
 
@@ -39,6 +41,8 @@ export type Diner = {
   away: boolean;
   estimate: MealGuess | null;
   sizing: Omit<Eater, "id"> | null;
+  /** Sides that are planned already and stay as they are; the dish is sized around them. Without it the planner chooses. */
+  sides?: { productId: string; grams: number; per100g: Macros }[];
 };
 
 /** Grams as the database keeps them, so that nothing changes when a meal is read back and saved again. */
@@ -113,7 +117,7 @@ export function buildMeal(input: {
   /** Ordinary sides the household has, such as milk or yogurt. */
   boosters: Booster[];
   /** The meal as the screen shows it; null for a new one. */
-  expected: MealSeen | null;
+  expected: TableSeen | null;
   leftoverOf?: string | null;
   extraServings?: number;
   isPinned?: boolean;
@@ -123,9 +127,10 @@ export function buildMeal(input: {
   const measurable = isMeasurable(recipe);
   const plates = input.diners
     .filter((diner) => !diner.away)
-    .map(({ eaterId, sizing }): Plate => {
+    .map(({ eaterId, sizing, sides: planned }): Plate => {
+      const kept = new Map(planned?.map((s) => [s.productId, s.grams]));
       if (!sizing || !measurable)
-        return { eaterId, grams: ordinary(parts), sides: new Map() };
+        return { eaterId, grams: ordinary(parts), sides: kept };
       const plate = withSide(
         parts,
         { id: eaterId, ...sizing },
@@ -139,7 +144,26 @@ export function buildMeal(input: {
         ...(plate.side ? [plate.side] : []),
       ])
         sides.set(productId, (sides.get(productId) ?? 0) + grams);
-      return { eaterId, grams: plate.grams, sides };
+      const isSame =
+        sides.size === kept.size &&
+        [...sides].every(([id, grams]) => kept.get(id) === grams);
+      if (!planned || isSame) return { eaterId, grams: plate.grams, sides };
+      // What the sides bring is taken off this meal, as if it had been eaten before.
+      const brings = planned.reduce(
+        (sum, side) => add(sum, macrosOf(side.per100g, side.grams)),
+        { kcal: 0, proteinG: 0, carbsG: 0, fatG: 0 },
+      );
+      const around = portionFor(
+        parts,
+        {
+          id: eaterId,
+          ...sizing,
+          otherMeals: [...sizing.otherMeals, { slot, macros: brings }],
+        },
+        slot,
+        [],
+      );
+      return { eaterId, grams: around.grams, sides: kept };
     });
 
   return {
