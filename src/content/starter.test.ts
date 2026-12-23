@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { z } from "zod";
 import { ProductInput, RecipeInput, SLOTS } from "@/domain/drafts";
-import { amountsPerStep, scaleStep } from "@/features/recipes/amounts";
+import { nameOfOne, scaleStepText } from "@/domain/step-text";
+import { amountsPerStep } from "@/features/recipes/amounts";
 import { starterId, starterIds } from "./add-starter-content";
 import { FOODS } from "./foods";
 import { SERVINGS } from "./recipes";
@@ -37,6 +38,57 @@ describe("foods", () => {
     expect(names.length).toBeLessThanOrEqual(165);
     expect(new Set(names).size).toBe(names.length);
     for (const name of names) expect(name).not.toMatch(NUTRITION_WORDS);
+  });
+
+  // The list says "4 Lemons", and "1 Lemon" where only one is needed.
+  test("what people count has a name for many and a name for one", () => {
+    const counted = FOOD_KEYS.map((key) =>
+      starterProduct(key, idOf(`food:${key}`)),
+    )
+      .filter(({ pieceG }) => pieceG !== null)
+      .map(({ name }) => `${nameOfOne(name)} / ${name}`);
+    expect(counted).toMatchInlineSnapshot(`
+      [
+        "Cauliflower / Cauliflower",
+        "Carrot / Carrots",
+        "Green onion / Green onions",
+        "Cucumber / Cucumbers",
+        "Zucchini / Zucchini",
+        "Green cabbage / Green cabbage",
+        "Red bell pepper / Red bell peppers",
+        "Green bell pepper / Green bell peppers",
+        "Celery / Celery",
+        "Ginger / Ginger",
+        "Parsley / Parsley",
+        "Cilantro / Cilantro",
+        "Dill / Dill",
+        "Basil / Basil",
+        "Chive / Chives",
+        "Onion / Onions",
+        "Red onion / Red onions",
+        "Garlic / Garlic",
+        "Tomato / Tomatoes",
+        "Potato / Potatoes",
+        "Sweet potato / Sweet potatoes",
+        "Avocado / Avocados",
+        "Apple / Apples",
+        "Lemon / Lemons",
+        "Lime / Limes",
+        "Banana / Bananas",
+        "Orange / Oranges",
+        "Pear / Pears",
+        "Pineapple / Pineapples",
+        "Egg / Eggs",
+        "Baguette / Baguettes",
+        "Bagel / Bagels",
+        "Burger bun / Burger buns",
+        "Flour tortilla / Flour tortillas",
+        "Corn tortilla / Corn tortillas",
+        "Whole wheat pita / Whole wheat pitas",
+        "Extra firm tofu / Extra firm tofu",
+        "Bay leaf / Bay leaves",
+      ]
+    `);
   });
 
   test.each(FOOD_KEYS)("%s can be saved", (key) => {
@@ -207,17 +259,19 @@ describe("recipes", () => {
   // The cook screen shows one step at a time: whoever has wet hands must find every amount in it.
   test.each(RECIPE_KEYS)("%s names every amount in a step", (key) => {
     const { parts, steps } = recipeOf(key);
-    const lines = (factor: number) =>
-      parts.flatMap((part) =>
+    const lines = (...factors: number[]) =>
+      parts.flatMap((part, i) =>
         part.needs.map((need) => ({
           name: foodOf(need[0]).name,
           part: part.name,
           quantity: need[1] ?? null,
           unit: need[2] ?? ("to_taste" as const),
           grams: gramsOf(need)?.grams ?? null,
-          factor,
+          factor: factors[i % factors.length] ?? 1,
         })),
       );
+    const scaled = (text: string, ...factors: number[]) =>
+      scaleStepText(text, lines(...factors), ({ factor }) => factor);
     const missing = amountsPerStep(
       steps.map(({ title, text }) => ({ title, text })),
       lines(1),
@@ -231,9 +285,13 @@ describe("recipes", () => {
     const grams = (text: string) =>
       [...text.matchAll(/(\d+) g\b/g)].map(([, n]) => Number(n));
     for (const { text } of steps)
-      expect(grams(scaleStep(text, lines(2)))).toEqual(
+      expect(grams(scaled(text, 2).text)).toEqual(
         grams(text).map((n) => n * 2),
       );
+    // The parts of a dish can grow differently. An amount that fits two of them would leave the whole step as written.
+    for (const factors of [[2], [0.5], [1.4, 0.8, 1.2, 1], [0.7, 1.5, 1, 1.3]])
+      for (const { text } of steps)
+        expect(scaled(text, ...factors).unknown, text).toEqual([]);
   });
 });
 

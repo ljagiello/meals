@@ -220,7 +220,7 @@ export const RECIPES = {
     steps: [
       {
         title: "Fry the pepper",
-        text: "Dice 1 red bell pepper. Fry it in 1 tbsp olive oil over medium heat until soft.",
+        text: "Dice 1 red bell pepper. Fry in 1 tbsp olive oil over medium heat until soft.",
         minutes: 5,
       },
       {
@@ -282,7 +282,7 @@ export const RECIPES = {
       },
       {
         title: "Add the bananas",
-        text: "Slice 3 bananas and lay them on top.",
+        text: "Slice 3 bananas and lay the slices on top.",
       },
     ],
   },
@@ -431,20 +431,20 @@ export const RECIPES = {
     steps: [
       {
         title: "Slice the cucumber",
-        text: "Slice 1 cucumber thinly. Chop 2 tbsp dill. Cut 1 lemon in half.",
+        text: "Slice 1 cucumber thinly. Chop 2 tbsp dill. Cut 1 lemon into wedges.",
       },
       {
         title: "Dress the cucumber",
-        text: "Toss the cucumber with the dill, the juice of one lemon half and black pepper.",
+        text: "Toss the cucumber with the dill, the juice of some of the lemon wedges and black pepper.",
       },
       {
         title: "Toast the bagels",
-        text: "Split 3 bagels and toast them.",
+        text: "Split and toast 3 bagels.",
         minutes: 3,
       },
       {
         title: "Fill the bagels",
-        text: "Spread 90 g cream cheese on the bagels. Top with 270 g smoked salmon and some of the cucumber. Cut the other lemon half into wedges for the table.",
+        text: "Spread 90 g cream cheese on the bagels. Top with 270 g smoked salmon and some of the cucumber. Serve with the rest of the lemon wedges.",
       },
     ],
   },
@@ -703,7 +703,7 @@ export const RECIPES = {
     steps: [
       {
         title: "Brown the onion",
-        text: "Cut 1 onion in half and set it cut side down in a dry pot over medium heat until it is dark. It gives the soup its golden color.",
+        text: "Halve 1 onion and lay the pieces cut side down in a dry pot over medium heat until dark. This gives the soup its golden color.",
         minutes: 4,
       },
       {
@@ -1008,7 +1008,7 @@ export const RECIPES = {
       },
       {
         title: "Finish with lemon",
-        text: "Slice 2 cloves garlic and stir them into the chicken for the last minute. Turn off the heat and squeeze the lemon over the pan.",
+        text: "Slice 2 cloves garlic and stir into the chicken for the last minute. Turn off the heat and squeeze the lemon over the pan.",
         minutes: 1,
       },
     ],
@@ -1061,7 +1061,7 @@ export const RECIPES = {
       },
       {
         title: "Season the salmon",
-        text: "Pat 600 g salmon dry. Season with salt and black pepper. Cut 1 lemon in half and lay a few thin slices from one half on the fish.",
+        text: "Pat 600 g salmon dry. Season with salt and black pepper. Cut a few thin slices from 1 lemon and lay them on the fish.",
       },
       {
         title: "Bake the salmon",
@@ -1070,7 +1070,7 @@ export const RECIPES = {
       },
       {
         title: "Finish the potatoes",
-        text: "Drain the potatoes and toss them with 1 tbsp butter and 3 tbsp dill. Squeeze the other lemon half over the salmon.",
+        text: "Drain the potatoes and toss them with 1 tbsp butter and 3 tbsp dill. Squeeze the rest of the lemon over the salmon.",
       },
     ],
   },
@@ -1121,7 +1121,7 @@ export const RECIPES = {
       },
       {
         title: "Brown the beef",
-        text: "Finely dice 1 onion. Fry it with 600 g ground beef in a wide pan over medium-high heat, breaking up the meat, until nothing is pink and it is 160°F inside.",
+        text: "Finely dice 1 onion. Fry with 600 g ground beef in a wide pan over medium-high heat, breaking up the meat, until nothing is pink and it is 160°F inside.",
         minutes: 8,
       },
       {
@@ -1245,7 +1245,7 @@ export const RECIPES = {
       },
       {
         title: "Soften the onion",
-        text: "Dice 1 onion. Cook it in 1 tbsp canola oil in a deep pan over medium heat. Chop 3 cloves garlic and grate 1 tbsp ginger.",
+        text: "Dice 1 onion. Cook in 1 tbsp canola oil in a deep pan over medium heat. Chop 3 cloves garlic and grate 1 tbsp ginger.",
         minutes: 5,
       },
       {
@@ -1374,7 +1374,7 @@ export const RECIPES = {
       },
       {
         title: "Brown the onions",
-        text: "Slice 2 onions. Cook them slowly in 2 tbsp butter in a wide pan over medium-low heat until they are golden brown.",
+        text: "Slice 2 onions. Cook slowly in 2 tbsp butter in a wide pan over medium-low heat until golden brown.",
         minutes: 12,
       },
       {
@@ -1587,7 +1587,7 @@ export const RECIPES = {
       },
       {
         title: "Make the cucumber salad",
-        text: "Slice 2 cucumbers thinly, salt them and squeeze out the water after a few minutes. Stir in 90 g sour cream, 2 tbsp dill and the juice of ½ lemon.",
+        text: "Slice 2 cucumbers thinly, sprinkle with salt and squeeze out the water after a few minutes. Stir in 90 g sour cream, 2 tbsp dill and the juice of ½ lemon.",
         minutes: 5,
       },
       {
@@ -1647,7 +1647,7 @@ export const RECIPES = {
     steps: [
       {
         title: "Cook the tomatoes",
-        text: "Slice 3 cloves garlic. Warm them in 3 tbsp olive oil in a wide pan with a lid. Add 300 g cherry tomatoes and 1 tsp oregano and cook until the tomatoes burst.",
+        text: "Slice 3 cloves garlic. Warm in 3 tbsp olive oil in a wide pan with a lid. Add 300 g cherry tomatoes and 1 tsp oregano and cook until the tomatoes burst.",
         minutes: 7,
       },
       {

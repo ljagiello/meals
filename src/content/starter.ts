@@ -40,8 +40,9 @@ const measuresOf = (food: StarterFood): ProductInput["measures"] =>
     })),
   );
 
-/** One piece as it lies in the shop, with its peel: that is how people count what is at home. */
+/** One piece as it lies in the shop, with its peel: that is how people count what is at home. For celery that is the head, not a stalk. */
 const pieceG = (food: StarterFood): number | null => {
+  if (food.one) return food.one;
   const eaten = food.measures?.piece ?? food.guess?.piece;
   return eaten === undefined ? null : round(eaten / (food.usable ?? 1), 1);
 };
@@ -60,7 +61,7 @@ export function starterProduct(key: FoodKey, id: string): ProductInput {
     densityGPerMl: food.density ?? null,
     cookYield: food.cooked ?? null,
     usableFraction: food.usable ?? 1,
-    packG: food.pack ?? null,
+    packG: food.pack ?? food.one ?? null,
     portionG: food.side ?? null,
     pieceG: pieceG(food),
     boosterG: food.side ?? null,

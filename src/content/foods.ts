@@ -6,7 +6,8 @@
 //   cooked    grams after cooking per gram before. Meat: "USDA Table of Cooking Yields for Meat and Poultry" (2014), marked (T).
 //             Grain: calories per 100 g dry divided by calories per 100 g cooked in USDA's data, marked (C). The rest is my estimate.
 //   usable    the share left after peeling, coring or draining: my estimate. Recipes and macros mean this part.
-//   pack      a common US pack: my estimate. The app learns the real one when somebody buys it.
+//   pack      a common US pack: my estimate. The app learns the real one when somebody buys it. Fresh meat, fish and loose vegetables
+//             have none, because the shop sells them by weight or by the piece.
 //   side      one helping of a food that goes with any meal. The planner may add it to a plate.
 import type { Aisle, FoodGroup, Location, Measure } from "../domain/drafts.ts";
 
@@ -18,6 +19,8 @@ type Food = {
   measures?: Partial<Record<MeasureUnit, number>>;
   guess?: Partial<Record<MeasureUnit, number>>;
   pack?: number;
+  /** Bought one at a time, though no recipe counts it that way: a head of garlic, a bunch of parsley. Grams, my estimate. */
+  one?: number;
   usable?: number;
   cooked?: number;
   /** Grams per ml: for things sold by volume. */
@@ -50,10 +53,10 @@ const shelf = <Key extends string>(
 export const FOODS = {
   ...shelf("produce", "vegetable", "fridge", {
     broccoli: { name: "Broccoli", fdc: 170379, measures: { cup: 91 }, usable: 0.8, cooked: 0.95 },
-    cauliflower: { name: "Cauliflower", fdc: 169986, measures: { cup: 107 }, usable: 0.6, cooked: 0.9 },
-    carrots: { name: "Carrots", fdc: 170393, measures: { piece: 61, cup: 128 }, pack: 454, usable: 0.9, cooked: 0.9 },
-    greenOnions: { name: "Green onions", fdc: 170005, measures: { piece: 15, cup: 100, tbsp: 6 }, pack: 110, usable: 0.95 },
-    cucumber: { name: "Cucumber", fdc: 168409, measures: { piece: 301, cup: 104 }, usable: 0.97 },
+    cauliflower: { name: "Cauliflower", fdc: 169986, measures: { piece: 588, cup: 107 }, usable: 0.6, cooked: 0.9 },
+    carrots: { name: "Carrots", fdc: 170393, measures: { piece: 61, cup: 128 }, usable: 0.9, cooked: 0.9 },
+    greenOnions: { name: "Green onions", fdc: 170005, measures: { piece: 15, cup: 100, tbsp: 6 }, usable: 0.95 },
+    cucumber: { name: "Cucumbers", fdc: 168409, measures: { piece: 301, cup: 104 }, usable: 0.97 },
     zucchini: { name: "Zucchini", fdc: 169291, measures: { piece: 196, cup: 124 }, usable: 0.95, cooked: 0.85 },
     spinach: { name: "Baby spinach", fdc: 168462, measures: { cup: 30 }, pack: 142, cooked: 0.8 },
     romaine: { name: "Romaine hearts", fdc: 169247, measures: { cup: 47 }, pack: 510, usable: 0.94 },
@@ -62,31 +65,32 @@ export const FOODS = {
     redPeppers: { name: "Red bell peppers", fdc: 170108, measures: { piece: 119, cup: 149 }, usable: 0.82, cooked: 0.85 },
     greenPeppers: { name: "Green bell peppers", fdc: 170427, measures: { piece: 119, cup: 149 }, usable: 0.82, cooked: 0.85 },
     mushrooms: { name: "Mushrooms", fdc: 169251, measures: { cup: 70 }, pack: 227, usable: 0.97, cooked: 0.6 },
-    celery: { name: "Celery", fdc: 169988, measures: { cup: 101 }, pack: 454, usable: 0.89, cooked: 0.95 },
+    celery: { name: "Celery", fdc: 169988, measures: { piece: 40, cup: 101 }, one: 454, usable: 0.89, cooked: 0.95 },
     asparagus: { name: "Asparagus", fdc: 168389, measures: { cup: 134 }, pack: 454, usable: 0.65, cooked: 0.9 },
     greenBeans: { name: "Green beans", fdc: 169961, measures: { cup: 100 }, pack: 340, usable: 0.9, cooked: 0.95 },
     radishes: { name: "Radishes", fdc: 169276, measures: { cup: 116 }, pack: 170, usable: 0.9 },
-    ginger: { name: "Ginger", fdc: 169231, measures: { tsp: 2 }, usable: 0.9 },
-    parsley: { name: "Parsley", fdc: 170416, measures: { tbsp: 3.8, cup: 60 }, pack: 60, usable: 0.9 },
-    cilantro: { name: "Cilantro", fdc: 169997, measures: { cup: 16 }, pack: 60, usable: 0.9 },
-    dill: { name: "Dill", fdc: 172233, measures: { cup: 8.9 }, pack: 20, usable: 0.9 },
-    basil: { name: "Basil", fdc: 172232, measures: { tbsp: 2.65 }, pack: 20, usable: 0.9 },
-    chives: { name: "Chives", fdc: 169994, measures: { tbsp: 3 }, pack: 20 },
+    ginger: { name: "Ginger", fdc: 169231, measures: { tsp: 2 }, one: 60, usable: 0.9 },
+    parsley: { name: "Parsley", fdc: 170416, measures: { piece: 1, tbsp: 3.8, cup: 60 }, one: 60, usable: 0.9 },
+    cilantro: { name: "Cilantro", fdc: 169997, measures: { piece: 2.2, cup: 16 }, one: 60, usable: 0.9 },
+    dill: { name: "Dill", fdc: 172233, measures: { piece: 0.2, cup: 8.9 }, one: 20, usable: 0.9 },
+    basil: { name: "Basil", fdc: 172232, measures: { piece: 0.5, tbsp: 2.65 }, one: 20, usable: 0.9 },
+    chives: { name: "Chives", fdc: 169994, measures: { tbsp: 3 }, one: 20 },
+    cookedBeets: { name: "Cooked beets", fdc: 169966, pack: 227 },
   }),
   ...shelf("produce", "vegetable", "cupboard", {
     onions: { name: "Onions", fdc: 170000, measures: { piece: 110, cup: 160 }, usable: 0.9, cooked: 0.8 },
-    redOnion: { name: "Red onion", fdc: 170000, measures: { piece: 110, cup: 160 }, usable: 0.9, cooked: 0.8 },
-    garlic: { name: "Garlic", fdc: 169230, measures: { clove: 3 }, pack: 50, usable: 0.87 },
+    redOnion: { name: "Red onions", fdc: 170000, measures: { piece: 110, cup: 160 }, usable: 0.9, cooked: 0.8 },
+    garlic: { name: "Garlic", fdc: 169230, measures: { clove: 3 }, one: 50, usable: 0.87 },
     tomatoes: { name: "Tomatoes", fdc: 170457, measures: { piece: 123, cup: 180 }, usable: 0.95 },
     cherryTomatoes: { name: "Cherry tomatoes", fdc: 170457, measures: { cup: 149 }, pack: 283 },
-    potatoes: { name: "Potatoes", fdc: 170026, measures: { piece: 213 }, pack: 2270, usable: 0.85, cooked: 0.9 },
+    potatoes: { name: "Potatoes", fdc: 170026, measures: { piece: 213 }, usable: 0.85, cooked: 0.9 },
     sweetPotatoes: { name: "Sweet potatoes", fdc: 168482, measures: { piece: 130 }, usable: 0.85, cooked: 0.85 },
-    avocado: { name: "Avocado", fdc: 171705, measures: { piece: 201 }, usable: 0.74, group: "fruit" },
+    avocado: { name: "Avocados", fdc: 171705, measures: { piece: 201 }, usable: 0.74, group: "fruit" },
   }),
   ...shelf("produce", "fruit", "fridge", {
     apples: { name: "Apples", fdc: 171688, measures: { piece: 182 }, usable: 0.9, side: 182 },
-    lemon: { name: "Lemon", fdc: 167746, measures: { piece: 58 }, usable: 0.6 },
-    lime: { name: "Lime", fdc: 168155, measures: { piece: 67 }, usable: 0.6 },
+    lemon: { name: "Lemons", fdc: 167746, measures: { piece: 58 }, usable: 0.6 },
+    lime: { name: "Limes", fdc: 168155, measures: { piece: 67 }, usable: 0.6 },
     strawberries: { name: "Strawberries", fdc: 167762, measures: { cup: 152 }, pack: 454, usable: 0.94 },
     blueberries: { name: "Blueberries", fdc: 171711, measures: { cup: 148 }, pack: 340 },
     grapes: { name: "Grapes", fdc: 174683, measures: { cup: 151 }, pack: 907 },
@@ -95,32 +99,32 @@ export const FOODS = {
     bananas: { name: "Bananas", fdc: 173944, measures: { piece: 118 }, usable: 0.64, side: 118 },
     oranges: { name: "Oranges", fdc: 169097, measures: { piece: 131 }, usable: 0.73, side: 131 },
     pears: { name: "Pears", fdc: 169118, measures: { piece: 178 }, usable: 0.9 },
-    pineapple: { name: "Pineapple", fdc: 169124, measures: { cup: 165 }, usable: 0.51 },
+    pineapple: { name: "Pineapples", fdc: 169124, measures: { piece: 905, cup: 165 }, usable: 0.51 },
   }),
   ...shelf("meat_fish", "poultry", "fridge", {
-    chickenBreast: { name: "Chicken breast", fdc: 171077, pack: 680, cooked: 0.72 }, // (T) roasted
-    chickenThighs: { name: "Chicken thighs", fdc: 173627, pack: 680, cooked: 0.69 }, // (T) roasted; boneless, skinless
+    chickenBreast: { name: "Chicken breast", fdc: 171077, cooked: 0.72 }, // (T) roasted
+    chickenThighs: { name: "Chicken thighs", fdc: 173627, cooked: 0.69 }, // (T) roasted; boneless, skinless
     groundTurkey: { name: "Ground turkey", fdc: 172850, pack: 454, cooked: 0.72 },
     turkeySlices: { name: "Sliced turkey breast", fdc: 172941, pack: 227 },
     turkeyKielbasa: { name: "Turkey kielbasa", fdc: 174607, pack: 369, cooked: 0.9 },
     chickenSausage: { name: "Chicken sausage", fdc: 173880, pack: 340, cooked: 0.9 },
   }),
   ...shelf("meat_fish", "beef", "fridge", {
-    groundBeef: { name: "Ground beef", fdc: 174030, pack: 454, cooked: 0.69 }, // (T) crumbles, 90% lean
-    sirloin: { name: "Sirloin steak", fdc: 174763, pack: 454, cooked: 0.8 }, // (T) broiled
-    stewBeef: { name: "Beef stew meat", fdc: 171206, pack: 680, cooked: 0.65 },
+    groundBeef: { name: "Ground beef", fdc: 174030, cooked: 0.69 }, // (T) crumbles, 90% lean
+    sirloin: { name: "Sirloin steak", fdc: 174763, cooked: 0.8 }, // (T) broiled
+    stewBeef: { name: "Beef stew meat", fdc: 171206, cooked: 0.65 },
   }),
   ...shelf("meat_fish", "pork", "fridge", {
-    porkTenderloin: { name: "Pork tenderloin", fdc: 168249, pack: 567, cooked: 0.8 }, // (T) roasted
-    porkChops: { name: "Boneless pork chops", fdc: 168263, pack: 567, cooked: 0.77 }, // (T) top loin, pan-fried
-    groundPork: { name: "Ground pork", fdc: 167902, pack: 454, cooked: 0.67 }, // (T) crumbles, 10 to 27% fat
+    porkTenderloin: { name: "Pork tenderloin", fdc: 168249, cooked: 0.8 }, // (T) roasted
+    porkChops: { name: "Boneless pork chops", fdc: 168263, cooked: 0.77 }, // (T) top loin, pan-fried
+    groundPork: { name: "Ground pork", fdc: 167902, cooked: 0.67 }, // (T) crumbles, 10 to 27% fat
     ham: { name: "Sliced ham", fdc: 173863, pack: 227 },
     bacon: { name: "Bacon", fdc: 168277, pack: 340, cooked: 0.31 }, // (T) pan-fried
   }),
   ...shelf("meat_fish", "fish", "fridge", {
-    salmon: { name: "Salmon fillet", fdc: 175167, pack: 680, cooked: 0.8 },
-    cod: { name: "Cod fillet", fdc: 171955, pack: 454, cooked: 0.8 },
-    tilapia: { name: "Tilapia fillet", fdc: 175176, pack: 454, cooked: 0.8 },
+    salmon: { name: "Salmon fillet", fdc: 175167, cooked: 0.8 },
+    cod: { name: "Cod fillet", fdc: 171955, cooked: 0.8 },
+    tilapia: { name: "Tilapia fillet", fdc: 175176, cooked: 0.8 },
     smokedSalmon: { name: "Smoked salmon", fdc: 171985, pack: 113 },
     shrimp: { name: "Shrimp", fdc: 175179, pack: 454, cooked: 0.8, group: "seafood" },
   }),
@@ -146,7 +150,7 @@ export const FOODS = {
     whiteBread: { name: "White bread", fdc: 174924, measures: { slice: 29 }, pack: 567 },
     ryeBread: { name: "Rye bread", fdc: 172684, measures: { slice: 32 }, pack: 454 },
     sourdough: { name: "Sourdough bread", fdc: 172675, guess: { slice: 45 }, pack: 680 },
-    baguette: { name: "Baguette", fdc: 172675, pack: 280 },
+    baguette: { name: "Baguettes", fdc: 172675, guess: { piece: 280 } },
     bagels: { name: "Bagels", fdc: 174899, measures: { piece: 99 }, pack: 570 },
     burgerBuns: { name: "Burger buns", fdc: 172796, measures: { piece: 44 }, pack: 352 },
     flourTortillas: { name: "Flour tortillas", fdc: 175037, measures: { piece: 49 }, pack: 490 },
@@ -195,17 +199,13 @@ export const FOODS = {
     crushedTomatoes: { name: "Canned crushed tomatoes", fdc: 170501, guess: { can: 794 }, pack: 794, cooked: 0.9 },
     dicedTomatoes: { name: "Canned diced tomatoes", fdc: 170051, guess: { can: 411 }, pack: 411, cooked: 0.9 },
     tomatoPaste: { name: "Tomato paste", fdc: 170459, measures: { tbsp: 16 }, pack: 170 },
-    cookedBeets: { name: "Cooked beets", fdc: 169966, pack: 227 },
     olives: { name: "Black olives", fdc: 169094, measures: { tbsp: 8.4 }, pack: 170 },
-    pickles: { name: "Dill pickles", fdc: 168558, pack: 680 },
-    sauerkraut: { name: "Sauerkraut", fdc: 169279, pack: 680 },
   }),
   ...shelf("canned", "other", "cupboard", {
     tuna: { name: "Canned tuna", fdc: 173709, guess: { can: 113 }, pack: 142, usable: 0.8, group: "fish" },
     coconutMilk: { name: "Coconut milk", fdc: 170173, guess: { can: 400 }, pack: 400 },
     chickenBroth: { name: "Chicken broth", fdc: 174536, measures: { cup: 249 }, pack: 946, density: 1, cooked: 0.9 },
     vegetableBroth: { name: "Vegetable broth", fdc: 171583, measures: { cup: 221 }, pack: 926, density: 1, cooked: 0.9 },
-    marinara: { name: "Marinara sauce", fdc: 171192, pack: 680 },
   }),
   ...shelf("frozen", "vegetable", "freezer", {
     frozenPeas: { name: "Frozen peas", fdc: 170016, measures: { cup: 134 }, pack: 454 },
@@ -216,7 +216,7 @@ export const FOODS = {
     pierogi: { name: "Frozen pierogi", fdc: 2708720, pack: 454, group: "grain" }, // USDA's survey entry, ready to eat
   }),
   ...shelf("produce", "soy", "fridge", {
-    tofu: { name: "Extra firm tofu", fdc: 174290, guess: { pack: 397 }, pack: 397, cooked: 0.75 },
+    tofu: { name: "Extra firm tofu", fdc: 174290, guess: { pack: 397 }, one: 397, cooked: 0.75 },
   }),
   ...shelf("spices_sauces", "other", "cupboard", {
     oliveOil: { name: "Olive oil", fdc: 171413, measures: { tbsp: 13.5 }, pack: 460, density: 0.92 },
@@ -238,6 +238,11 @@ export const FOODS = {
     thyme: { name: "Dried thyme", fdc: 170938, measures: { tsp: 1 }, pack: 20 },
     marjoram: { name: "Marjoram", fdc: 170928, measures: { tsp: 0.6 }, pack: 10 },
     bayLeaves: { name: "Bay leaves", fdc: 170917, guess: { piece: 0.2 }, pack: 5 },
+  }),
+  ...shelf("spices_sauces", "vegetable", "cupboard", {
+    marinara: { name: "Marinara sauce", fdc: 171192, pack: 680, group: "other" },
+    pickles: { name: "Dill pickles", fdc: 168558, pack: 680 },
+    sauerkraut: { name: "Sauerkraut", fdc: 169279, pack: 680 },
   }),
   ...shelf("spices_sauces", "other", "fridge", {
     mayonnaise: { name: "Mayonnaise", fdc: 171009, measures: { tbsp: 13.8 }, pack: 440 },
