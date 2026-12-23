@@ -1,5 +1,6 @@
 // Every change of a meal: what is sent, what the screens show at once, and how Undo takes it back.
 // Everything is worked out at the tap, from the meal as the screen showed it, and sent as one request: all of it is saved or nothing.
+// Only typed words are followed by a second change, without a tap: the closer guess, once they are read.
 import type { Slot } from "@/domain/drafts";
 import type { IntakeEntry, MealGuess, PlannedMealInput } from "@/domain/plan";
 import {
