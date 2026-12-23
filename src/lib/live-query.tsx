@@ -88,7 +88,8 @@ export function useRefetchOnChange(
       timer ??= setTimeout(refetch, 250);
     };
     const supabase = createClient();
-    const channel = supabase.channel(name);
+    // A name of its own: two mounted components may listen for the same key, and a shared channel takes no new listeners.
+    const channel = supabase.channel(`${name}:${crypto.randomUUID()}`);
     for (const table of tables) {
       channel.on(
         "postgres_changes",

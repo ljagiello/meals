@@ -7,12 +7,15 @@ export function AddField({
   label,
   placeholder,
   onSubmit,
+  onText,
   enterKeyHint = "done",
   after,
 }: {
   label: string;
   placeholder: string;
   onSubmit: (text: string) => void;
+  /** Every change while typing, for lists that narrow down. Empty again after submitting. */
+  onText?: (text: string) => void;
   enterKeyHint?: "done" | "go" | "search";
   after?: ReactNode;
 }) {
@@ -26,6 +29,7 @@ export function AddField({
         const text = input.value.trim();
         if (!text) return;
         input.value = "";
+        onText?.("");
         onSubmit(text);
       }}
     >
@@ -38,6 +42,7 @@ export function AddField({
         placeholder={placeholder}
         autoComplete="off"
         enterKeyHint={enterKeyHint}
+        onChange={(event) => onText?.(event.currentTarget.value)}
       />
       {after}
     </form>
