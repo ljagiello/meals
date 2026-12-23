@@ -10,7 +10,7 @@ import {
   type Unit,
 } from "@/domain/drafts";
 import { toGrams } from "@/domain/normalize";
-import { stepWithNewAmount } from "@/domain/step-text";
+import { isSameFood, stepWithNewAmount } from "@/domain/step-text";
 import { newFood } from "@/features/imports/food-facts";
 import { minutesIn, parseLine } from "./amounts";
 
@@ -292,9 +292,10 @@ export function changePart(
   };
 }
 
-/** The saved food with this name, else a new one. */
+/** The saved food with this name, or with the same name for one or many; else a new one. */
 export const foodNamed = (name: string, foods: FormFood[]): FormFood =>
-  foods.find((food) => food.name.toLowerCase() === name.toLowerCase()) ?? {
+  foods.find((food) => food.name.toLowerCase() === name.toLowerCase()) ??
+  foods.find((food) => isSameFood(food.name, name)) ?? {
     id: crypto.randomUUID(),
     name: name.slice(0, 120),
     measures: [],

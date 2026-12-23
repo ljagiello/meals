@@ -229,6 +229,11 @@ const singular = (word: string) =>
 /** The name of a food behind "1" or "½": "Red bell peppers" is saved, "Red bell pepper" is read. */
 export const nameOfOne = (name: string): string =>
   name.replace(/\p{L}+(?=\s*(?:[,(].*)?$)/u, singular);
+/** Somebody types "1 lemon", and "Lemons" are saved. In the database: private.is_same_food(). */
+export const isSameFood = (a: string, b: string): boolean => {
+  const one = (name: string) => nameOfOne(name.trim()).toLowerCase();
+  return one(a) === one(b);
+};
 const plural = (word: string) =>
   /s$/i.test(word)
     ? word

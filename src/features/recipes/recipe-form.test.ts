@@ -9,6 +9,7 @@ import {
   emptyRecipe,
   type FormFood,
   type FormIngredient,
+  foodNamed,
   foodsFor,
   foodsLike,
   forEditing,
@@ -228,6 +229,17 @@ test("a weighed part forgets its weight when its food changes, not when its name
       ],
     })),
   ).toBeNull();
+});
+
+test("one lemon is the saved food Lemons, and never a second food", () => {
+  const foods = ["Lemons", "Tomatoes", "Onion", "Onions", "Berries"].map(
+    (name) => ({ ...foodNamed(name, []), isNew: false }),
+  );
+  const found = (name: string) => foodNamed(name, foods);
+  expect(
+    ["lemon", "Tomato", "onion", "onions", "berry"].map((n) => found(n).name),
+  ).toEqual(["Lemons", "Tomatoes", "Onion", "Onions", "Berries"]);
+  expect(found("Lemonade")).toMatchObject({ name: "Lemonade", isNew: true });
 });
 
 test("saved foods: the start of a word counts, the start of the name first", () => {

@@ -4,6 +4,8 @@ import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { before, beforeEach, describe, test } from "node:test";
 import { PGlite } from "pglite17";
+import { FOODS } from "../../src/content/foods.ts";
+import { nameOfOne } from "../../src/domain/step-text.ts";
 
 const ME = randomUUID();
 const adult = randomUUID();
@@ -153,6 +155,44 @@ beforeEach(async () => {
   await db.exec(
     "delete from shopping_lists; delete from stock_uses; delete from stock_items; delete from planned_meals; delete from recipes",
   );
+});
+
+test("typed as one or as many, it is the same food and the same line", async () => {
+  await plan("dinner", [[chicken, 300]]);
+  await list();
+  const add = async (label: string) => {
+    const id = randomUUID();
+    const [answer] = await as(
+      "select add_shopping_item($1, $2) as line",
+      id,
+      label,
+    );
+    return { id, line: answer?.line };
+  };
+  // A saved food: its shop and its place in the kitchen are known.
+  const first = await add("carrot");
+  assert.equal(first.line, first.id);
+  assert.equal((await row(carrots))?.id, first.id);
+  assert.equal((await add("Carrots")).line, first.id);
+  assert.equal((await add("chickens")).line, (await row(chicken))?.id);
+  // Not a food of this household.
+  const box = await add("Box");
+  assert.equal(box.line, box.id);
+  assert.equal((await add("boxes")).line, box.id);
+  const other = await add("Boxers");
+  assert.equal(other.line, other.id);
+});
+
+test("the database and the app agree on one and many, for every starter food", async () => {
+  for (const { name } of Object.values(FOODS)) {
+    const one = nameOfOne(name);
+    const [answer] = await as(
+      "select private.is_same_food($1, $2) as same",
+      one,
+      name,
+    );
+    assert.equal(answer?.same, true, `${one}, ${name}`);
+  }
 });
 
 test("I already have this: an amount that is enough stays, however long ago it was counted", async () => {

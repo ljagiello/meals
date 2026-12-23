@@ -795,6 +795,10 @@ test("hand-written things: added, removed, undone, and taken to the next list", 
   await expect(
     page.getByText("Paper Towels: already on the list"),
   ).toBeVisible();
+  await add("1 paper towel");
+  await expect(
+    page.getByText("Paper towel: already on the list"),
+  ).toBeVisible();
   await expect(
     page.getByRole("checkbox", { name: /paper towels/i }),
   ).toHaveCount(1);
