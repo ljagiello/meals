@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   aisleOf,
   amountText,
@@ -29,7 +29,7 @@ import { LineSheet } from "./line-sheet";
 import { usePlannedDays, useShopping } from "./use-shopping";
 import { useSingleTaps } from "./use-single-taps";
 
-/** The time, for "is here", which ends after two hours. Null until the page runs on the phone. */
+/** The time, for who is in which shop, which ends after two hours. Null until the page runs on the phone. */
 function useMinute() {
   const [now, setNow] = useState<number | null>(null);
   useEffect(() => {
@@ -39,6 +39,17 @@ function useMinute() {
     return () => clearInterval(timer);
   }, []);
   return now;
+}
+
+/** Scrolls to a row that is under the tabs, behind the keyboard or further away. If it is in view, nothing moves. */
+function bringIntoView(row: Element) {
+  const { top, bottom } = row.getBoundingClientRect();
+  const { offsetTop, height } = window.visualViewport ?? {
+    offsetTop: 0,
+    height: window.innerHeight,
+  };
+  const fromMiddle = (top + bottom) / 2 - offsetTop - height / 2;
+  if (Math.abs(fromMiddle) > height / 2 - 100) window.scrollBy(0, fromMiddle);
 }
 
 /** One list for the whole household, shop by shop. */
@@ -51,6 +62,8 @@ export function ShoppingScreen() {
   const [edit, setEdit] = useState(false);
   const [lineId, setLineId] = useState<string | null>(null);
   const [daysOpen, setDaysOpen] = useState(false);
+  /** The item just added, until its row is on the page. */
+  const added = useRef<string>(null);
   useSingleTaps();
 
   if (!shopping)
@@ -98,6 +111,9 @@ export function ShoppingScreen() {
     const { label, note } = readTyped(text);
     const aisle = aisleOf(label);
     const item = crypto.randomUUID();
+    // No message, and none from before that could cover it: the item is in view, and "Edit" takes it away again.
+    toast(null);
+    added.current = item;
     change({
       kind: "add",
       item,
@@ -107,11 +123,18 @@ export function ShoppingScreen() {
       likelyStoreId: likelyShop(aisle, lines, stores),
       storeId: null,
     });
-    toast({
-      text: `${label}: added`,
-      undo: () => change({ kind: "remove", item, label }),
-    });
   };
+  const name = (line: ShopLine) => (
+    <span
+      ref={(span) => {
+        if (!span || line.id !== added.current) return;
+        added.current = null;
+        bringIntoView(span);
+      }}
+    >
+      {nameText(line)}
+    </span>
+  );
   const tap = (line: ShopLine, storeId: string | null) => {
     const { id: item, label } = line;
     if (lineView(line) === "done") {
@@ -192,9 +215,7 @@ export function ShoppingScreen() {
             : [];
           return (
             <section className="section" key={shop?.id ?? "none"}>
-              <Heading
-                note={here.length > 0 && `${here.join(" and ")} is here`}
-              >
+              <Heading note={here.join(" and ")}>
                 {shop?.name ?? "Any shop"}
               </Heading>
               {inShop.map((line) =>
@@ -205,7 +226,7 @@ export function ShoppingScreen() {
                     action="Move"
                     onClick={() => setLineId(line.id)}
                   >
-                    {nameText(line)}
+                    {name(line)}
                   </Row>
                 ) : (
                   <CheckRow
@@ -224,7 +245,7 @@ export function ShoppingScreen() {
                               nameOf(line.checkedBy, eaters)
                     }
                   >
-                    {nameText(line)}
+                    {name(line)}
                   </CheckRow>
                 ),
               )}
@@ -334,7 +355,7 @@ function Start({
   );
 }
 
-/** Stands above the tabs, so it never moves the rows under a finger. */
+/** Stands in the empty space at the top, so it moves no row, and no message covers it: those come at the bottom. */
 function Waiting({
   unsent,
 }: {
@@ -345,9 +366,11 @@ function Waiting({
   return (
     <div aria-live="polite">
       {n > 0 ? (
-        <p className="small fixed inset-x-0 bottom-(--tabs) mx-auto max-w-[430px] bg-ground py-2 text-center">
-          No signal. {n} {n === 1 ? what : `${what}s`} waiting.
-        </p>
+        <div className="fixed inset-x-0 top-0 mx-auto max-w-[430px] bg-ground px-(--side) pt-[env(safe-area-inset-top)] pb-0.5">
+          <p className="small pl-axis">
+            No signal. {n} {n === 1 ? what : `${what}s`} waiting.
+          </p>
+        </div>
       ) : null}
     </div>
   );

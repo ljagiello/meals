@@ -335,7 +335,7 @@ export function likelyShop(aisle: string, lines: ShopLine[], shops: Shop[]) {
   );
 }
 
-/* ---------- "<name> is here" ---------- */
+/* ---------- who is in which shop ---------- */
 
 const TWO_HOURS = 2 * 60 * 60 * 1000;
 /** Who else is in which shop: the last tick of another account, made on this list and less than two hours ago. */

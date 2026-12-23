@@ -84,6 +84,8 @@ Three tabs: Meals, Shopping, At home. Tonight and the next days share the Meals 
 - The amount comes before the name, in store units ("1.25 lb ground beef"). Readable at arm's length.
 - Every item has a shop, suggested if need be. A suggestion looks like any other item.
 
+**Adding an item.** It comes into view at once, without a message. "Edit" takes it away again.
+
 **Moving an item.** "Edit" turns the checks into "Move". Tap an item, then the shop. The app remembers it.
 
 **Ticking**
@@ -91,10 +93,10 @@ Three tabs: Meals, Shopping, At home. Tonight and the next days share the Meals 
 - One food is one entry. A tick clears it on both phones.
 - A tick under a shop's heading means it was bought there, and the app remembers that shop for next time (`check_item` gets the shop's id). "Move" corrects it (mine).
 
-**Two people, two shops.** The first tick under a shop's heading means "I'm here". The other phone shows "Ewa is here" beside that heading (mine).
+**Two people, two shops.** The first tick under a shop's heading means "I'm here". The other phone shows "Ewa" beside that heading, always on the same line (mine).
 
 **No signal**
-- A tick shows at once, marked as not sent. One line says "No signal. 2 ticks waiting."
+- A tick shows at once, marked as not sent. One line at the top says "No signal. 2 ticks waiting." It moves no row, and no message covers it.
 - Ticks are sent when the signal returns. Until then the other phone still says "buy".
 - A refused tick reopens the row and says so.
 
@@ -202,7 +204,7 @@ Counted from the Meals tab. Checked in the clickable layout for the meals, recip
 These are not in the schema yet. Each is added in the build step that needs it.
 
 1. **Short dish names.** An optional short name next to the title, suggested at import and editable.
-2. **"Ewa is here".** A tick saves the shop and the time for that adult. It is ignored after two hours. It is never a location.
+2. **Who is in which shop.** A tick saves the shop and the time for that adult. It is ignored after two hours. It is never a location.
 3. **Waiting ticks** are kept on the phone until they are sent.
 4. **Starting targets** for Lukasz and Ewa: 2,000 kcal, the reference printed on US and EU labels, and 100 g protein (20% of it, a judgment). They read "starting value" until changed. Filip has no default; Lukasz enters his at setup. Until then, his meals elsewhere stay unknown.
 5. **"Use soon"** lists food that was bought but not needed, then fresh food by how long ago it was seen. No dates are invented.

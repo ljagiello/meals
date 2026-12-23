@@ -203,7 +203,7 @@ The steps of `change_meal`. Most of them run a function that also works on its o
 - `bought` is everything bought on this list after the tap, as the phone showed it. A tick never lowers what is there; an older or repeated one changes nothing.
 - An untick goes back to `bought`: the phone sends `before_g` of `shopping_lines`, the total before the last tick.
 - **The phone must always send `bought`.** Without it, a tick buys what the line shows at that moment, and one that is sent again after the plan grew buys twice.
-- `store` is the shop whose heading the line stood under. It is remembered for the product. A tick also saves shop and time (`at`) in `shopping_visits`, for "<name> is here".
+- `store` is the shop whose heading the line stood under. It is remembered for the product. A tick also saves shop and time (`at`) in `shopping_visits`, for the name beside the shop.
 - `to_freezer` and `pack` exist, but the Shopping page does not send them; it uses `freeze_item`.
 
 **Two people change one recipe.** Every save gives the recipe a new `version`.
@@ -395,7 +395,7 @@ Without any amounts, "check" is left for the foods a meal needs in bulk, such as
   - Another dish needs a known amount of it: the row shows that amount and "or more".
 - **Ticks survive every plan change.** If more is needed, the line opens again with the rest. An untick then goes back to what was bought before.
 - **Hand-written lines** that nobody ticked move to the next list.
-- **"<name> is here"** comes from `shopping_visits`: the store and time of each adult's last tick. The page ignores it after two hours, and for an account that is not linked to a person.
+- **The name beside a shop** comes from `shopping_visits`: the store and time of each adult's last tick. The page ignores it after two hours, and for an account that is not linked to a person.
 - **Without a signal** ticks and other changes wait on the phone, also through a reload, and any signed-in page sends them in order. That is why each of them can be sent twice (section 3).
 - The four stores are created with the household. More are one row each. There are no prices, and the app never says that a store has an item today.
 - **Always keep** (`is_staple`) is set only by the household. It does not hide anything from the list.

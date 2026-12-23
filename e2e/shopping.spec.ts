@@ -369,15 +369,15 @@ test("a tick stays in place, reaches the other phone, and says who is where", as
   await expect(box(secondPhone, veg).locator(".note")).toHaveText("Adult 1");
   const heading = (shop: string) =>
     secondPhone.locator(".heading", { hasText: shop });
-  await expect(heading("Safeway")).toContainText("Adult 1 is here");
-  await expect(heading("Costco")).not.toContainText("is here");
-  await expect(page.getByText("is here")).toHaveCount(0);
+  await expect(heading("Safeway")).toHaveText("SafewayAdult 1");
+  await expect(heading("Costco")).toHaveText("Costco");
+  await expect(page.locator(".heading .small")).toHaveCount(0);
   await checkLook(secondPhone);
 
   // The next shop: one adult is in one place.
   await box(page, foods.dairy).click();
-  await expect(heading("Costco")).toContainText("Adult 1 is here");
-  await expect(heading("Safeway")).not.toContainText("is here");
+  await expect(heading("Costco")).toHaveText("CostcoAdult 1");
+  await expect(heading("Safeway")).toHaveText("Safeway");
   expect(await names(page)).toEqual(before);
   expect(await names(secondPhone)).toEqual(before);
 
@@ -428,7 +428,7 @@ test("no amount and no row changes when everything is ticked", async ({
   expect(await look()).toEqual(before);
 });
 
-test("the other adult arriving at a shop moves no row, also on a small phone", async ({
+test("the other adult's name stands beside the shop and moves no row, also on a small phone", async ({
   page,
 }) => {
   await knownShops();
@@ -442,7 +442,7 @@ test("the other adult arriving at a shop moves no row, also on a small phone", a
         all.map((row) => row.getBoundingClientRect().top + scrollY),
       );
   const before = await tops();
-  // The longest names of shops, so the note has no room beside them.
+  // The longest names of shops, with the least room beside them.
   for (const [shop, food] of [
     ["Whole Foods", foods.meat],
     ["Trader Joe's", foods.dry],
@@ -456,10 +456,19 @@ test("the other adult arriving at a shop moves no row, also on a small phone", a
         p_store_id: shopId(shop),
       })
       .throwOnError();
-    await expect(page.locator(".heading", { hasText: shop })).toContainText(
-      "Adult 2 is here",
-    );
+    const heading = page.locator(".heading", { hasText: shop });
+    await expect(heading.locator(".small")).toHaveText("Adult 2");
     expect(await tops()).toEqual(before);
+    for (const width of [360, 375]) {
+      await page.setViewportSize({ width, height: 640 });
+      const title = await heading.locator("h1").boundingBox();
+      const note = await heading.locator(".small").boundingBox();
+      if (!title || !note) throw new Error("Not on the page");
+      expect(note.x).toBeGreaterThan(title.x + title.width);
+      expect(note.y).toBeGreaterThan(title.y);
+      expect(note.y + note.height).toBeLessThan(title.y + title.height + 1);
+    }
+    await page.setViewportSize({ width: 360, height: 640 });
     await checkLook(page);
   }
 });
@@ -489,9 +498,10 @@ test("a visit is over after two hours", async ({ page }) => {
   };
   await visit(hours(1.9));
   await open(page);
-  await expect(page.getByText("Adult 2 is here")).toBeVisible();
+  const note = page.locator(".heading .small");
+  await expect(note).toHaveText("Adult 2");
   await visit(hours(2.1)); // ticked long ago without signal, sent only now
-  await expect(page.getByText("Adult 2 is here")).toHaveCount(0);
+  await expect(note).toHaveCount(0);
 });
 
 test("two quick taps on a row are one", async ({ page }) => {
@@ -521,12 +531,10 @@ test("a double tap does nothing to what moves under the finger", async ({
 
   // The toast goes, and a row of the list lies where its button was.
   await page.evaluate(() => scrollTo(0, 0));
-  await page.getByLabel("Add something").fill("Candles");
-  await page.getByLabel("Add something").press("Enter");
   const undo = page.getByRole("button", { name: "Undo" });
   const place = await undo.boundingBox();
   await doubleTap(page, undo);
-  await expect(box(page, "Candles")).toHaveCount(0);
+  await expect(maybe).toHaveCount(3);
   const beneath = await page.evaluate(
     ([x = 0, y = 0]) =>
       document.elementFromPoint(x, y)?.closest('[role="checkbox"]') !== null,
@@ -707,7 +715,8 @@ test("hand-written things: added, removed, undone, and taken to the next list", 
     await page.getByLabel("Add something").press("Enter");
   };
   await add("2 rolls paper towels");
-  await expect(page.getByText("Paper towels: added")).toBeVisible();
+  await expect(box(page, "Paper towels")).toBeVisible();
+  await expect(page.locator(".toast")).toHaveCount(0);
   await expect(box(secondPhone, "Paper towels").locator(".left")).toHaveText(
     "2 rolls",
   );
@@ -747,6 +756,59 @@ test("hand-written things: added, removed, undone, and taken to the next list", 
     "2 rolls",
   );
   await expect(box(page, typed)).toHaveCount(0);
+});
+
+test("what was just added is in view, wherever its shop stands", async ({
+  page,
+}) => {
+  await knownShops();
+  await makeList([]);
+  await page.setViewportSize({ width: 375, height: 320 });
+  await open(page);
+  const field = page.getByLabel("Add something");
+  const add = async (text: string) => {
+    await field.fill(text);
+    await field.press("Enter");
+  };
+  /** In the middle of its row lies the row itself: no tab, no message. */
+  const isInView = (text: string) =>
+    box(page, text).evaluate((row) => {
+      const { left, top, width, height } = row.getBoundingClientRect();
+      const there = document.elementFromPoint(
+        left + width / 2,
+        top + height / 2,
+      );
+      return row.contains(there);
+    });
+  const scrolled = () => page.evaluate(() => scrollY);
+  // In view anyway: nothing moves.
+  await add("Batteries");
+  await expect(box(page, "Batteries")).toBeVisible();
+  await page.evaluate(() => scrollTo(0, 10));
+  await add("Candles");
+  await expect.poll(() => isInView("Candles")).toBe(true);
+  expect(await scrolled()).toBe(10);
+
+  // Far below the field, with the last shop.
+  await some(foods.home[1]);
+  await makeList();
+  await page.setViewportSize({ width: 375, height: 560 });
+  await page.getByRole("button", { name: /Buy$/ }).first().click();
+  await expect(page.locator(".toast")).toBeVisible(); // it would lie over the new row
+  await add("Matches");
+  await expect.poll(() => isInView("Matches")).toBe(true);
+  expect(await scrolled()).toBeGreaterThan(10);
+  await expect(page.locator(".toast")).toHaveCount(0);
+  await expect(field).toBeFocused();
+
+  // Once is enough: from now on the page stays where the finger moves it.
+  await page.evaluate(() => scrollTo(0, 0));
+  await page.getByRole("button", { name: "Edit" }).click();
+  await expect(button(page, "Matches")).toHaveCount(1);
+  await page.waitForTimeout(600); // later than a double tap
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect(box(page, "Matches")).toHaveCount(1);
+  expect(await scrolled()).toBe(0);
 });
 
 test("a day can be left out, and the list follows", async ({ page }) => {
@@ -938,6 +1000,47 @@ test("ticks without signal show at once, wait, and are sent in order", async ({
   expect(await stockOf(veg.id)).toBe(0);
 });
 
+test("no message covers the line about the signal, and the line moves no row", async ({
+  page,
+  context,
+}) => {
+  await some(foods.home[1]);
+  await makeList();
+  await open(page);
+  const top = () =>
+    page
+      .locator(".row")
+      .first()
+      .evaluate((row) => row.getBoundingClientRect().top + scrollY);
+  const before = await top();
+  await context.setOffline(true);
+  const line = page.getByText(/^No signal\. /);
+  /** Every corner of the line is the line itself. */
+  const isFree = () =>
+    line.evaluate((e) => {
+      const { left, right, top, bottom } = e.getBoundingClientRect();
+      return [left + 1, right - 1].every((x) =>
+        [top + 1, bottom - 1].every(
+          (y) => document.elementFromPoint(x, y) === e,
+        ),
+      );
+    });
+  await page.getByRole("button", { name: /Buy$/ }).first().click();
+  await expect(line).toHaveText("No signal. 1 change waiting.");
+  await expect(page.locator(".toast")).toBeVisible();
+  expect(await isFree()).toBe(true);
+  await page.evaluate(() => scrollTo(0, 0));
+  expect(await top()).toBe(before);
+  expect(await isFree()).toBe(true);
+
+  await page.getByRole("button", { name: "Finish this list" }).click();
+  await expect(line).toHaveText("No signal. 2 changes waiting.");
+  await expect(page.locator(".toast")).toBeVisible();
+  expect(await isFree()).toBe(true);
+  await context.setOffline(false);
+  await expect(line).toHaveCount(0);
+});
+
 test("a phone that says it is online but reaches nothing keeps its ticks, also through a reload", async ({
   page,
 }) => {
@@ -1089,9 +1192,12 @@ test("every change whose answer got lost is sent again and happens once", async 
   await page.getByLabel("Add something").press("Enter");
   await sent(1);
   await expect(box(page, "Candles")).toHaveCount(1);
-  await undo.click();
+  await page.getByRole("button", { name: "Edit" }).click();
+  await button(page, "Candles").click();
+  await page.getByRole("button", { name: "Remove from the list" }).click();
   await sent(1);
   expect(await lineOf("Candles")).toBeNull();
+  await page.getByRole("button", { name: "Done" }).click();
 
   await page.getByRole("button", { name: "Finish this list" }).click();
   await sent(1);
