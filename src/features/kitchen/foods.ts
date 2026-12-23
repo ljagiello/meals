@@ -1,6 +1,6 @@
 // Finding a saved food by the words somebody typed. Pure.
 import type { Location, NutritionSource } from "@/domain/drafts";
-import { nameKey, nameWords } from "@/features/imports/match-food";
+import { nameKey, nameWords } from "@/features/imports/alias";
 
 export type SavedFood = {
   id: string;

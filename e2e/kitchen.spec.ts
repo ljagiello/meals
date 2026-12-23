@@ -14,18 +14,17 @@ const emptyTest = signedInTest("empty", { food: false });
 
 /** The names of all foods these tests make, so a stopped run leaves nothing behind for the next one. */
 const MADE = [
-  "Apple juice",
-  "Peach kefir",
-  "Smoked trout",
-  "Baby spinach",
-  "Pork chops",
-  "Kimchi",
-  "Red kimchi",
-  "Plum jam",
-  "Halloumi",
-  "Soft goat cheese",
-  "Duck eggs",
-  "Cheese",
+  "Loquat juice",
+  "Loquat kefir",
+  "Smoked pike",
+  "Baby sorrel",
+  "Rabbit legs",
+  "Salsify",
+  "Red salsify",
+  "Loquat jam",
+  "Quarkling",
+  "Emu eggs",
+  "Odd cheese",
 ];
 
 let db: Client;
@@ -88,25 +87,25 @@ const stockOf = async (productId: string) =>
 test("one tap says how much is left, Undo brings back exactly what was known", async ({
   page,
 }) => {
-  const id = await food("Peach kefir");
+  const id = await food("Loquat kefir");
   await page.goto("/home");
-  const row = page.getByRole("button", { name: "Peach kefir" });
+  const row = page.getByRole("button", { name: "Loquat kefir" });
   await expect(row).toBeVisible();
   await checkLook(page);
 
   await row.click();
-  const sheet = page.getByRole("dialog", { name: "Peach kefir" });
+  const sheet = page.getByRole("dialog", { name: "Loquat kefir" });
   await expect(sheet.getByRole("radio", { checked: true })).toHaveCount(0);
   await checkLook(page);
   await sheet.getByRole("radio", { name: "Low" }).click();
   await expect(sheet).toBeHidden();
-  await expect(row).toHaveText("lowPeach kefir");
+  await expect(row).toHaveText("lowLoquat kefir");
   await expect
     .poll(() => stockOf(id))
     .toEqual([{ location: "fridge", amount: null, level: "low" }]);
 
   await page.getByRole("button", { name: "Undo" }).click();
-  await expect(row).toHaveText("Peach kefir");
+  await expect(row).toHaveText("Loquat kefir");
   await expect
     .poll(() => stockOf(id))
     .toEqual([{ location: "fridge", amount: null, level: null }]);
@@ -121,17 +120,17 @@ test("one tap says how much is left, Undo brings back exactly what was known", a
 test("a failed write says so, and the row shows the truth again", async ({
   page,
 }) => {
-  const id = await food("Peach kefir", { level: "half" });
+  const id = await food("Loquat kefir", { level: "half" });
   await page.goto("/home");
-  const row = page.getByRole("button", { name: "Peach kefir" });
-  await expect(row).toHaveText("halfPeach kefir");
+  const row = page.getByRole("button", { name: "Loquat kefir" });
+  await expect(row).toHaveText("halfLoquat kefir");
   await page.route("**/rpc/set_stock", (route) =>
     route.fulfill({ status: 400, json: { code: "P0001", message: "refused" } }),
   );
   await row.click();
   await page.getByRole("radio", { name: "Gone" }).click();
   await expect(page.getByText("Not saved. Try again.")).toBeVisible();
-  await expect(row).toHaveText("halfPeach kefir");
+  await expect(row).toHaveText("halfLoquat kefir");
   expect(await stockOf(id)).toMatchObject([{ level: "half" }]);
 });
 
@@ -139,16 +138,16 @@ test("the other phone sees at once that something is gone, and Undo does not ove
   page,
   secondPhone,
 }) => {
-  const id = await food("Peach kefir");
+  const id = await food("Loquat kefir");
   await Promise.all([page.goto("/home"), secondPhone.goto("/home")]);
   const [mine, theirs] = [page, secondPhone].map((phone) =>
-    phone.getByRole("button", { name: "Peach kefir" }),
+    phone.getByRole("button", { name: "Loquat kefir" }),
   );
   if (!mine || !theirs) throw new Error("two phones");
   await expect(theirs).toBeVisible();
   await mine.click();
   await page.getByRole("radio", { name: "Low" }).click();
-  await expect(theirs).toHaveText("lowPeach kefir");
+  await expect(theirs).toHaveText("lowLoquat kefir");
   await theirs.click();
   await secondPhone.getByRole("radio", { name: "Gone" }).click();
   await expect(mine).toBeHidden();
@@ -160,13 +159,34 @@ test("the other phone sees at once that something is gone, and Undo does not ove
   expect(await stockOf(id)).toMatchObject([{ amount: 0 }]);
 });
 
+test("Gone on one phone is gone on the other within seconds, and Undo brings it back there without an amount", async ({
+  page,
+  secondPhone,
+}) => {
+  const id = await food("Loquat kefir");
+  await Promise.all([page.goto("/home"), secondPhone.goto("/home")]);
+  const mine = page.getByRole("button", { name: "Loquat kefir" });
+  const theirs = secondPhone.getByRole("button", { name: "Loquat kefir" });
+  await expect(theirs).toBeVisible();
+  await mine.click();
+  await page.getByRole("radio", { name: "Gone" }).click();
+  await expect(theirs).toBeHidden({ timeout: 5000 });
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(theirs).toBeVisible({ timeout: 5000 });
+  await expect(theirs).toHaveText("Loquat kefir"); // no amount, no level, no question
+  await expect(mine).toHaveText("Loquat kefir");
+  expect(await stockOf(id)).toEqual([
+    { location: "fridge", amount: null, level: null },
+  ]);
+});
+
 test("Use soon: bought but not needed, then the oldest; Still there? for food nobody saw for a week", async ({
   page,
 }) => {
-  const pork = await food("Pork chops");
-  await food("Smoked trout", { seen: 4 });
-  await food("Baby spinach", { seen: 9 });
-  await food("Plum jam", { seen: 70, location: "cupboard" });
+  const rabbit = await food("Rabbit legs", { aisle: "meat_fish" });
+  await food("Smoked pike", { aisle: "meat_fish", seen: 4 });
+  await food("Baby sorrel", { aisle: "produce", seen: 9 });
+  await food("Loquat jam", { seen: 70, location: "cupboard" });
   const { data: own } = await db
     .from("households")
     .select("timezone")
@@ -181,8 +201,8 @@ test("Use soon: bought but not needed, then the oldest; Still there? for food no
     .insert({
       list_id: list.data,
       source: "plan",
-      product_id: pork,
-      label: "Pork chops",
+      product_id: rabbit,
+      label: "Rabbit legs",
       checked_at: new Date().toISOString(),
       bought_g: 500,
       need_g: 500,
@@ -191,26 +211,30 @@ test("Use soon: bought but not needed, then the oldest; Still there? for food no
 
   await page.goto("/home");
   const soon = page.getByRole("region", { name: "Use soon" });
-  await expect(soon.getByRole("button")).toHaveText([
-    "Pork chopsnot needed now",
-    "Baby spinachStill there?",
-    "Smoked trout4 days ago",
+  // The sample may have food to use soon, too. Only the order of ours counts.
+  const ours = /Rabbit legs|Baby sorrel|Smoked pike/;
+  await expect(soon.getByRole("button").filter({ hasText: ours })).toHaveText([
+    "Rabbit legsnot needed now",
+    "Baby sorrelStill there?",
+    "Smoked pike4 days ago",
   ]);
   await expect(
     page.getByRole("region", { name: "Cupboard" }).getByRole("button", {
-      name: "Plum jam",
+      name: "Loquat jam",
     }),
-  ).toHaveText("Plum jamStill there?");
-  await expect(page.getByRole("button", { name: "Pork chops" })).toHaveCount(1);
+  ).toHaveText("Loquat jamStill there?");
+  await expect(page.getByRole("button", { name: "Rabbit legs" })).toHaveCount(
+    1,
+  );
   await checkLook(page);
 
-  await soon.getByRole("button", { name: "Baby spinach" }).click();
+  await soon.getByRole("button", { name: "Baby sorrel" }).click();
   await page.getByRole("radio", { name: "Plenty" }).click();
   await expect(
     page
       .getByRole("region", { name: "Fridge" })
-      .getByRole("button", { name: "Baby spinach" }),
-  ).toHaveText("Baby spinach");
+      .getByRole("button", { name: "Baby sorrel" }),
+  ).toHaveText("Baby sorrel");
 });
 
 // ---- typing food in -------------------------------------------------------------------------------------------------------
@@ -218,22 +242,25 @@ test("Use soon: bought but not needed, then the oldest; Still there? for food no
 test("adds a saved food by name, and Undo takes it out again", async ({
   page,
 }) => {
-  const id = await food("Apple juice", null);
+  const id = await food("Loquat juice", null);
   await page.goto("/home");
-  await page.getByRole("textbox", { name: "Add food" }).fill("apple juice");
+  await page.getByRole("textbox", { name: "Add food" }).fill("loquat juice");
   await page.keyboard.press("Enter");
-  await expect(page.getByText("Apple juice, in the fridge")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Apple juice" })).toBeVisible();
+  await expect(page.getByText("Loquat juice, in the fridge")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Loquat juice" }),
+  ).toBeVisible();
   await expect.poll(() => stockOf(id)).toMatchObject([{ location: "fridge" }]);
   await page.getByRole("button", { name: "Undo" }).click();
-  await expect(page.getByRole("button", { name: "Apple juice" })).toBeHidden();
+  await expect(page.getByRole("button", { name: "Loquat juice" })).toBeHidden();
   await expect.poll(() => stockOf(id)).toEqual([]);
 });
 
 test("a food typed in before the saved ones are loaded is not made twice", async ({
   page,
 }) => {
-  const id = await food("Apple juice", null);
+  const id = await food("Loquat juice", null);
+  await food("Loquat jam");
   let release = () => {};
   const loaded = new Promise<void>((done) => {
     release = done;
@@ -243,20 +270,20 @@ test("a food typed in before the saved ones are loaded is not made twice", async
     await route.continue();
   });
   await page.goto("/home");
-  await expect(page.getByRole("region", { name: "Fridge" })).toBeVisible();
-  await page.getByRole("textbox", { name: "Add food" }).fill("apple juice");
+  await expect(page.getByRole("button", { name: "Loquat jam" })).toBeVisible();
+  await page.getByRole("textbox", { name: "Add food" }).fill("loquat juice");
   await page.keyboard.press("Enter");
   await page.waitForTimeout(500);
   await expect(page.getByRole("dialog")).toHaveCount(0);
   release();
-  await expect(page.getByText("Apple juice, in the fridge")).toBeVisible();
+  await expect(page.getByText("Loquat juice, in the fridge")).toBeVisible();
   await expect.poll(() => stockOf(id)).toMatchObject([{ location: "fridge" }]);
 });
 
 test("Undo never removes food that was at home before, also when it was typed in too early", async ({
   page,
 }) => {
-  const id = await food("Apple juice");
+  const id = await food("Loquat juice");
   let release = () => {};
   const loaded = new Promise<void>((done) => {
     release = done;
@@ -268,41 +295,43 @@ test("Undo never removes food that was at home before, also when it was typed in
   const asked = page.waitForRequest("**/rest/v1/stock_items?*");
   await page.goto("/home");
   await asked;
-  await page.getByRole("textbox", { name: "Add food" }).fill("apple juice");
+  await page.getByRole("textbox", { name: "Add food" }).fill("loquat juice");
   await page.keyboard.press("Enter");
   await page.waitForTimeout(500);
   release();
-  await expect(page.getByText("Apple juice, in the fridge")).toBeVisible();
+  await expect(page.getByText("Loquat juice, in the fridge")).toBeVisible();
   const undone = page.waitForResponse("**/rpc/restore_stock");
   await page.getByRole("button", { name: "Undo" }).click();
   await undone;
   expect(await stockOf(id)).toMatchObject([{ location: "fridge" }]);
-  await expect(page.getByRole("button", { name: "Apple juice" })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Loquat juice" }),
+  ).toBeVisible();
 });
 
 test("offers similar foods, or makes a new one in the place that is tapped", async ({
   page,
 }) => {
-  await food("Kimchi", null);
+  await food("Salsify", null);
   await page.goto("/home");
-  await page.getByRole("textbox", { name: "Add food" }).fill("red kimchi");
+  await page.getByRole("textbox", { name: "Add food" }).fill("red salsify");
   await page.keyboard.press("Enter");
-  const sheet = page.getByRole("dialog", { name: "Red kimchi" });
+  const sheet = page.getByRole("dialog", { name: "Red salsify" });
   await expect(
-    sheet.getByRole("button", { name: "Kimchi", exact: true }),
+    sheet.getByRole("button", { name: "Salsify", exact: true }),
   ).toBeVisible();
   await checkLook(page);
   await sheet.getByRole("button", { name: "In the freezer" }).click();
   await expect(
     page
       .getByRole("region", { name: "Freezer" })
-      .getByRole("button", { name: "Red kimchi" }),
+      .getByRole("button", { name: "Red salsify" }),
   ).toBeVisible();
   const made = () =>
     db
       .from("products")
       .select("nutrition_source, stock_items(location)")
-      .eq("name", "Red kimchi")
+      .eq("name", "Red salsify")
       .throwOnError();
   await expect
     .poll(async () => (await made()).data)
@@ -316,7 +345,7 @@ test("offers similar foods, or makes a new one in the place that is tapped", asy
 test("when the first load fails, the page says so and tries again", async ({
   page,
 }) => {
-  const id = await food("Kimchi");
+  const id = await food("Salsify");
   const refuse = (route: import("@playwright/test").Route) =>
     route.fulfill({ status: 500, json: { message: "down" } });
   for (const path of ["/home", `/home/${id}`]) {
@@ -330,7 +359,7 @@ test("when the first load fails, the page says so and tries again", async ({
     await page.unroute("**/rest/v1/stock_items*", refuse);
     await page.getByRole("button", { name: "Try again" }).click();
     await expect(page.getByText("No connection.")).toBeHidden();
-    await expect(page.getByText("Kimchi").first()).toBeVisible();
+    await expect(page.getByText("Salsify").first()).toBeVisible();
   }
 });
 
@@ -348,11 +377,11 @@ emptyTest("an empty kitchen has one line and its button", async ({ page }) => {
 test("one food: name, usual shop, usual place, Always keep, how much", async ({
   page,
 }) => {
-  const id = await food("Kimchi", { level: "half" });
+  const id = await food("Salsify", { level: "half" });
   await page.goto("/home");
-  await page.getByRole("button", { name: "Kimchi" }).click();
+  await page.getByRole("button", { name: "Salsify" }).click();
   await page.getByRole("link", { name: "About this food" }).click();
-  await expect(page.getByRole("heading", { name: "Kimchi" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Salsify" })).toBeVisible();
   await expect(page.getByText("In the fridge")).toBeVisible();
   await expect(page.getByText("seen today")).toBeVisible();
   await checkLook(page);
@@ -374,9 +403,11 @@ test("one food: name, usual shop, usual place, Always keep, how much", async ({
 
   await page.getByRole("button", { name: "Rename" }).click();
   await checkLook(page);
-  await page.getByRole("textbox", { name: "Name" }).fill("Red kimchi");
+  await page.getByRole("textbox", { name: "Name" }).fill("Red salsify");
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("heading", { name: "Red kimchi" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Red salsify" }),
+  ).toBeVisible();
 
   await expect
     .poll(
@@ -392,24 +423,24 @@ test("one food: name, usual shop, usual place, Always keep, how much", async ({
         ).data[0],
     )
     .toEqual({
-      name: "Red kimchi",
+      name: "Red salsify",
       location: "freezer",
       is_staple: true,
       stock_items: [{ location: "freezer", level: "half" }],
       product_stores: [{ stores: { name: "Costco" } }],
-      product_aliases: [{ alias: "kimchi" }],
+      product_aliases: [{ alias: "salsify" }],
     });
 
   // Back on the list the sheet is closed, and the new name is there.
   await page.getByRole("link", { name: "Back" }).click();
-  await expect(page.getByRole("button", { name: "Red kimchi" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Red salsify" })).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
 test("Always keep on food that is gone does not bring it back", async ({
   page,
 }) => {
-  const id = await food("Kimchi", { amount: 0, unit: "g" });
+  const id = await food("Salsify", { amount: 0, unit: "g" });
   await page.goto(`/home/${id}`);
   await expect(page.getByText("Not at home")).toBeVisible();
   await page.getByRole("checkbox", { name: "Always keep" }).click();
@@ -833,39 +864,39 @@ const savedAs = async (name: string) =>
 test("the review asks first what it is unsure about, and saves food as there until a number is tapped", async ({
   page,
 }) => {
-  const kimchi = await food("Kimchi", null);
-  const eggs = await food("Duck eggs", null);
-  const trout = await food("Smoked trout", null);
+  const salsify = await food("Salsify", null);
+  const eggs = await food("Emu eggs", null);
+  const pike = await food("Smoked pike", null);
   const known = (productId: string, name: string) =>
     ({ kind: "existing", productId, name, how: "name" }) as const;
   const { id, photoIds } = await readImport(
     page,
     [
       seenFood({
-        draft: { name: "red cabbage", doubt: "identity" },
-        alternatives: [{ id: kimchi, name: "Kimchi" }],
+        draft: { name: "pink cabbage", doubt: "identity" },
+        alternatives: [{ id: salsify, name: "Salsify" }],
         needsLook: true,
         include: false,
       }),
       seenFood({
-        draft: { name: "cheese", doubt: "identity", photoNumbers: [2] },
+        draft: { name: "odd cheese", doubt: "identity", photoNumbers: [2] },
         needsLook: true,
         include: false,
       }),
-      seenFood({ draft: { name: "plum jam" } }),
-      seenFood({ draft: { name: "apple juice" } }),
+      seenFood({ draft: { name: "loquat jam" } }),
+      seenFood({ draft: { name: "loquat juice" } }),
       seenFood({
-        draft: { name: "duck eggs", count: 10, countOf: "piece" },
-        match: known(eggs, "Duck eggs"),
+        draft: { name: "emu eggs", count: 10, countOf: "piece" },
+        match: known(eggs, "Emu eggs"),
         suggested: { ...NOT_SAID, amount: 10, unit: "piece" },
       }),
       seenFood({
         draft: {
-          name: "smoked trout",
+          name: "smoked pike",
           doubt: "same_item_twice",
           photoNumbers: [1, 2],
         },
-        match: known(trout, "Smoked trout"),
+        match: known(pike, "Smoked pike"),
         seenCounts: [1, 2],
       }),
     ],
@@ -884,8 +915,8 @@ test("the review asks first what it is unsure about, and saves food as there unt
     )
     .toBeGreaterThan(0);
   const rows = page.locator("section .row, section .check");
-  await expect(rows.first()).toContainText("Red cabbage");
-  await expect(rows.nth(1)).toContainText("Cheese");
+  await expect(rows.first()).toContainText("Pink cabbage");
+  await expect(rows.nth(1)).toContainText("Odd cheese");
   await checkLook(page);
 
   await page.getByRole("button", { name: "Photo 2" }).click();
@@ -893,39 +924,39 @@ test("the review asks first what it is unsure about, and saves food as there unt
   await page.keyboard.press("Escape");
 
   // One of the similar foods they have.
-  await page.getByRole("button", { name: /Red cabbage/ }).click();
+  await page.getByRole("button", { name: /Pink cabbage/ }).click();
   await checkLook(page);
-  await page.getByRole("radio", { name: "Kimchi" }).click();
-  await expect(page.getByRole("checkbox", { name: "Kimchi" })).toBeChecked();
+  await page.getByRole("radio", { name: "Salsify" }).click();
+  await expect(page.getByRole("checkbox", { name: "Salsify" })).toBeChecked();
   // A number counts once it is tapped.
   await page.getByRole("button", { name: /10 left\?/ }).click();
-  await expect(page.getByRole("checkbox", { name: "Duck eggs" })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "Emu eggs" })).toBeChecked();
   // Not wanted.
-  await page.getByRole("checkbox", { name: /Apple juice/ }).click();
+  await page.getByRole("checkbox", { name: /Loquat juice/ }).click();
   // Two photos of it, and both packs are there.
-  await page.getByRole("button", { name: /Smoked trout/ }).click();
+  await page.getByRole("button", { name: /Smoked pike/ }).click();
   await checkLook(page);
   await page.getByRole("radio", { name: "More than one" }).click();
-  // The cheese stays without an answer.
+  // The odd cheese stays without an answer.
   await checkLook(page);
   await page.getByRole("button", { name: "Save" }).click();
   await page.waitForURL("**/home");
-  await expect(page.getByRole("button", { name: "Plum jam" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Loquat jam" })).toBeVisible();
 
   const there = { location: "fridge", amount: null, unit: null, level: null };
-  expect(await savedAs("Plum jam")).toMatchObject([{ stock_items: [there] }]);
-  // "red cabbage" was a guess, so it does not become another name of Kimchi.
-  expect(await savedAs("Kimchi")).toEqual([
-    { name: "Kimchi", stock_items: [there], product_aliases: [] },
+  expect(await savedAs("Loquat jam")).toMatchObject([{ stock_items: [there] }]);
+  // "pink cabbage" was a guess, so it does not become another name of Salsify.
+  expect(await savedAs("Salsify")).toEqual([
+    { name: "Salsify", stock_items: [there], product_aliases: [] },
   ]);
-  expect(await savedAs("Duck eggs")).toMatchObject([
+  expect(await savedAs("Emu eggs")).toMatchObject([
     { stock_items: [{ amount: 10, unit: "piece" }] },
   ]);
-  expect(await savedAs("Smoked trout")).toMatchObject([
+  expect(await savedAs("Smoked pike")).toMatchObject([
     { stock_items: [{ amount: 3, unit: "pack" }] },
   ]);
-  expect(await savedAs("Cheese")).toEqual([]);
-  expect(await savedAs("Apple juice")).toEqual([]);
+  expect(await savedAs("Odd cheese")).toEqual([]);
+  expect(await savedAs("Loquat juice")).toEqual([]);
   // The photos are deleted with the save.
   await expect
     .poll(async () => (await db.storage.from("imports").list(photoIds[0])).data)
@@ -937,16 +968,16 @@ test("another name for an unsure food, a failed save keeps the answers", async (
 }) => {
   const { id } = await readImport(page, [
     seenFood({
-      draft: { name: "cheese", doubt: "identity" },
+      draft: { name: "odd cheese", doubt: "identity" },
       needsLook: true,
       include: false,
     }),
   ]);
   await page.goto(reviewOf(id));
-  await page.getByRole("button", { name: /Cheese/ }).click();
-  await page.getByRole("textbox", { name: "Another name" }).fill("halloumi");
+  await page.getByRole("button", { name: /Odd cheese/ }).click();
+  await page.getByRole("textbox", { name: "Another name" }).fill("quarkling");
   await page.keyboard.press("Enter");
-  const row = page.getByRole("checkbox", { name: /Halloumi/ });
+  const row = page.getByRole("checkbox", { name: /Quarkling/ });
   await expect(row).toBeChecked();
 
   await page.route("**/rpc/save_import", (route) =>
@@ -955,12 +986,12 @@ test("another name for an unsure food, a failed save keeps the answers", async (
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("Not saved. Try again.")).toBeVisible();
   await expect(row).toBeChecked();
-  expect(await savedAs("Halloumi")).toEqual([]);
+  expect(await savedAs("Quarkling")).toEqual([]);
 
   await page.unroute("**/rpc/save_import");
   await page.getByRole("button", { name: "Save" }).click();
   await page.waitForURL("**/home");
-  expect(await savedAs("Halloumi")).toHaveLength(1);
+  expect(await savedAs("Quarkling")).toHaveLength(1);
 });
 
 test("photos without food lead to new ones", async ({ page }) => {

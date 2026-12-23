@@ -6,8 +6,8 @@ import {
   SOURCE_STRENGTH,
   type StockAmount,
 } from "@/domain/drafts";
+import { aliasKey, nameKey, scannedName } from "@/features/imports/alias";
 import { newFood } from "@/features/imports/food-facts";
-import { aliasKey, nameKey, scannedName } from "@/features/imports/match-food";
 import type { FoundItem } from "@/features/imports/stored-draft";
 import { capital, exactFood, type SavedFood } from "./foods";
 import { THERE } from "./stock";
