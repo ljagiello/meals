@@ -11,6 +11,8 @@ const fromStatus = (status: number | undefined): ImportErrorCode => {
   if (status === 402) return "budget_reached";
   if (status === 429) return "rate_limited";
   if (status === 408 || status === 504) return "timeout";
+  // Photos that are too much for one request, at the gateway or at the provider.
+  if (status === 413) return "too_long";
   if (status === 400 || status === 401 || status === 403 || status === 404)
     return "config";
   return status !== undefined && status >= 500 ? "provider_down" : "unknown";

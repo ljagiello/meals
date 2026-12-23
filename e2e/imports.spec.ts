@@ -574,6 +574,27 @@ test("a label of a food that has another name here", async ({
   expect(data).toEqual({ nutrition_source: "label", protein_g: 12 });
 });
 
+test("saved without an answer, the recipe goes on asking", async ({ page }) => {
+  await open(page, { from: "link", url: LINK });
+  await expect(review(page)).toHaveValue(TITLE);
+  await expect(page.getByText("How many?")).toHaveCount(1);
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}$/);
+  const asked = page.getByRole("link", { name: /How (many|much)\?/ });
+  await expect(asked).toHaveCount(1);
+  await look(page, "recipe-still-asks");
+  await page.reload();
+  await asked.click();
+  await page.getByRole("dialog").getByLabel("How much").fill("3");
+  await page.getByRole("dialog").getByLabel("How much").press("Enter");
+  await page.getByRole("button", { name: "Done" }).click();
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("heading", { name: TITLE })).toBeVisible();
+  await expect(asked).toHaveCount(0);
+  const lines = await savedLines();
+  expect(lines.filter((line) => line.grams === null)).toEqual([]);
+});
+
 /** An import that is read already, with what a model could have answered. */
 async function ready(
   page: Page,

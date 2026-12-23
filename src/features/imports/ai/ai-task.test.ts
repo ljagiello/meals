@@ -50,6 +50,7 @@ describe("what goes wrong", () => {
     [401, "authentication_error", "config", 1],
     [403, "forbidden", "config", 1],
     [400, "invalid_request_error", "config", 1],
+    [413, "AI_APICallError", "too_long", 1],
   ] as const)(
     "gateway %i %s is %s",
     async (status, type, code, calls) => {
