@@ -46,9 +46,10 @@ type Column =
   | "note"
   | "checked_at"
   | "checked_by"
-  | "is_needed";
+  | "is_needed"
+  | "amount_open";
 const COLUMNS =
-  "id, product_id, label, aisle, location, store_id, source, state, need_g, bought_g, before_g, pack_g, piece_g, density_g_per_ml, note, checked_at, checked_by, is_needed" as const;
+  "id, product_id, label, aisle, location, store_id, source, state, need_g, bought_g, before_g, pack_g, piece_g, density_g_per_ml, note, checked_at, checked_by, is_needed, amount_open" as const;
 const toLine = (row: Pick<LineRow, Column>): ShopLine => ({
   id: row.id,
   productId: row.product_id,
@@ -69,6 +70,7 @@ const toLine = (row: Pick<LineRow, Column>): ShopLine => ({
   checkedAt: row.checked_at,
   checkedBy: row.checked_by,
   isNeeded: row.is_needed ?? true,
+  amountOpen: row.amount_open ?? false,
 });
 
 /** The open list with its lines, and who was last in which shop. */

@@ -1,0 +1,273 @@
+// The shopping list and food whose amount nobody knows yet, on every migration in a throwaway Postgres 17. Run: pnpm test:db
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
+import { before, beforeEach, describe, test } from "node:test";
+import { PGlite } from "pglite17";
+
+const ME = randomUUID();
+const adult = randomUUID();
+const chicken = randomUUID();
+const carrots = randomUUID();
+const salt = randomUUID();
+
+type Row = Record<string, unknown>;
+let db: PGlite;
+let today: string;
+/** One call as a signed-in account, like the app does it. */
+const as = async (sql: string, ...params: unknown[]) => {
+  let rows: Row[] = [];
+  await db.transaction(async (tx) => {
+    await tx.query("select set_config('request.jwt.claims', $1, true)", [
+      JSON.stringify({ sub: ME, role: "authenticated" }),
+    ]);
+    await tx.query("set local role authenticated");
+    rows = (await tx.query<Row>(sql, params)).rows;
+  });
+  return rows;
+};
+
+/** Grams, "to taste", or an amount nobody knows. */
+type Amount = number | "to taste" | "open";
+const line = (food: string, amount: Amount) => ({
+  product_id: food,
+  grams: typeof amount === "number" ? amount : null,
+  quantity: typeof amount === "number" ? amount : null,
+  unit: typeof amount === "number" ? "g" : "to_taste",
+  amount_open: amount === "open",
+});
+/** A dish for one, planned for today. */
+const plan = async (slot: "lunch" | "dinner", foods: [string, Amount][]) => {
+  const dish = randomUUID();
+  const part = randomUUID();
+  await as("select save_recipe($1)", {
+    id: dish,
+    title: `Sample ${slot}`,
+    servings: 1,
+    slots: [slot],
+    steps: [],
+    components: [
+      {
+        id: part,
+        name: "All",
+        role: "mixed",
+        cooked_weight_g: 500,
+        ingredients: foods.map(([food, amount]) => line(food, amount)),
+      },
+    ],
+  });
+  const [answer] = await as("select save_plan($1) as said", [
+    {
+      id: randomUUID(),
+      date: today,
+      slot,
+      recipe_id: dish,
+      title: `Sample ${slot}`,
+      leftover_of: null,
+      is_pinned: false,
+      extra_servings: 0,
+      expected: null,
+      eaters: [{ eater_id: adult, status: "eating", estimate: null }],
+      components: [
+        {
+          position: 0,
+          recipe_component_id: part,
+          name: "All",
+          role: "mixed",
+          cooked_g: 500,
+          batch_factor: 1,
+          kcal: 100,
+          protein_g: 10,
+          carbs_g: 10,
+          fat_g: 2,
+          fiber_g: 0,
+          missing_count: 0,
+        },
+      ],
+      portions: [{ position: 0, eater_id: adult, grams: 500 }],
+      boosters: [],
+    },
+  ]);
+  assert.equal(answer?.said, "saved");
+  return { dish, part };
+};
+const list = async () => {
+  await as("select create_shopping_list($1::date[])", [today]);
+};
+/** What the phone reads. */
+const row = async (food: string) =>
+  (
+    await as(
+      `select id, state, need_g::float8 as need, bought_g::float8 as bought, amount_open as open, checked_at is not null as ticked
+       from shopping_lines where closed_at is null and product_id = $1`,
+      food,
+    )
+  )[0];
+const look = async (food: string) => {
+  const { id: _, ...rest } = (await row(food)) ?? {};
+  return rest;
+};
+const stock = async (food: string) =>
+  (
+    await as(
+      "select amount::float8 as amount, unit from stock_items where product_id = $1",
+      food,
+    )
+  )[0];
+const have = (food: string, amount: number) =>
+  as("select set_stock($1)", [
+    { product_id: food, location: "fridge", amount, unit: "g" },
+  ]);
+
+before(async () => {
+  db = new PGlite();
+  const sql = new URL("../../supabase/migrations/", import.meta.url);
+  await db.exec(readFileSync(new URL("shim.sql", import.meta.url), "utf8"));
+  await db.exec("create schema private");
+  for (const file of readdirSync(sql).sort())
+    if (file.endsWith(".sql") && !file.endsWith("_auth_gate.sql"))
+      await db.exec(readFileSync(new URL(file, sql), "utf8"));
+  await db.query("insert into auth.users values ($1)", [ME]);
+  await db.exec("set time zone 'UTC'; update households set timezone = 'UTC'");
+  await db.query(
+    "insert into household_members (household_id, user_id) select id, $1 from households",
+    [ME],
+  );
+  await as("insert into eaters (id, name) values ($1, 'Adult 1')", adult);
+  for (const [id, name, aisle] of [
+    [chicken, "Chicken", "meat_fish"],
+    [carrots, "Carrots", "produce"],
+    [salt, "Salt", "spices_sauces"],
+  ])
+    await as("select save_product($1)", {
+      id,
+      name,
+      aisle,
+      pack_g: 500,
+      nutrition_source: "missing",
+    });
+  today = String((await as("select private.today()::text as day"))[0]?.day);
+});
+
+beforeEach(async () => {
+  await db.exec(
+    "delete from shopping_lists; delete from stock_uses; delete from stock_items; delete from planned_meals; delete from recipes",
+  );
+});
+
+test("I already have this: an amount that is enough stays, however long ago it was counted", async () => {
+  await plan("dinner", [[chicken, 400]]);
+  await have(chicken, 2000);
+  await db.exec(
+    "update stock_items set last_seen_at = now() - interval '9 days', counted_at = now() - interval '9 days'",
+  );
+  await list();
+  const asked = await row(chicken);
+  assert.equal(asked?.state, "check");
+  await as("select answer_check($1, true, $2)", asked?.id, randomUUID());
+  assert.deepEqual(await look(chicken), {});
+  assert.deepEqual(await stock(chicken), { amount: 2000, unit: "g" });
+});
+
+describe("nobody knows how much a recipe takes", () => {
+  test("never recorded at home: to buy, without an amount; a pinch of something is still only maybe there", async () => {
+    await plan("dinner", [
+      [chicken, "open"],
+      [salt, "to taste"],
+    ]);
+    await list();
+    const nothing = { need: 0, bought: 0, ticked: false };
+    assert.deepEqual(await look(chicken), {
+      state: "buy",
+      open: true,
+      ...nothing,
+    });
+    assert.deepEqual(await look(salt), {
+      state: "check",
+      open: false,
+      ...nothing,
+    });
+  });
+
+  test("a tick brings some of it home, without a number; an untick takes it back", async () => {
+    await plan("dinner", [[chicken, "open"]]);
+    await list();
+    // As the phone sends it: 0 bought, because the line shows no amount.
+    const tick = async (on: boolean) =>
+      as("select check_item($1, $2, 0)", (await row(chicken))?.id, on);
+    await tick(true);
+    await tick(true);
+    await as("select sync_shopping_list()");
+    assert.deepEqual(await look(chicken), {
+      state: "buy",
+      need: 0,
+      bought: 0,
+      open: true,
+      ticked: true,
+    });
+    assert.deepEqual(await stock(chicken), { amount: null, unit: null });
+    await tick(false);
+    assert.equal((await look(chicken)).ticked, false);
+    assert.equal(await stock(chicken), undefined);
+  });
+
+  test("some is at home: asked once per list, and an answer can be taken back", async () => {
+    await plan("dinner", [[chicken, "open"]]);
+    await have(chicken, 300);
+    await list();
+    const asked = {
+      state: "check",
+      need: 0,
+      bought: 0,
+      open: true,
+      ticked: false,
+    };
+    assert.deepEqual(await look(chicken), asked);
+    const tap = randomUUID();
+    await as(
+      "select answer_check($1, true, $2)",
+      (await row(chicken))?.id,
+      tap,
+    );
+    await as("select sync_shopping_list()");
+    assert.deepEqual(await look(chicken), {});
+    assert.deepEqual(await stock(chicken), { amount: 300, unit: "g" });
+    await as("select undo_answer(null, $1)", tap);
+    assert.deepEqual(await look(chicken), asked);
+    await as(
+      "select answer_check($1, false, $2)",
+      (await row(chicken))?.id,
+      randomUUID(),
+    );
+    assert.equal((await look(chicken)).state, "buy");
+  });
+
+  test("another dish needs an amount of it: that amount, marked as not all", async () => {
+    await plan("lunch", [[carrots, 300]]);
+    await plan("dinner", [[carrots, "open"]]);
+    await list();
+    const { need, open } = await look(carrots);
+    assert.deepEqual({ need, open }, { need: 300, open: true });
+  });
+
+  test("the mark goes when somebody says how much, or when nobody eats the dish", async () => {
+    const { part } = await plan("dinner", [[chicken, "open"]]);
+    await have(chicken, 300);
+    await list();
+    await as(
+      "update recipe_ingredients set grams = 80, quantity = 80, unit = 'g', amount_open = false where component_id = $1",
+      part,
+    );
+    await as("select sync_shopping_list()");
+    assert.deepEqual(await look(chicken), {});
+    await as(
+      "update recipe_ingredients set grams = null, quantity = null, unit = 'to_taste', amount_open = true where component_id = $1",
+      part,
+    );
+    await as("select sync_shopping_list()");
+    assert.equal((await look(chicken)).open, true);
+    await as("update planned_meals set status = 'cancelled'");
+    await as("select sync_shopping_list()");
+    assert.deepEqual(await look(chicken), {});
+  });
+});

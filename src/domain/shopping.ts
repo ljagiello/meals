@@ -45,6 +45,8 @@ export const ShopLine = z.object({
   checkedAt: text.nullable(),
   checkedBy: text.nullable(),
   isNeeded: z.boolean(),
+  /** A recipe that needs it does not say how much. needG is only what the others need, often 0. */
+  amountOpen: z.boolean().default(false),
 });
 export type ShopLine = z.infer<typeof ShopLine>;
 const List = z.object({ id: text, dates: z.array(text), createdAt: text });
@@ -118,9 +120,10 @@ const oneDecimal = (n: number) => Math.round(n * 10) / 10;
  * 0 = bought, but nobody knows how much: no number is made up.
  */
 export function tickTotal(
-  l: Pick<ShopLine, "source" | "needG" | "boughtG" | "packG">,
+  l: Pick<ShopLine, "source" | "needG" | "boughtG" | "packG" | "amountOpen">,
 ): number {
-  if (l.source === "manual" && l.needG <= l.boughtG) return l.boughtG;
+  if ((l.source === "manual" || l.amountOpen) && l.needG <= l.boughtG)
+    return l.boughtG;
   const missing = Math.max(0, l.needG - l.boughtG);
   return oneDecimal(l.boughtG + buyAmount(missing, l.packG));
 }
@@ -129,9 +132,16 @@ export function tickTotal(
 export function restToFreeze(
   l: Pick<
     ShopLine,
-    "source" | "needG" | "boughtG" | "packG" | "aisle" | "location"
+    | "source"
+    | "needG"
+    | "boughtG"
+    | "packG"
+    | "aisle"
+    | "location"
+    | "amountOpen"
   >,
 ): number {
+  if (l.amountOpen) return 0; // nobody knows what is left over
   if (l.location === "freezer") return 0;
   if (l.aisle !== "meat_fish" && l.aisle !== "bakery") return 0;
   const total = tickTotal(l);
@@ -228,6 +238,12 @@ export function amountText(l: ShopLine): string {
         : tickTotal(l) - l.boughtG;
   return g > 0 ? shelfText(l, g) : "";
 }
+
+/** "3 lb" is not all of it: another dish needs some, too, and nobody knows how much. */
+export const isAtLeast = (l: ShopLine): boolean =>
+  l.amountOpen &&
+  ["open", "check"].includes(lineView(l)) &&
+  amountText(l) !== "";
 
 /** The name next to it: "1" and "Lemon", "2" and "Lemons". A bunch is one, what is in it is not: "1" and "Chives". */
 export function nameText(l: ShopLine): string {
@@ -477,6 +493,7 @@ export function applyChange(
                 checkedAt: null,
                 checkedBy: null,
                 isNeeded: true,
+                amountOpen: false,
               },
             ],
           };

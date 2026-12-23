@@ -242,7 +242,7 @@ begin
   select * into i from public.shopping_items where id = p_item_id for update;
   if not found or i.product_id is null or i.checked_at is not null then return null; end if;
   v_before := jsonb_build_object('product_id', i.product_id, 'stock', private.stock_rows(i.product_id));
-  select s.location, s.est_g, s.is_low or s.est_g = 0 into v_loc, v_est, v_low from public.stock_amounts s where s.product_id = i.product_id order by s.est_g desc nulls last limit 1;
+  select s.location, s.est_g, coalesce(s.is_low or s.est_g = 0, false) into v_loc, v_est, v_low from public.stock_amounts s where s.product_id = i.product_id order by s.est_g desc nulls last limit 1;
   if v_loc is null then select p.location into v_loc from public.products p where p.id = i.product_id; end if;
   insert into public.stock_items (product_id, location) values (i.product_id, v_loc) on conflict (product_id, location) do nothing;
   if p_enough then

@@ -6,6 +6,7 @@ import {
   amountText,
   daysText,
   groupLines,
+  isAtLeast,
   likelyShop,
   lineView,
   nameOf,
@@ -217,8 +218,10 @@ export function ShoppingScreen() {
                         ? "not sent"
                         : lineView(line) === "open_more"
                           ? "more"
-                          : line.checkedBy !== userId &&
-                            nameOf(line.checkedBy, eaters)
+                          : isAtLeast(line)
+                            ? "or more"
+                            : line.checkedBy !== userId &&
+                              nameOf(line.checkedBy, eaters)
                     }
                   >
                     {nameText(line)}
@@ -236,6 +239,7 @@ export function ShoppingScreen() {
             <Row
               key={line.id}
               left={amountText(line)}
+              note={isAtLeast(line) && "or more"}
               action={edit ? "Move" : "Buy"}
               onClick={() => (edit ? setLineId(line.id) : answer(line, false))}
             >

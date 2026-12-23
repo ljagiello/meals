@@ -6,6 +6,7 @@ import {
   type Change,
   daysText,
   groupLines,
+  isAtLeast,
   likelyShop,
   lineView,
   nameOf,
@@ -37,6 +38,7 @@ const line = (o: Partial<ShopLine> = {}): ShopLine => ({
   checkedAt: null,
   checkedBy: null,
   isNeeded: true,
+  amountOpen: false,
   ...o,
 });
 const produce = { aisle: "produce", packG: null };
@@ -210,8 +212,31 @@ test("a tick carries the total, in whole packs", () => {
   expect(tickTotal(line({ source: "manual", needG: 0 }))).toBe(0);
 });
 
+test("nobody said how much a recipe takes: no amount is made up, on the row or by the tick", () => {
+  const open = line({ needG: 0, amountOpen: true });
+  expect(amountText(open)).toBe("");
+  expect(isAtLeast(open)).toBe(false);
+  expect(tickTotal(open)).toBe(0);
+  const ticked = line({ needG: 0, amountOpen: true, checkedAt: "x" });
+  expect(lineView(ticked)).toBe("done");
+  expect(amountText(ticked)).toBe("");
+  // Another dish needs 500 g of it: that much is known, and it is not all.
+  const more = line({ amountOpen: true });
+  expect(amountText(more)).toBe("1.5 lb");
+  expect(isAtLeast(more)).toBe(true);
+  expect(tickTotal(more)).toBe(680);
+  expect(isAtLeast({ ...more, boughtG: 680, checkedAt: "x" })).toBe(false);
+  expect(isAtLeast(line())).toBe(false);
+  // "To taste" is another matter: a jar of it is what one buys.
+  expect(amountText(line({ needG: 0, packG: 70 }))).toBe("2 oz");
+});
+
 test("asks to freeze the rest only for a pack much bigger than needed", () => {
   expect(restToFreeze(line({ needG: 900, packG: 2720 }))).toBe(1820);
+  // Another dish takes some of it, too, and nobody knows how much.
+  expect(
+    restToFreeze(line({ needG: 900, packG: 2720, amountOpen: true })),
+  ).toBe(0);
   expect(restToFreeze(line())).toBe(0);
   const big = { needG: 900, packG: 2720 };
   expect(restToFreeze(line({ ...big, location: "freezer" }))).toBe(0);

@@ -611,6 +611,83 @@ test("I already have this, Buy, and their Undo", async ({ page }) => {
   await expect(box(page, meat)).toHaveCount(1);
 });
 
+test('nobody said how much a recipe takes: no amount, or the other dish\'s with "or more"', async ({
+  page,
+}) => {
+  const { meat } = foods;
+  await makeList();
+  const { data: uses } = await a
+    .from("recipe_ingredients")
+    .select("component_id, position, product_id, grams, quantity, unit")
+    .not("grams", "is", null)
+    .throwOnError();
+  const { data: lines } = await a
+    .from("shopping_lines")
+    .select("product_id, label")
+    .is("closed_at", null)
+    .eq("state", "buy")
+    .eq("aisle", "produce")
+    .throwOnError();
+  const usesOf = (id: string | null) =>
+    uses.filter(({ product_id }) => product_id === id);
+  const shared = lines.find((line) => usesOf(line.product_id).length > 1);
+  const [oneOfTwo] = usesOf(shared?.product_id ?? null);
+  if (!shared || !oneOfTwo) throw new Error("No vegetable in two recipes");
+  const asked = [...usesOf(meat.id), oneOfTwo];
+  const write = async (
+    { component_id, position }: (typeof uses)[number],
+    amount: {
+      grams: number | null;
+      quantity: number | null;
+      unit: string;
+      amount_open: boolean;
+    },
+  ) =>
+    a
+      .from("recipe_ingredients")
+      .update(amount)
+      .match({ component_id, position })
+      .throwOnError();
+  try {
+    for (const use of asked)
+      await write(use, {
+        grams: null,
+        quantity: null,
+        unit: "to_taste",
+        amount_open: true,
+      });
+    await a.rpc("sync_shopping_list").throwOnError();
+    await open(page);
+    const left = (what: Food | string) => box(page, what).locator(".left");
+    await expect(left(meat)).toHaveText("");
+    await expect(box(page, meat)).not.toContainText("or more");
+    await expect(left(shared.label)).not.toHaveText("");
+    await expect(box(page, shared.label)).toContainText("or more");
+    await checkLook(page);
+
+    await box(page, meat).click();
+    await expect(box(page, meat)).toBeChecked();
+    await expect(left(meat)).toHaveText("");
+    await expect(page.getByText("Freeze the rest?")).toHaveCount(0);
+    await expect.poll(() => stockOf(meat.id)).toBe("some");
+    await page.waitForTimeout(600); // sooner it is a double tap, and that is one
+    await box(page, meat).click();
+    await expect.poll(() => stockOf(meat.id)).toBe("none");
+
+    await page.getByRole("button", { name: "Edit" }).click();
+    await button(page, meat).click();
+    await page.getByRole("button", { name: "I already have this" }).click();
+    await page.getByRole("button", { name: "Done" }).click();
+    await expect.poll(async () => (await lineOf(meat)) === null).toBe(true);
+    await expect(box(page, meat)).toHaveCount(0);
+  } finally {
+    for (const use of asked) {
+      const { grams, quantity, unit } = use;
+      await write(use, { grams, quantity, unit, amount_open: false });
+    }
+  }
+});
+
 test("hand-written things: added, removed, undone, and taken to the next list", async ({
   page,
   secondPhone,
