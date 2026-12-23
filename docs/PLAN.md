@@ -4,7 +4,7 @@ A private website where Lukasz and Ewa plan the next few days of meals for thems
 
 **Nutrition works like analytics on a website.** The app collects it quietly while you plan, cook and eat, and sets each person's portion in the background. You look at it when you want to, on its own page. It never warns, scores or asks you to log anything.
 
-Nothing is built yet. This plan combines five reports and tested starter code. The layout is one clickable page with made-up data: download the file and open it in a browser.
+This is the plan the first version is built from; it combines five reports. The code is in this repo ([README](../README.md)), and it is not online yet ([steps](setup/README.md)). The layout is one clickable page with made-up data: download the file and open it in a browser.
 
 | What | Where |
 |---|---|
@@ -15,7 +15,8 @@ Nothing is built yet. This plan combines five reports and tested starter code. T
 | Clickable layout | [`plan/layout/index.html`](plan/layout/index.html) |
 | Screens, wording, tap limits | [`plan/reports/ux.md`](plan/reports/ux.md) |
 | Decisions where the reports disagreed | [`plan/DECISIONS.md`](plan/DECISIONS.md) |
-| Starter code | [`plan/starter/`](plan/starter/) |
+| The code, and how to try it | [`README.md`](../README.md) |
+| Putting it online | [`setup/README.md`](setup/README.md) |
 
 Where a report and this plan differ, this plan wins, then `DECISIONS.md`.
 
@@ -95,19 +96,18 @@ The weakest number is how much food weighs after cooking. Weighing the pot once 
 Each step depends on the one before it. A step is done when its gate passes. **You can use the app every day after step 4.**
 
 ### Step 1: Project and automatic checks
-- Start from `starter/app`: exact versions, Node 26, `dependabot.yml` and the CI `check` job in the first commit.
-- Move the starter code to its final place and delete `docs/plan/starter` in the same commit. Otherwise the checks and Dependabot also pick up the old copies.
+- Exact versions, Node 26, `dependabot.yml` and the CI `check` job in the first commit.
 - `vercel.json`: region `sfo1`, previews off. `next.config.ts`: `allowedDevOrigins: ['127.0.0.1']`.
 - Repo settings: push protection on, approval for outside contributors, `main` protected with 0 approvals.
-- Rerun the starter's checks with the three packages that were less than a day old during planning: `ai` 7.1.17, `@ai-sdk/react` 4.0.213 and `@supabase/supabase-js` 2.121.0.
+- Rerun the checks with the three packages that were less than a day old during planning: `ai` 7.1.17, `@ai-sdk/react` 4.0.213 and `@supabase/supabase-js` 2.121.0.
 
 **Gate:** `check` passes on GitHub, and the first Dependabot run succeeds. A known bug with pnpm 12 could stop it; the fallback is in `stack.md` section 7.
 
 ### Step 2: Database, login and first use
-- Migrations in this order: login gate, schema, photo storage, photo clean-up, export and deletion, and last the household (`10_household.sql`), which also adds the four stores.
+- Migrations in this order: login gate, schema, photo storage, photo clean-up, export and deletion, and last the household, which also adds the four stores.
 - Login, callback and the "This account isn't set up yet" page.
 - Deleting a person: call `settle_past_meals()` first, or food that only they ate stays in the kitchen numbers for good. Deleting history before a date also ends usual meals before that date, so the deleted days stay empty (`infra.md`).
-- Account setup by Lukasz: the 15 steps in `infra.md` section 7.
+- Account setup by Lukasz: the 15 steps in [`setup/README.md`](setup/README.md).
 - The layout's colors, three text sizes and one shared row, so every later screen uses them (`ux.md` section 1).
 - First-use screens: names and who usually eats which meal. Targets start at 2,000 kcal and 100 g protein for Lukasz and Ewa and can wait. Filip has no default; Lukasz enters his.
 - CI jobs `database` and `e2e`. They have never run, because they need Docker.

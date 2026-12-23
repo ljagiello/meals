@@ -1,36 +1,65 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Meals
 
-## Getting Started
+A private website where Lukasz and Ewa plan meals for themselves and Filip: what's for dinner, what comes next, what to buy and what is at home. It is made for two phones that see each other's changes at once. Nutrition is collected quietly in the background and has its own page.
 
-First, run the development server:
+Only the people of one household can sign in. The code is public; the data, the addresses and all keys are not in here.
+
+## Try it
+
+You need [pnpm](https://pnpm.io/installation) and [Docker Desktop](https://www.docker.com/products/docker-desktop/), opened.
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+pnpm install
+pnpm demo
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Then open the address it prints. You are signed in as "Adult 1" of a sample household, on this computer only: no Google account, no keys, nothing leaves it. Photos and links get fixed sample answers instead of AI.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Work on it
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+What `pnpm demo` does, one step at a time:
 
-## Learn More
+```bash
+pnpm db:start                                 # the local Supabase, in Docker
+scripts/local-env.sh                          # writes its address and keys to files that git ignores
+pnpm exec node tests/support/fill.ts sample   # sample people, food and meals
+pnpm dev                                      # the app, http://127.0.0.1:3000
+pnpm exec node scripts/sign-in.ts             # in a second terminal, then open http://127.0.0.1:3999/?as=sample.1
+```
 
-To learn more about Next.js, take a look at the following resources:
+Use `127.0.0.1`, not `localhost`: the session belongs to that address. `?as=sample.2` is the other adult; open it in a private window to see two phones. `?as=setup.1` is a household where nobody has a name yet.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+| Check | What it covers | Needs |
+|---|---|---|
+| `pnpm lint` | Style and common mistakes | |
+| `pnpm typecheck` | Types | |
+| `pnpm test` | Logic and components | |
+| `pnpm test:db` | Every migration, database function and access rule, on Postgres 17 and 19 inside Node | |
+| `pnpm supabase test db` | No table, view or function is open to a visitor | `pnpm db:start` |
+| `pnpm test:e2e` | The screens on a phone-sized browser, two phones at once, who gets in | the five steps above, and Chrome |
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+GitHub runs all of them on every pull request, without any secret (`.github/workflows/ci.yml`).
 
-## Deploy on Vercel
+## Change the database
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+A change is a new file in `supabase/migrations`; files that are on `main` never change. Then:
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```bash
+pnpm db:reset        # builds the local database again; run fill.ts afterwards
+pnpm db:types        # the types that the app uses
+pnpm test:db
+```
+
+## Where things are
+
+| | |
+|---|---|
+| `src/app` | Addresses of the pages; thin |
+| `src/features` | One folder per area: screens, reads and writes, and their tests |
+| `src/domain` | Portions, amounts, shapes; no React, no database |
+| `src/ui` | The few parts that every screen is made of |
+| `supabase` | Migrations, local settings, sample accounts |
+| `tests`, `e2e` | Database tests and browser tests |
+| [`docs/PLAN.md`](docs/PLAN.md) | What the app does and why it is built this way |
+| [`docs/setup`](docs/setup/README.md) | Putting it online, step by step |
+| [`AGENTS.md`](AGENTS.md) | Rules for everyone who changes the code |
