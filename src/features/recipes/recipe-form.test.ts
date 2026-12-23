@@ -1,7 +1,8 @@
 import { expect, test } from "vitest";
-import { parseLine } from "./amounts";
+import { minutesIn, parseLine } from "./amounts";
 import {
   addLine,
+  changeLine,
   changePart,
   emptyRecipe,
   type FormFood,
@@ -32,6 +33,8 @@ test.each([
   ["1.25 lb ground beef", 1.25, "lb", "Ground beef", null],
   ["2 garlic cloves", 2, "piece", "Garlic cloves", null],
   ["3 cloves garlic", 3, "clove", "Garlic", null],
+  ["can of 7 up", null, "to_taste", "Can of 7 up", null],
+  ["200 g", 200, "g", "", null],
 ])("typed: %s", (text, quantity, unit, name, preparation) => {
   expect(parseLine(text)).toEqual({ quantity, unit, name, preparation });
 });
@@ -184,4 +187,68 @@ test("saved foods: the start of a word counts, the start of the name first", () 
     foodsLike(foods, text).map(({ name }) => name);
   expect(names("ric")).toEqual(["Rice", "Rice noodles", "Brown rice"]);
   expect(names("r")).toEqual([]);
+});
+
+test("an amount without a food adds nothing", () => {
+  const [part] = emptyRecipe("x").components;
+  if (!part) throw new Error("no part");
+  expect(addLine(part, parseLine("200 g"), [])).toBe(part);
+});
+
+test("a changed line: the grams follow, the question is answered", () => {
+  const onions = formIngredient({
+    food: food("Onions"),
+    quantity: 2,
+    unit: "piece",
+    gramsPerUnit: 150,
+    question: "How many?",
+  });
+  const three = changeLine(onions, { quantity: 3 });
+  expect(three).toMatchObject({ grams: 450, question: null, key: onions.key });
+  // Emptied while typing, then filled again: the guess is still known.
+  const again = changeLine(changeLine(onions, { quantity: null }), {
+    quantity: 4,
+  });
+  expect(again.grams).toBe(600);
+  expect(changeLine(three, { gramsPerUnit: 120 }).grams).toBe(360);
+  // 150 g was one onion, not one clove and not one leek.
+  expect(changeLine(three, { unit: "clove" }).grams).toBe(15);
+  expect(changeLine(three, { food: food("Leeks") }).grams).toBe(300);
+});
+
+test("new words leave the weight of an imported line alone", () => {
+  const line = {
+    ...formIngredient({ food: food("Rice"), quantity: 1, unit: "cup" }),
+    grams: 185,
+  };
+  expect(changeLine(line, { preparation: "rinsed" }).grams).toBe(185);
+});
+
+test("a line that lost its amount is saved as to taste", () => {
+  const form = withLines("Rice");
+  const [part] = form.components;
+  if (!part) throw new Error("no part");
+  const { recipe } = toRecipe(
+    changePart(form, part.id, (old) => ({
+      ...old,
+      ingredients: old.ingredients.map((line) =>
+        changeLine(line, { quantity: null }),
+      ),
+    })),
+  );
+  expect(recipe.components[0]?.ingredients[0]).toMatchObject({
+    grams: null,
+    quantity: null,
+    unit: "to_taste",
+  });
+});
+
+test.each([
+  ["Simmer for 10 to 12 minutes.", 10],
+  ["Bake 1 1/2 hours.", 90],
+  ["A 5-minute rest", 5],
+  ["Add 2 minced onions", null],
+  ["Chop the onions", null],
+])("the timer of %s", (text, minutes) => {
+  expect(minutesIn(text)).toBe(minutes);
 });

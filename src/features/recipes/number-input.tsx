@@ -12,13 +12,14 @@ export function NumberInput({
 }: {
   label: string;
   value: number | null;
-  /** Stands behind the number while nobody is typing. */
+  /** Stands behind the number. */
   unit?: string;
   onChange: (value: number | null) => void;
 }) {
   /** null = nobody is typing. */
   const [text, setText] = useState<string | null>(null);
-  const shown = value === null ? "" : amountText(value, "piece");
+  const shown =
+    value === null ? "" : `${amountText(value, "piece")} ${unit}`.trim();
   return (
     <input
       className="h-11 w-15 flex-none text-right text-accent tabular-nums placeholder:text-accent"
@@ -27,7 +28,7 @@ export function NumberInput({
       autoComplete="off"
       aria-label={label}
       placeholder="–"
-      value={text ?? `${shown} ${shown ? unit : ""}`.trim()}
+      value={text ?? shown}
       onFocus={(event) => {
         setText(shown);
         const input = event.currentTarget;
@@ -37,7 +38,7 @@ export function NumberInput({
       onChange={(event) => {
         const next = event.currentTarget.value;
         setText(next);
-        const number = parseNumber(next);
+        const number = parseNumber(next.replace(/\p{L}/gu, ""));
         onChange(Number.isFinite(number) && number > 0 ? number : null);
       }}
       onKeyDown={(event) => {

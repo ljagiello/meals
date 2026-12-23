@@ -1,0 +1,604 @@
+import { randomUUID } from "node:crypto";
+import type { Page } from "@playwright/test";
+import { type ProductInput, RecipeInput } from "../src/domain/drafts";
+import { PlannedMealInput } from "../src/domain/plan";
+import { mealJson, productJson, recipeJson } from "../src/domain/rpc";
+import { newFood } from "../src/features/imports/food-facts";
+import { todayIn } from "../src/lib/dates";
+import { type Client, signIn } from "../tests/support/local";
+import { checkLook } from "./look";
+import { expect, signedInTest } from "./test";
+
+// A dish of its own on tonight's dinner of the household "cook": three timed steps, amounts in the texts, and Adult 2 is out.
+const test = signedInTest("cook");
+const recipesTest = signedInTest("recipes");
+const emptyTest = signedInTest("empty", { food: false });
+
+const TITLE = "Coconut peas with rice";
+const FOODS = ["Jasmine rice", "Coconut milk", "Snap peas", "Kefir"] as const;
+
+let db: Client;
+let dish: { recipe: string; meal: string; rice: string };
+
+const save = async (client: Client, food: ProductInput) => {
+  await client.rpc("save_product", { p: productJson(food) }).throwOnError();
+  return food.id;
+};
+
+async function tonight(client: Client) {
+  const date = todayIn("America/Los_Angeles");
+  // What a stopped run left behind.
+  await client
+    .from("planned_meals")
+    .delete()
+    .eq("date", date)
+    .eq("slot", "dinner")
+    .throwOnError();
+  await client.from("recipes").delete().eq("title", TITLE).throwOnError();
+  await client
+    .from("products")
+    .delete()
+    .in("name", [...FOODS])
+    .throwOnError();
+  const ids: Record<(typeof FOODS)[number], string> = {
+    "Jasmine rice": randomUUID(),
+    "Coconut milk": randomUUID(),
+    "Snap peas": randomUUID(),
+    Kefir: randomUUID(),
+  };
+  for (const name of FOODS)
+    await save(client, {
+      ...newFood({ id: ids[name], name }),
+      measures:
+        name === "Kefir"
+          ? [{ unit: "glass", grams: 250, source: "reference" }]
+          : [],
+    });
+  const recipe = randomUUID();
+  const rice = randomUUID();
+  const sauce = randomUUID();
+  const line = (name: (typeof FOODS)[number], quantity: number) => ({
+    productId: ids[name],
+    grams: quantity,
+    quantity,
+    unit: name === "Coconut milk" ? "ml" : "g",
+    gramsSource: "exact",
+    preparation: null,
+    optional: false,
+  });
+  const part = { cookedWeightG: null };
+  await client
+    .rpc("save_recipe", {
+      p: recipeJson(
+        RecipeInput.parse({
+          id: recipe,
+          title: TITLE,
+          shortTitle: "Coconut peas",
+          servings: 3,
+          totalMinutes: 25,
+          slots: ["dinner"],
+          tags: [],
+          components: [
+            {
+              ...part,
+              id: rice,
+              name: "Rice",
+              role: "carb",
+              ingredients: [line("Jasmine rice", 300)],
+            },
+            {
+              ...part,
+              id: sauce,
+              name: "Peas",
+              role: "mixed",
+              ingredients: [line("Coconut milk", 400), line("Snap peas", 200)],
+            },
+          ],
+          steps: [
+            {
+              title: "Cook the rice",
+              text: "Rinse 300 g jasmine rice. Bring to a boil with 2 cups of water, then cook for 12 minutes.",
+              minutes: 12,
+            },
+            {
+              title: "Heat the milk",
+              text: "Pour 400 ml coconut milk into a wide pan and simmer.",
+              minutes: 8,
+            },
+            {
+              title: "Add the peas",
+              text: "Stir in the snap peas.",
+              minutes: 3,
+            },
+          ],
+          sourceType: "manual",
+          sourceUrl: null,
+          sourceSite: null,
+          statedPerServing: [],
+          photoId: null,
+          importId: null,
+        }),
+      ),
+    })
+    .throwOnError();
+  const { data: eaters } = await client
+    .from("eaters")
+    .select("id, name")
+    .throwOnError();
+  const eater = (name: string) =>
+    eaters.find((one) => one.name === name)?.id ?? "";
+  const meal = randomUUID();
+  const cooked = (
+    id: string,
+    name: string,
+    position: number,
+    batchFactor: number,
+    cookedG: number,
+  ) => ({
+    recipeComponentId: id,
+    position,
+    name,
+    role: "mixed",
+    batchFactor,
+    cookedG,
+    cookedGMeasured: false,
+    kcal: 100,
+    proteinG: 5,
+    carbsG: 15,
+    fatG: 2,
+    fiberG: 1,
+    fiberPartial: false,
+    missingCount: 0,
+  });
+  const portion = (position: number, name: string, grams: number) => ({
+    position,
+    eaterId: eater(name),
+    grams,
+    isLocked: false,
+  });
+  const { data: answer } = await client
+    .rpc("save_plan", {
+      p_meals: [
+        mealJson(
+          PlannedMealInput.parse({
+            id: meal,
+            date,
+            slot: "dinner",
+            recipeId: recipe,
+            title: "Coconut peas",
+            leftoverOf: null,
+            isPinned: false,
+            extraServings: 0,
+            expected: null,
+            eaters: ["Adult 1", "Adult 2", "Teen"].map((name) => ({
+              eaterId: eater(name),
+              status: name === "Adult 2" ? "away" : "eating",
+              estimate: null,
+            })),
+            // Half of the rice, half as much again of the peas.
+            components: [
+              cooked(rice, "Rice", 0, 0.5, 450),
+              cooked(sauce, "Peas", 1, 1.5, 900),
+            ],
+            portions: [
+              portion(0, "Adult 1", 150),
+              portion(0, "Teen", 300),
+              portion(1, "Adult 1", 412),
+              portion(1, "Teen", 488),
+            ],
+            boosters: [
+              { eaterId: eater("Teen"), productId: ids.Kefir, grams: 250 },
+            ],
+          }),
+        ),
+      ],
+    })
+    .throwOnError();
+  expect(answer).toBe("saved");
+  return { recipe, meal, rice };
+}
+
+test.beforeEach(async ({ context }) => {
+  await context.pages(); // the household is filled first
+  db ??= (await signIn("cook")).client;
+  dish = await tonight(db);
+});
+
+const step = (page: Page, title: string) =>
+  page.getByRole("heading", { name: title });
+const next = (page: Page) =>
+  page.getByRole("button", { name: "Next", exact: true });
+
+// ---- recipes ------------------------------------------------------------------------------------------------------------
+
+test("tonight's dish stands with today's meals and shows the amounts that are cooked tonight", async ({
+  page,
+}) => {
+  await page.goto("/recipes");
+  const list = page.locator("main a.row");
+  await expect(list.first()).toBeVisible();
+  // Before it stand at most today's breakfast and lunch.
+  const place = (await list.allTextContents()).findIndex((row) =>
+    row.includes("Coconut peas"),
+  );
+  expect([0, 1, 2]).toContain(place);
+  await checkLook(page);
+  await list.nth(place).click();
+  await expect(step(page, TITLE)).toBeVisible();
+  const needs = page.getByRole("region", { name: "Ingredients" });
+  await expect(needs.locator(".row")).toHaveText([
+    "150 gJasmine rice",
+    "600 mlCoconut milk",
+    "300 gSnap peas",
+  ]);
+  const steps = page.getByRole("region", { name: "Steps" }).locator(".what");
+  await expect(steps).toHaveText([
+    "Rinse 150 g jasmine rice. Bring to a boil with 1 cup of water, then cook for 12 minutes.",
+    "Pour 600 ml coconut milk into a wide pan and simmer.",
+    "Stir in the snap peas.",
+  ]);
+  const sizes = await steps.evaluateAll((all) =>
+    all.map((one) => getComputedStyle(one).fontSize),
+  );
+  expect(new Set(sizes)).toEqual(new Set(["17px"]));
+  await checkLook(page);
+  await expect(page.getByRole("link", { name: "Serve" })).toBeVisible();
+  await page.getByRole("link", { name: "Start cooking" }).click();
+  await expect(step(page, "Cook the rice")).toBeVisible();
+});
+
+test("a recipe can rest or leave the list, and both can be undone", async ({
+  page,
+}) => {
+  await page.goto(`/recipes/${dish.recipe}`);
+  const rests = async () =>
+    (
+      await db
+        .from("reactions")
+        .select("id")
+        .eq("recipe_id", dish.recipe)
+        .throwOnError()
+    ).data.length;
+  await page.getByRole("button", { name: "Not for a while" }).click();
+  await expect(page.getByText("Not suggested for 30 days")).toBeVisible();
+  expect(await rests()).toBe(1);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(rests).toBe(0);
+  await page.getByRole("button", { name: "Remove from Recipes" }).click();
+  await expect(page).toHaveURL(/\/recipes$/);
+  await expect(page.getByText("Coconut peas removed")).toBeVisible();
+  await expect(page.locator("main a.row").first()).toBeVisible();
+  await expect(page.locator("main a.row", { hasText: "Coconut" })).toBeHidden();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(
+    page.locator("main a.row", { hasText: "Coconut" }),
+  ).toBeVisible();
+});
+
+// ---- cooking ------------------------------------------------------------------------------------------------------------
+
+test("timers run on while you change steps, leave the page and reload", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await page.goto(`/cook/${dish.meal}`);
+  await expect(step(page, "Cook the rice")).toBeVisible();
+  await expect(page.getByText("Rinse 150 g jasmine rice.")).toBeVisible();
+  await checkLook(page);
+  await page.getByRole("button", { name: "Start timer, 12:00" }).click();
+  await page.clock.runFor("01:00");
+  await expect(
+    page.getByRole("button", { name: /Pause timer, 1[01]:/ }),
+  ).toBeVisible();
+
+  await next(page).click();
+  const rice = page.getByRole("button", { name: /^Cook the rice/ });
+  await expect(rice).toContainText(/1[01]:\d\d/);
+  await page.getByRole("button", { name: "Start timer, 8:00" }).click();
+  await page.clock.runFor("02:00");
+  await checkLook(page);
+
+  await page.reload();
+  await expect(step(page, "Heat the milk")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /Pause timer, 5:/ }),
+  ).toBeVisible();
+  await expect(rice).toContainText(/8:\d\d/);
+
+  // Paused, it stands still while the other one goes on.
+  await page.getByRole("button", { name: /Pause timer/ }).click();
+  const paused = page.getByRole("button", { name: /Start timer, 5:/ });
+  const before = await paused.getAttribute("aria-label");
+  await page.clock.runFor("01:00");
+  await expect(rice).toContainText(/7:\d\d/);
+  expect(await paused.getAttribute("aria-label")).toBe(before);
+  await paused.click();
+
+  await page.getByRole("link", { name: "Close" }).click();
+  await expect(
+    page.getByRole("link", { name: "Continue cooking" }),
+  ).toBeVisible();
+  await page.clock.runFor("06:00");
+  await expect(page.getByText("Heat the milk: done")).toBeVisible();
+  await page.getByRole("link", { name: "Continue cooking" }).click();
+  await expect(page.getByRole("button", { name: "Timer done" })).toBeVisible();
+  await page.clock.runFor("03:00");
+  await expect(rice).toContainText("Done");
+  await expect(page.getByRole("status")).toHaveText("Cook the rice: done");
+  await rice.click();
+  await expect(step(page, "Cook the rice")).toBeVisible();
+});
+
+test("without a signal cooking goes on to the plates and back", async ({
+  page,
+  context,
+}) => {
+  await page.goto(`/cook/${dish.meal}`);
+  await expect(step(page, "Cook the rice")).toBeVisible();
+  await context.setOffline(true);
+  await page.getByRole("button", { name: "Start timer, 12:00" }).click();
+  await next(page).click();
+  await expect(step(page, "Heat the milk")).toBeVisible();
+  await next(page).click();
+  await expect(page.getByText("Stir in the snap peas.")).toBeVisible();
+  await expect(page.getByText("300 g snap peas")).toBeVisible();
+  await page.getByRole("button", { name: "Serve" }).click();
+  await expect(step(page, "On the plates")).toBeVisible();
+  await expect(page.getByRole("cell", { name: "1 glass" })).toBeVisible();
+  await page.getByRole("button", { name: "Back" }).click();
+  await expect(step(page, "Add the peas")).toBeVisible();
+  await context.setOffline(false);
+});
+
+test("the other phone cancels the meal while this one cooks it", async ({
+  page,
+}) => {
+  await page.goto(`/cook/${dish.meal}`);
+  await expect(step(page, "Cook the rice")).toBeVisible();
+  const { data: seen } = await db
+    .from("planned_meals")
+    .select("recipe_id, title, date, slot, status")
+    .eq("id", dish.meal)
+    .single()
+    .throwOnError();
+  await expect
+    .poll(
+      async () => {
+        await db.rpc("cancel_meal", {
+          p_meal_id: dish.meal,
+          p_expected: seen,
+        });
+        return page.getByText("This meal was canceled.").isVisible();
+      },
+      { timeout: 15_000 },
+    )
+    .toBe(true);
+  await checkLook(page);
+});
+
+// ---- plates -------------------------------------------------------------------------------------------------------------
+
+const table = (page: Page) => page.locator("table tr");
+
+test("who eats what: rounded grams, a glass, nobody who is out", async ({
+  page,
+}) => {
+  await page.goto(`/plates/${dish.meal}`);
+  await expect(table(page)).toHaveText([
+    "Adult 1Teen",
+    "Rice150 g300 g",
+    "Peas410 g490 g",
+    "Kefir1 glass",
+  ]);
+  await checkLook(page);
+  await page.getByRole("link", { name: "Done" }).click();
+  await expect(page).toHaveURL(/\/$/);
+});
+
+test("a weighed pot changes every plate, on both phones, and can be undone", async ({
+  page,
+  secondPhone,
+}) => {
+  await page.goto(`/plates/${dish.meal}`);
+  await secondPhone.goto(`/plates/${dish.meal}`);
+  const rice = (on: Page) => table(on).nth(1);
+  await expect(rice(secondPhone)).toHaveText("Rice150 g300 g");
+  await page.getByText("Weighed it?").click();
+  const field = page.getByLabel("Rice, cooked, in grams");
+  await expect(field).toHaveValue("450 g");
+  await checkLook(page);
+  await field.fill("600");
+  await field.press("Enter");
+  await expect(rice(page)).toHaveText("Rice200 g400 g");
+  await expect(page.getByText("Rice: 600 g")).toBeVisible();
+  await expect(rice(secondPhone)).toHaveText("Rice200 g400 g", {
+    timeout: 15_000,
+  });
+  const remembered = async () =>
+    (
+      await db
+        .from("recipe_components")
+        .select("cooked_weight_g")
+        .eq("id", dish.rice)
+        .single()
+        .throwOnError()
+    ).data.cooked_weight_g;
+  expect(await remembered()).toBe(1200); // half of the recipe weighed 600 g
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(rice(page)).toHaveText("Rice150 g300 g");
+  await expect.poll(remembered).toBeNull();
+});
+
+test("a weight that cannot be saved goes back and says so", async ({
+  page,
+}) => {
+  await page.route("**/rpc/weigh_component", (route) =>
+    route.fulfill({ status: 403, json: { code: "42501", message: "no" } }),
+  );
+  await page.goto(`/plates/${dish.meal}`);
+  await page.getByText("Weighed it?").click();
+  const field = page.getByLabel("Rice, cooked, in grams");
+  await field.fill("600");
+  await field.press("Enter");
+  await expect(page.locator(".toast")).toBeVisible();
+  await expect(page.locator(".toast")).not.toContainText("600 g");
+  await expect(table(page).nth(1)).toHaveText("Rice150 g300 g");
+});
+
+// ---- the editor ---------------------------------------------------------------------------------------------------------
+
+const add = async (page: Page, label: string, text: string) => {
+  await page.getByLabel(label).fill(text);
+  await page.getByLabel(label).press("Enter");
+};
+const done = (page: Page) => page.getByRole("button", { name: "Done" }).click();
+const rows = (page: Page, name: string) =>
+  page.getByRole("region", { name }).locator(".row");
+
+recipesTest(
+  "type a recipe in, change a line, drop and keep changes",
+  async ({ page }) => {
+    const { client } = await signIn("recipes");
+    const title = "Typed lentil soup";
+    await client.from("recipes").delete().eq("title", title).throwOnError();
+    await client
+      .from("products")
+      .delete()
+      .in("name", ["Brown lentils", "Leeks"])
+      .throwOnError();
+    const id = randomUUID();
+    await page.goto(`/recipes/${id}/edit?title=Typed%20lentil%20soup`);
+    await expect(page.getByLabel("Title")).toHaveValue(title);
+    await expect(
+      page.getByRole("button", { name: "Add an ingredient" }),
+    ).toBeDisabled();
+    await add(page, "Add an ingredient", "250 g brown lentils");
+    await add(page, "Add an ingredient", "2 leeks, sliced");
+    await add(page, "Add an ingredient", "salt");
+    // A saved food that fits is one tap, with the amount typed so far.
+    await page.getByLabel("Add an ingredient").fill("150 g carr");
+    await checkLook(page);
+    await page.getByRole("button", { name: /Carrots/ }).click();
+    await add(page, "Add a step", "Simmer everything for 25 minutes.");
+    await expect(rows(page, "Ingredients")).toHaveText([
+      "250 gBrown lentils",
+      "2Leeks, sliced",
+      "Salt",
+      "150 gCarrots",
+    ]);
+
+    await rows(page, "Ingredients").nth(1).click();
+    await checkLook(page);
+    await page.getByLabel("How much").fill("3");
+    await page.getByLabel("Weight of one piece in grams").fill("200");
+    await done(page);
+    await rows(page, "Steps").first().click();
+    await expect(page.getByLabel("Minutes of the timer")).toHaveValue("25");
+    await checkLook(page);
+    await page.getByLabel("Title of this step").fill("Simmer");
+    await done(page);
+    await page.getByRole("button", { name: /^Minutes, for 3/ }).click();
+    await checkLook(page);
+    await page.getByLabel("Minutes").fill("40");
+    await page.getByRole("checkbox", { name: "Lunch" }).click();
+    await done(page);
+    await page.getByRole("button", { name: "Save" }).click();
+
+    await expect(page).toHaveURL(new RegExp(`/recipes/${id}$`));
+    await expect(
+      page.getByText("40 minutes, for 3", { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText("Leeks", { exact: true })).toBeVisible();
+    const { data: saved } = await client
+      .from("recipes")
+      .select(
+        "slots, steps, recipe_components (name, recipe_ingredients (grams, grams_source, products (name, nutrition_source)))",
+      )
+      .eq("id", id)
+      .single()
+      .throwOnError();
+    expect(saved.slots).toEqual(["lunch", "dinner"]);
+    expect(saved.steps).toEqual([
+      {
+        title: "Simmer",
+        text: "Simmer everything for 25 minutes.",
+        minutes: 25,
+      },
+    ]);
+    expect(saved.recipe_components[0]?.name).toBe(title);
+    expect(saved.recipe_components[0]?.recipe_ingredients).toContainEqual({
+      grams: 600,
+      grams_source: "estimate",
+      products: { name: "Leeks", nutrition_source: "missing" },
+    });
+
+    // Cancel drops a change, Undo brings it back.
+    await page.getByRole("link", { name: "Edit" }).click();
+    await page.getByLabel("Title").fill("Another title");
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect(step(page, title)).toBeVisible();
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect(page.getByLabel("Title")).toHaveValue("Another title");
+
+    // A save that fails keeps what was typed.
+    await page.route("**/rpc/save_recipe", (route) =>
+      route.fulfill({ status: 403, json: { code: "42501", message: "no" } }),
+    );
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.locator(".toast")).toBeVisible();
+    await expect(page.getByLabel("Title")).toHaveValue("Another title");
+  },
+);
+
+recipesTest("saving a recipe keeps its parts", async ({ page }) => {
+  const { client } = await signIn("recipes");
+  const parts = async () =>
+    (
+      await client
+        .from("recipe_components")
+        .select("id, name, role, recipe_id, recipes!inner (title)")
+        .eq("recipes.title", "Chicken, rice and salad")
+        .order("position")
+        .throwOnError()
+    ).data;
+  const before = await parts();
+  const id = before[0]?.recipe_id;
+  await page.goto(`/recipes/${id}/edit`);
+  await expect(page.getByLabel("Title")).toBeVisible();
+  await checkLook(page);
+  await rows(page, "Ingredients").first().click();
+  await checkLook(page);
+  await done(page);
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page).toHaveURL(new RegExp(`/recipes/${id}$`));
+  expect(await parts()).toEqual(before);
+});
+
+// ---- nothing there yet, and a small phone -------------------------------------------------------------------------------
+
+emptyTest("no recipes yet", async ({ page }) => {
+  await page.goto("/recipes");
+  await expect(page.getByRole("textbox")).toBeVisible();
+  await checkLook(page);
+  await page.goto(`/recipes/${randomUUID()}`);
+  await expect(page.getByText("This recipe is gone.")).toBeVisible();
+  await page.goto(`/cook/${randomUUID()}`);
+  await expect(page.getByText("This meal is no longer planned.")).toBeVisible();
+  await checkLook(page);
+});
+
+test("everything fits on a small phone", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.goto(`/recipes/${dish.recipe}`);
+  await expect(step(page, TITLE)).toBeVisible();
+  await checkLook(page);
+  await page.goto(`/cook/${dish.meal}`);
+  await expect(step(page, "Cook the rice")).toBeVisible();
+  await page.getByRole("button", { name: "Start timer, 12:00" }).click();
+  await next(page).click();
+  await checkLook(page);
+  await expect(next(page)).toBeInViewport({ ratio: 1 });
+  await page.goto(`/plates/${dish.meal}`);
+  await expect(table(page).nth(1)).toHaveText("Rice150 g300 g");
+  await checkLook(page);
+});

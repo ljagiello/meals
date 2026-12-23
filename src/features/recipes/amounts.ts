@@ -315,8 +315,8 @@ export function minutesIn(text: string): number | null {
   const [, number, word] =
     text.match(
       new RegExp(
-        `(${NUMBER})(?:\\s*(?:-|–|to)\\s*(?:${NUMBER}))?[\\s-]*(min|hour|hr)`,
-        "i",
+        `(${NUMBER})(?:\\s*(?:-|–|to)\\s*(?:${NUMBER}))?[\\s-]*(min(?:ute)?s?|hours?|hrs?)(?!\\p{L})`,
+        "iu",
       ),
     ) ?? [];
   const minutes = Math.round(
