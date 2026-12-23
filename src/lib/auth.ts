@@ -15,7 +15,8 @@ const getAccess = cache(async () => {
     .eq("user_id", userId)
     .maybeSingle();
   if (error) throw error; // a database problem is not the same as "not a member"
-  return { supabase, userId, isMember: member !== null };
+  const email = data.claims.email ?? "";
+  return { supabase, userId, email, isMember: member !== null };
 });
 
 /** First line of every Server Action and Route Handler. Returns null when not allowed. */
@@ -31,6 +32,12 @@ export async function requireMember() {
   if (!access.isMember) redirect("/not-set-up");
   return access;
 }
+
+/** For the one page that a signed-in outsider may see. Null when signed out. */
+export const getAccount = async () => {
+  const access = await getAccess();
+  return access && { email: access.email, isMember: access.isMember };
+};
 
 /** Access token that outlives a background job. Call in the Route Handler, before responding. */
 export async function tokenForJob(minSeconds = 600): Promise<string | null> {

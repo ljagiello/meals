@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { signInWithGoogle } from "./actions";
+import { SignInButton } from "./sign-in-button";
 
 export const metadata: Metadata = { title: "Sign in" };
 
@@ -12,8 +13,8 @@ async function Problem({
   return (
     <p className="pt-3" role="alert">
       {error === "denied"
-        ? "This Google account can't open this app. Try another one."
-        : "Google sign-in didn't work. Try again."}
+        ? "This Google account can’t open this app. Try another one."
+        : "Google sign-in didn’t work. Try again."}
     </p>
   );
 }
@@ -26,9 +27,7 @@ export default function LoginPage({ searchParams }: PageProps<"/login">) {
         <Problem searchParams={searchParams} />
       </Suspense>
       <form className="pt-6" action={signInWithGoogle}>
-        <button type="submit" className="main">
-          Sign in with Google
-        </button>
+        <SignInButton />
       </form>
     </main>
   );

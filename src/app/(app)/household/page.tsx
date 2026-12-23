@@ -1,9 +1,8 @@
-import { Page } from "@/ui/page";
+import type { Metadata } from "next";
+import { HouseholdPage } from "@/features/household/household-page";
 
-export default function HouseholdPage() {
-  return (
-    <Page>
-      <h1>Household</h1>
-    </Page>
-  );
+export const metadata: Metadata = { title: "Household" };
+
+export default function Household() {
+  return <HouseholdPage />;
 }
