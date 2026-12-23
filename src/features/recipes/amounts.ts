@@ -238,7 +238,8 @@ const SIZE_AFTER =
   /^\s*(?:each|apiece|per|at a time|(?:\p{L}+\s)?(?:pot|pan|saucepan|skillet|dish|tin|bowl|jar|casserole)\b)/iu;
 const SIZE_BEFORE = /(?:each|every|per)\s*$/i;
 
-function parseNumber(text: string): number {
+/** "1 1/2", "1½", "0,5". */
+export function parseNumber(text: string): number {
   let sum = 0;
   let rest = text;
   for (const [value, sign] of FRACTIONS)
@@ -299,6 +300,50 @@ function isPartOf(
         namedIn(text, other.name) > 0,
     )
   );
+}
+
+/** Where the food begins in "200 g rice". 0 = no amount in front. */
+export function startOfName(text: string): number {
+  const [match] = text.matchAll(AMOUNT);
+  if (!match || text.slice(0, match.index).trim()) return 0;
+  const end = match.index + match[0].length;
+  return end + (text.slice(end).match(/^\s*(?:of\s+)?/i)?.[0].length ?? 0);
+}
+
+/** "Simmer for 10 to 12 minutes": the timer rings at the earlier time. null = nothing to wait for. */
+export function minutesIn(text: string): number | null {
+  const [, number, word] =
+    text.match(
+      new RegExp(
+        `(${NUMBER})(?:\\s*(?:-|–|to)\\s*(?:${NUMBER}))?[\\s-]*(min|hour|hr)`,
+        "i",
+      ),
+    ) ?? [];
+  const minutes = Math.round(
+    parseNumber(number ?? "") * (/^h/i.test(word ?? "") ? 60 : 1),
+  );
+  return minutes > 0 && minutes <= 1440 ? minutes : null;
+}
+
+/** What somebody types into one field: "200 g rice", "2 onions, diced", "salt". */
+export function parseLine(text: string): {
+  quantity: number | null;
+  unit: Unit;
+  name: string;
+  preparation: string | null;
+} {
+  const line = text.trim();
+  const start = startOfName(line);
+  const hasNumber = start > 0;
+  const [match] = line.matchAll(AMOUNT);
+  const [name = "", ...how] = line.slice(start).split(",");
+  const clean = name.trim();
+  return {
+    quantity: hasNumber ? parseNumber(match?.[1] ?? "") || null : null,
+    unit: hasNumber ? (unitOf(match?.[3]) ?? "piece") : "to_taste",
+    name: clean.charAt(0).toUpperCase() + clean.slice(1),
+    preparation: how.join(",").trim() || null,
+  };
 }
 
 /** The food stands behind its amount, in the next few words and before the sentence goes on. */

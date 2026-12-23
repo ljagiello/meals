@@ -21,6 +21,7 @@ import { createClient } from "@/lib/supabase/client";
 import { BackBar, End, Page } from "@/ui/page";
 import { Row } from "@/ui/row";
 import { useToast } from "@/ui/toast";
+import { Amount } from "./amount";
 import { amountLines, lineText, scaleStep } from "./amounts";
 import { NotLoaded } from "./not-loaded";
 import { recipeQuery, type SavedRecipe } from "./recipe-query";
@@ -136,11 +137,6 @@ function Recipe({
       />
     </>
   );
-}
-
-/** A long amount such as "2½ slices" grows to the left, never into the name. */
-export function Amount({ children }: { children: string }) {
-  return <span className="flex justify-end">{children}</span>;
 }
 
 function Tonight({ mealId, recipe }: { mealId: string; recipe: SavedRecipe }) {

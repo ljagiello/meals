@@ -90,6 +90,10 @@ async function fetchRecipe(id: string): Promise<SavedRecipe | null> {
         quantity: line.quantity,
         unit: Unit.parse(line.unit),
         gramsSource: gramsSource.parse(line.grams_source),
+        gramsPerUnit:
+          line.grams_source === "estimate" && line.grams && line.quantity
+            ? line.grams / line.quantity
+            : null,
         preparation: line.preparation,
         optional: line.optional,
         question: null,
