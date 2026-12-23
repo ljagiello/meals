@@ -1276,6 +1276,7 @@ end $$;
 -- Returns the affected meals; the app then recalculates their portions.
 create function public.refresh_planned_nutrition(p_recipe_ids uuid[]) returns setof uuid
 language sql security invoker set search_path = '' as $$
+  select private.lock_household();       -- like everything that writes meals, or two of them wait for each other
   with changed as (
     update public.planned_components pc set
       name = n.name, role = n.role, missing_count = n.missing_count, cooked_g = round(n.new_g, 1), fiber_partial = n.fiber_partial,

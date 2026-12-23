@@ -59,7 +59,11 @@ export function entryFor(meal: Meal, eaterId: string, ate: Ate): IntakeEntry {
     default: {
       const factor = FACTOR[ate.how];
       const items: IntakeEntry["items"] = plateOf(meal.plan, eaterId).map(
-        ({ position, grams }) => ({ position, grams: tenth(grams * factor) }),
+        ({ position, grams }) => ({
+          position,
+          grams: tenth(grams * factor),
+          of: grams,
+        }),
       );
       for (const side of meal.plan.boosters)
         if (side.eaterId === eaterId)
@@ -72,26 +76,24 @@ export function entryFor(meal: Meal, eaterId: string, ate: Ate): IntakeEntry {
   }
 }
 
-/** The entry that puts a record back, for Undo. null = this record cannot be written again. */
-export function entryAgain(
-  meal: Meal,
-  record: EatenRecord,
-): IntakeEntry | null {
+/** No part has this place. The database refuses the whole change then, so nobody's record gets lost. */
+const NOWHERE = { position: -1, grams: 0 };
+/** The entry that puts a record back, for Undo. */
+export function entryAgain(meal: Meal, record: EatenRecord): IntakeEntry {
   const items: IntakeEntry["items"] = [];
-  for (const item of record.items) {
-    if (item.kind === "estimate") {
-      if (item.estimate) items.push(item.estimate);
-      continue;
+  // Two parts can have the same name: they come in the order of the dish.
+  const left = [...meal.plan.components];
+  for (const { kind, name, productId, grams, estimate } of record.items) {
+    if (kind === "estimate") items.push(estimate ?? NOWHERE);
+    else if (kind === "extra")
+      items.push(productId && grams !== null ? { productId, grams } : NOWHERE);
+    else {
+      const i = left.findIndex((part) => part.name === name);
+      const [part] = i < 0 ? [] : left.splice(i, 1);
+      items.push(
+        part && grams !== null ? { position: part.position, grams } : NOWHERE,
+      );
     }
-    if (item.grams === null) return null;
-    if (item.kind === "extra") {
-      if (!item.productId) return null;
-      items.push({ productId: item.productId, grams: item.grams });
-      continue;
-    }
-    const part = meal.plan.components.find((c) => c.name === item.name);
-    if (!part) return null;
-    items.push({ position: part.position, grams: item.grams });
   }
   const { eaterId, status, title, note } = record;
   return {
@@ -99,6 +101,7 @@ export function entryAgain(
     status,
     title,
     note,
+    ...(record.at && { at: record.at }),
     items: status === "as_planned" || status === "skipped" ? [] : items,
   };
 }
@@ -147,6 +150,7 @@ export const recordFrom = (
 ): EatenRecord => ({
   eaterId: entry.eaterId,
   change,
+  at: null,
   status: entry.status,
   title: entry.title,
   note: entry.note,

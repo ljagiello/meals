@@ -403,12 +403,13 @@ test.describe("every change can be taken back, to the gram", () => {
   });
 
   test("a past meal nobody planned: Undo also gives the food back that opening the app has taken for it", async () => {
-    const { plan } = await mealOn(day(-1), "lunch");
+    const planned = await mealOn(day(-1), "lunch");
+    const { plan } = planned;
     const settle = () => db.rpc("settle_past_meals").throwOnError();
     // Removed as the app does it, so that its food is at home again.
-    await run(
-      one(addMeals([{ plan: { ...plan, id: plan.id }, look }], "").undo)(),
-    );
+    // It comes from the sample data, not from this phone, so the change says that the phone has seen it.
+    const { undo } = addMeals([{ plan: { ...plan, id: plan.id }, look }], "");
+    await carryOut({ ...one(undo)(), seen: [planned] }, db);
     const { data: parts } = await db
       .from("recipe_components")
       .select("recipe_ingredients (product_id)")

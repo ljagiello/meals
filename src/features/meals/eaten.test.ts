@@ -98,9 +98,14 @@ describe("what somebody ate", () => {
       const now = told(meal, { [A1]: ate });
       const [record] = now.records;
       expect(howOf(now, A1)).toEqual(ate);
-      expect(record && entryAgain(now, record)).toEqual(
-        entryFor(meal, A1, ate),
+      const entry = entryFor(meal, A1, ate);
+      // Undo sends plain grams: they belong to a record, not to the plate on the screen.
+      const items = entry.items.map((item) =>
+        "position" in item
+          ? { position: item.position, grams: item.grams }
+          : item,
       );
+      expect(record && entryAgain(now, record)).toEqual({ ...entry, items });
     }
   });
 
@@ -120,10 +125,34 @@ describe("what somebody ate", () => {
     });
   });
 
-  it("does not write a record again whose part is gone from the meal", () => {
+  it("comes back whole or not at all: a part that is gone from the meal is sent as no part, which the database refuses", () => {
     const [record] = told(meal, { [A1]: { how: "less" } }).records;
     const gone = { ...meal, plan: { ...meal.plan, components: [] } };
-    expect(record && entryAgain(gone, record)).toBeNull();
+    expect(record && entryAgain(gone, record).items).toEqual(
+      meal.plan.components.map(() => ({ position: -1, grams: 0 })),
+    );
+  });
+
+  it("keeps two parts apart that have the same name", () => {
+    const components = meal.plan.components.map((part) => ({
+      ...part,
+      name: "Same",
+    }));
+    const twins = { ...meal, plan: { ...meal.plan, components } };
+    const [record] = told(twins, { [A1]: { how: "less" } }).records;
+    expect(
+      record &&
+        entryAgain(twins, record).items.map(
+          (i) => "position" in i && i.position,
+        ),
+    ).toEqual(components.map((part) => part.position));
+  });
+
+  it("keeps the time of a record that comes back, so that food counted after it stays as it is", () => {
+    const [record] = told(meal, { [A1]: { how: "less" } }).records;
+    const at = "2026-12-22T18:00:00+00:00";
+    expect(record && entryAgain(meal, { ...record, at }).at).toBe(at);
+    expect(record && "at" in entryAgain(meal, record)).toBe(false);
   });
 
   it("recognizes the three sizes, and an unknown amount as a normal one", () => {

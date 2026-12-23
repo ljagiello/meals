@@ -65,7 +65,8 @@ export const PlannedMealInput = z.object({
   /** Per 100 g cooked. fiberPartial = some ingredient does not state its fiber. */
   components: z.array(
     z.object({
-      recipeComponentId: z.uuid(),
+      /** null = the recipe does not have this part any more; the meal keeps it. */
+      recipeComponentId: z.uuid().nullable(),
       position: z.number().int(),
       name: z.string(),
       role: z.enum(["protein", "carb", "veg", "sauce", "mixed"]),
@@ -115,10 +116,17 @@ export const IntakeEntry = z.object({
   status: z.enum(["as_planned", "changed", "skipped", "elsewhere", "unknown"]),
   title: z.string().max(160).nullable(),
   note: z.string().max(200).nullable(),
+  /** When a record that comes back was made. */
+  at: z.string().optional(),
   items: z.array(
     z.union([
       /** A part by its place in the dish: change_meal() finds the id. */
-      z.object({ position: z.number().int(), grams: z.number().min(0) }),
+      z.object({
+        position: z.number().int(),
+        grams: z.number().min(0),
+        /** The plate these grams were worked out from. If it has another weight by now, the amount follows it. */
+        of: z.number().positive().optional(),
+      }),
       z.object({ productId: z.uuid(), grams: z.number().min(0) }),
       TypedMeal,
       MealGuess,

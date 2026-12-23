@@ -675,7 +675,16 @@ const phone = () => {
           eater_id: eater,
           ...(status && {
             status,
-            items: status === "changed" ? [{ position: 0, grams }] : [],
+            items:
+              status === "changed"
+                ? [
+                    {
+                      position: 0,
+                      grams,
+                      of: PLATES[0][PEOPLE.map(String).indexOf(eater)],
+                    },
+                  ]
+                : [],
           }),
         },
       ],
@@ -950,6 +959,137 @@ describe("two phones change the same meal", () => {
     await one.load();
     assert.equal(await call("settle_past_meals()"), 1);
     assert.equal(await one.change([m], replace(m)), "saved");
+  });
+
+  test("a new meal that arrives a second time does not go over what the other phone did meanwhile", async () => {
+    const m = meal(await day(3), "dinner");
+    const id = randomUUID();
+    const send = () =>
+      call("change_meal($1, '{}', '[]', $2)", [
+        id,
+        JSON.stringify([{ do: "save", meals: [json(m)] }]),
+      ]);
+    assert.equal(await send(), "saved");
+    const other = phone();
+    await other.load();
+    assert.equal(await other.change([m], leaving(m)), "saved");
+    const before = await all();
+    assert.equal(await send(), "changed_by_someone_else");
+    assert.equal(await all(), before);
+    // The same for every other step that names a meal nobody looked at.
+    for (const step of [
+      cancel(m),
+      leaving(m),
+      replace(m),
+      { do: "remove", meals: [seen(m, [A, B])] },
+      { ...other.said(m, A, "skipped"), change: undefined },
+    ])
+      assert.equal(await phone().change([], step), "changed_by_someone_else");
+    assert.equal(
+      await call("change_meal($1, array[null]::uuid[], '[]', $2)", [
+        randomUUID(),
+        JSON.stringify([cancel(m)]),
+      ]),
+      "changed_by_someone_else",
+    );
+    assert.equal(await all(), before);
+  });
+
+  test("records that stay are put aside, not written again: the same rows, also when their part is gone from the recipe", async () => {
+    const m = await dinner();
+    const one = phone();
+    await one.load();
+    assert.equal(await one.change([], one.said(m, C, "changed", 70)), "saved");
+    await rows(
+      "update intake_meals set created_at = now() - interval '3 hours'",
+    );
+    await rows("update intake_items set name = 'Not in the recipe any more'");
+    const record = () =>
+      rows(
+        "select r.id, r.created_at, r.status, i.id as item, i.name, i.grams, i.kcal from intake_meals r join intake_items i on i.intake_meal_id = r.id",
+      );
+    const before = await record();
+    await one.load();
+    const aside = {
+      do: "aside",
+      meal_id: m.id,
+      expected: seen(m, null),
+      entries: [{ eater_id: C }],
+    };
+    const out = { ...leaving(m), eater_id: A };
+    assert.equal(await one.change([m], aside, out), "saved");
+    assert.deepEqual(await record(), before);
+    assert.equal(await status(m.id), "cooked");
+    assert.deepEqual((await who(m.id)).sort(), [B, C].sort());
+    // Whoever has a record of the dish cannot be out at the same time: then nothing is written.
+    await one.load();
+    const still = await all();
+    assert.equal(
+      await one.change([m], aside, leaving(m)),
+      "changed_by_someone_else",
+    );
+    assert.equal(await all(), still);
+  });
+
+  test("food counted after a dinner is not taken a second time when its record is taken back and comes again", async () => {
+    const m = meal(await day(0), "dinner");
+    await save(m);
+    const stock = async (set?: number) => {
+      if (set !== undefined)
+        await rows(
+          "insert into stock_items (household_id, product_id, location, amount, unit, counted_at) select id, $1, 'cupboard', $2, 'g', clock_timestamp() from households on conflict (product_id, location) do update set amount = excluded.amount, counted_at = excluded.counted_at",
+          [FOOD[0], set],
+        );
+      return Number((await rows("select amount from stock_items"))[0]?.amount);
+    };
+    const one = phone();
+    await one.load();
+    const said = one.said(m, A, "changed", 70);
+    assert.equal(await one.change([], said), "saved");
+    const [record] = await rows("select created_at from intake_meals");
+    await stock(4100);
+    await one.load();
+    assert.equal(await one.change([], one.said(m, A, null)), "saved");
+    assert.equal(await stock(), 4100);
+    const again = {
+      ...said,
+      entries: said.entries.map((e) => ({ ...e, at: record?.created_at })),
+    };
+    assert.equal(await one.change([], again), "saved");
+    assert.deepEqual(await rows("select created_at from intake_meals"), [
+      record,
+    ]);
+    assert.equal(await stock(), 4100);
+  });
+
+  test("less is less of the plate as it is now, also on a screen that has not seen a new weight", async () => {
+    const m = await dinner();
+    const old = phone();
+    await old.load();
+    await weigh(m, 0, 380); // half of what was expected
+    const less = (items: object[]) => {
+      const step = old.said(m, A, "changed");
+      return { ...step, entries: [{ ...step.entries[0], items }] };
+    };
+    assert.equal(
+      await old.change([], less([{ position: 0, grams: 175, of: 250 }])),
+      "saved",
+    );
+    assert.deepEqual(await ate(m), { A: 87.5 });
+    // Without knowing what plate it was, the grams of an old screen mean nothing.
+    assert.equal(
+      await phone().change([], {
+        ...less([{ position: 0, grams: 175 }]),
+        entries: [
+          {
+            eater_id: B,
+            status: "changed",
+            items: [{ position: 0, grams: 175 }],
+          },
+        ],
+      }),
+      "changed_by_someone_else",
+    );
   });
 
   test("somebody else's household cannot be changed", async () => {

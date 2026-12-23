@@ -17,6 +17,8 @@ export type EstimatedMeal = MealGuess | z.infer<typeof TypedMeal>;
 export type EatenRecord = Pick<IntakeEntry, "eaterId" | "status" | "title"> & {
   /** The change that wrote it, see change_meal(). null = shown before it is saved. */
   change: string | null;
+  /** When it was made. null = just now. */
+  at: string | null;
   note: string | null;
   items: {
     kind: "part" | "extra" | "estimate";
@@ -47,7 +49,7 @@ export const MEAL_COLUMNS =
   planned_meal_eaters (eater_id, status, estimate, planned_boosters (product_id, grams)),
   planned_components (recipe_component_id, position, name, role, batch_factor, cooked_g, cooked_g_measured,
     kcal, protein_g, carbs_g, fat_g, fiber_g, fiber_partial, missing_count, portions (eater_id, grams, is_locked)),
-  intake_meals (eater_id, status, title, note, last_change,
+  intake_meals (eater_id, status, title, note, last_change, created_at,
     intake_items (position, kind, name, product_id, grams, kcal, protein_g, carbs_g, fat_g,
       kcal_low, kcal_high, protein_low, protein_high, source, missing_count))` as const;
 
@@ -138,6 +140,7 @@ export type MealRow = {
     title: string;
     note: string | null;
     last_change: string;
+    created_at: string;
     intake_items: Item[];
   }[];
 };
@@ -169,14 +172,9 @@ const estimateOf = (item: Item): EstimatedMeal | null => {
 const Kind = z.enum(["part", "extra", "estimate"]);
 
 export function toMeal(row: MealRow): Meal {
-  // A part whose recipe part was deleted meanwhile cannot be planned again; the rest of the meal can.
-  const parts = row.planned_components
-    .flatMap((part) =>
-      part.recipe_component_id
-        ? [{ ...part, recipeComponentId: part.recipe_component_id }]
-        : [],
-    )
-    .sort((a, b) => a.position - b.position);
+  const parts = row.planned_components.toSorted(
+    (a, b) => a.position - b.position,
+  );
   return {
     plan: PlannedMealInput.parse({
       id: row.id,
@@ -194,7 +192,7 @@ export function toMeal(row: MealRow): Meal {
         estimate: guessOf(eater.estimate),
       })),
       components: parts.map((part) => ({
-        recipeComponentId: part.recipeComponentId,
+        recipeComponentId: part.recipe_component_id,
         position: part.position,
         name: part.name,
         role: part.role,
@@ -232,6 +230,7 @@ export function toMeal(row: MealRow): Meal {
     records: row.intake_meals.map((record) => ({
       eaterId: record.eater_id,
       change: record.last_change,
+      at: record.created_at,
       status: IntakeEntry.shape.status.parse(record.status),
       title: record.title || null,
       note: record.note,

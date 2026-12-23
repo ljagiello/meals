@@ -91,6 +91,12 @@ const forget = (meal: Meal, eaterIds: string[]): Step => ({
   entries: eaterIds.map((id) => ({ eater_id: id })),
 });
 
+/** What these people recorded stays as it is while the meal is written. */
+const aside = (meal: Meal, eaterIds: string[]): Step => ({
+  ...forget(meal, eaterIds),
+  do: "aside",
+});
+
 // ---- what the screens show meanwhile --------------------------------------------------------------------------------
 
 type Look = Pick<Meal, "shortTitle" | "minutes">;
@@ -115,25 +121,28 @@ const swap =
     meals.map((meal) => (meal.plan.id === next.plan.id ? next : meal));
 
 /**
- * The database plans no meal again that somebody recorded as eaten. So those records go first, and those that still hold for the
- * meal as it is afterwards are written again.
+ * The database plans no meal again that somebody recorded as eaten. So the records that still hold for the meal as it is afterwards
+ * step aside while it is written; the others go, and Undo brings them back.
  */
 const rewrite = (from: Meal, to: Meal, write: Step[]): Step[] => {
-  const gone = from.records.filter((r) => isDish(r) || !to.records.includes(r));
-  const again = to.records
-    .filter((r) => isDish(r) || !from.records.includes(r))
-    .flatMap((r) => entryAgain(to, r) ?? []);
+  const stays = from.records.filter((r) => isDish(r) && to.records.includes(r));
+  const gone = from.records.filter((r) => !to.records.includes(r));
+  const again = to.records.filter((r) => !from.records.includes(r));
+  const who = (records: EatenRecord[]) => records.map((r) => r.eaterId);
   return [
-    ...(gone.length > 0 || from.status === "cooked"
+    ...(gone.length > 0 || (from.status === "cooked" && stays.length === 0)
+      ? [forget(from, who(gone))]
+      : []),
+    ...(stays.length > 0 ? [aside(from, who(stays))] : []),
+    ...write,
+    ...(again.length > 0
       ? [
-          forget(
-            from,
-            gone.map((r) => r.eaterId),
+          record(
+            to,
+            again.map((r) => entryAgain(to, r)),
           ),
         ]
       : []),
-    ...write,
-    ...(again.length > 0 ? [record(to, again)] : []),
   ];
 };
 
@@ -385,8 +394,9 @@ function potFor(
 ): PlannedMealInput | null {
   const source = all.find((m) => m.plan.id === plan.leftoverOf);
   if (source?.status !== "planned") return null;
-  const cooked = (of: PlannedMealInput, part: string) =>
-    of.components.find((c) => c.recipeComponentId === part)?.cookedG ?? 0;
+  const cooked = (of: PlannedMealInput, part: string | null) =>
+    of.components.find((c) => part && c.recipeComponentId === part)?.cookedG ??
+    0;
   return {
     ...source.plan,
     expected: tableSeen(source),
