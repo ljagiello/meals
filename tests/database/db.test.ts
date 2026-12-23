@@ -3946,6 +3946,7 @@ for (const [label, make] of [
       const {
           source_key: key,
           stated_nutrition: stated,
+          version: _version, // counts the saves; nobody reviews it
           ...r
         } = await row("recipes", "id = $1", [rec]),
         r0 = input.recipes[0];
