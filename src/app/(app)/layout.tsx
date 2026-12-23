@@ -1,5 +1,6 @@
 import { type ReactNode, Suspense } from "react";
 import { Providers } from "@/app/providers";
+import { TimerBell } from "@/features/cook/timer-bell";
 import { loadHousehold } from "@/features/household/load-household";
 import { OnOpen } from "@/features/household/on-open";
 import { HouseholdProvider } from "@/lib/household";
@@ -10,6 +11,7 @@ async function SignedIn({ children }: { children: ReactNode }) {
   return (
     <HouseholdProvider household={household} serverToday={serverToday}>
       <OnOpen />
+      <TimerBell />
       {children}
       <Tabs />
     </HouseholdProvider>
