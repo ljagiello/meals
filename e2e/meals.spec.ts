@@ -1598,12 +1598,13 @@ test.describe("two phones", () => {
     await sheet(page).getByRole("button", { name: "Done" }).click();
 
     const who = one(eaters[1]);
-    await secondPhone.goto(`/plates/${(await mealOn(today)).plan.id}`);
-    await secondPhone.getByText("Something was different").click();
+    // A day in Nutrition listens for its own numbers only, so here the sheet has to do it.
+    await secondPhone.goto(`/nutrition/${day(-1)}`);
+    await secondPhone.locator("main button.row").last().click();
     const said = sheet(secondPhone).getByRole("button", { name: who.name });
     await expect(said).toContainText("as planned");
     await secondPhone.waitForTimeout(1500);
-    await run(recordEaten(await mealOn(today), who.id, { how: "less" }, ""));
+    await run(recordEaten(await mealOn(day(-1)), who.id, { how: "less" }, ""));
     await expect(said).toContainText("less", { timeout: 5000 });
   });
 
