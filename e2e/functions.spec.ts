@@ -446,7 +446,7 @@ test("every function answers a member", async () => {
     .throwOnError();
   await client
     .from("product_measures")
-    .insert({ product_id: food, unit: "cup", grams: 100, source: "measured" })
+    .upsert({ product_id: food, unit: "cup", grams: 100, source: "measured" })
     .throwOnError();
 });
 

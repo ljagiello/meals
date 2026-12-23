@@ -397,6 +397,14 @@ test.describe("live updates", () => {
       expect(data.session?.access_token).not.toBe(before?.access_token);
     }
     await round(2 * EACH);
+
+    // Listening is all a member can do. Only the database speaks.
+    for (const { channel, heard } of phones) {
+      heard.length = 0;
+      await channel.send({ type: "broadcast", event: "change", payload: {} });
+    }
+    await new Promise((done) => setTimeout(done, 1500));
+    for (const { heard } of phones) expect(heard).toEqual([]);
     for (const { client } of phones) await client.removeAllChannels();
   });
 
@@ -409,36 +417,57 @@ test.describe("live updates", () => {
       cookies.map((cookie) => ({ ...cookie, url: "http://127.0.0.1:3000" })),
     );
     let socket: WebSocketRoute | undefined;
-    const joined: string[] = [];
+    const joined: unknown[][] = []; // [join_ref, ref, topic, event, payload]
     await page.routeWebSocket(/\/realtime\/v1\//, (route) => {
       socket = route;
       const server = route.connectToServer();
       server.onMessage((message) => {
-        if (String(message).includes('"status":"ok"')) joined.push("ok");
+        const text = String(message);
+        if (text.includes(topic) && text.includes('"phx_reply"'))
+          joined.push(JSON.parse(text));
         route.send(message);
       });
     });
-    const add = async (label: string) => {
+    // Names of their own in every run: a line that an earlier run left behind would pass for a new one.
+    const run = randomUUID().slice(0, 8);
+    const line = (name: string) =>
+      page.getByText(`${name} ${run}`, { exact: true });
+    const added: string[] = [];
+    const add = async (name: string) => {
+      await expect(line(name)).toHaveCount(0);
       const id = randomUUID();
-      await call(a, "add_shopping_item", { p_id: id, p_label: label });
-      return id;
+      added.push(id);
+      await call(a, "add_shopping_item", {
+        p_id: id,
+        p_label: `${name} ${run}`,
+      });
     };
-    const line = (label: string) => page.getByText(label, { exact: true });
 
-    await page.goto("/shopping");
-    await expect.poll(() => joined.length).toBeGreaterThan(0);
-    await page.waitForTimeout(1000); // the first fetch after joining
-    const items = [await add("First line")];
-    await expect(line("First line")).toBeVisible();
+    try {
+      await page.goto("/shopping");
+      await expect.poll(() => joined.length).toBe(1);
+      await page.waitForTimeout(1000); // the first fetch after joining
+      await add("First");
+      await expect(line("First")).toBeVisible();
 
-    await socket?.close();
-    items.push(await add("Second line"));
-    await expect(line("Second line")).toBeVisible({ timeout: 20_000 });
-    items.push(await add("Third line"));
-    await expect(line("Third line")).toBeVisible();
-    for (const id of items)
-      await call(a, "remove_shopping_item", { p_item_id: id });
-    await expect(line("Third line")).toHaveCount(0);
+      await socket?.close();
+      await add("Second");
+      await expect(line("Second")).toBeVisible({ timeout: 20_000 });
+      expect(joined).toHaveLength(2);
+      await add("Third");
+      await expect(line("Third")).toBeVisible();
+
+      // The server closes the channel and leaves the connection open, for example when it could not check who is listening.
+      const [ref, , channel] = joined[1] ?? [];
+      socket?.send(JSON.stringify([ref, ref, channel, "phx_close", {}]));
+      await add("Fourth");
+      await expect(line("Fourth")).toBeVisible({ timeout: 20_000 });
+      expect(joined).toHaveLength(3);
+    } finally {
+      for (const id of added)
+        await call(a, "remove_shopping_item", { p_item_id: id });
+    }
+    await expect(line("Fourth")).toHaveCount(0);
   });
 
   test("a page that the server draws follows too", async ({

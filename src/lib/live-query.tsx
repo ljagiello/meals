@@ -136,6 +136,7 @@ export function useLiveUpdates(householdId: string) {
 
     const supabase = createClient();
     let channel: RealtimeChannel | undefined;
+    let again: ReturnType<typeof setTimeout> | undefined;
     let stopped = false;
     const open = async () => {
       await closed;
@@ -148,12 +149,19 @@ export function useLiveUpdates(householdId: string) {
         )
         .subscribe((status) => {
           if (status === "SUBSCRIBED") refetchSoon(null);
+          // After an error the channel tries again by itself, but not after the server closed it.
+          if (status === "CLOSED" && !stopped) again = setTimeout(open, 5000);
         });
     };
     void open();
+    const { data: login } = supabase.auth.onAuthStateChange((event) => {
+      if (event === "TOKEN_REFRESHED") refetchSoon(null);
+    });
     return () => {
       stopped = true;
       clearTimeout(timer);
+      clearTimeout(again);
+      login.subscription.unsubscribe();
       if (channel) closed = supabase.removeChannel(channel);
     };
   }, [client, householdId]);

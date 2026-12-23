@@ -4342,7 +4342,7 @@ for (const [label, make] of [
       const sent = async (change: string) => {
         await db.exec(`delete from realtime.messages; ${change}`);
         return (
-          await db.query(
+          await db.query<{ topic: string; payload: unknown }>(
             "select topic, event, payload, private from realtime.messages order by topic",
           )
         ).rows;
@@ -4361,10 +4361,33 @@ for (const [label, make] of [
       assert.deepEqual(await sent(`${lists(H1)}; ${lists(H2)}`), both);
       assert.deepEqual(
         await sent(
-          "delete from public.shopping_lists where closed_at = '2100-01-01'",
+          "update public.shopping_lists set household_id = '" +
+            H2 +
+            "' where closed_at = '2100-01-01' and household_id <> '" +
+            H2 +
+            "'",
         ),
         both,
+        "a row that changes household",
       );
+      assert.deepEqual(
+        await sent(
+          "delete from public.shopping_lists where closed_at = '2100-01-01'",
+        ),
+        [message(H2)],
+      );
+      // Its rows in other tables go with the meal, and each table is announced, once, to the right household.
+      const cascade = await sent(
+        `delete from public.planned_meals where id = (select planned_meal_id from public.planned_meal_eaters where household_id = '${H1}' group by 1 having count(*) > 1 order by 1 limit 1)`,
+      );
+      const tables = cascade.map((row) => {
+        assert.equal(row.topic, `household:${H1}`);
+        return JSON.stringify(row.payload);
+      });
+      assert.ok(tables.includes('{"table":"planned_meals"}'));
+      assert.ok(tables.includes('{"table":"planned_meal_eaters"}'));
+      assert.equal(new Set(tables).size, tables.length);
+      await sent(`${lists(H1)}; ${lists(H2)}`);
 
       const hears = (who: keyof typeof U | "anon", household: string) =>
         as(who, async (tx) => {
@@ -4390,5 +4413,38 @@ for (const [label, make] of [
           code("42501"),
           who,
         );
+    });
+
+    test("live updates: a change that cannot be announced is saved all the same", async () => {
+      const save = async (what: string) => {
+        const id = randomUUID();
+        await as("adult1", (tx) =>
+          tx.query(
+            "insert into shopping_lists (id, closed_at) values ($1, '2100-01-02')",
+            [id],
+          ),
+        );
+        assert.equal(
+          await num("select count(*) from shopping_lists where id = $1", [id]),
+          1,
+          what,
+        );
+      };
+      const send = "realtime.send(jsonb, text, text, boolean)";
+      await db.exec(`alter function ${send} rename to kept`);
+      await save("send() is missing");
+      await db.exec(
+        "create function realtime.send(payload jsonb, event text, topic text, private boolean default true) returns void language plpgsql as 'begin raise exception ''down''; end'",
+      );
+      await save("send() fails");
+      await db.exec(
+        `drop function ${send}; alter function realtime.kept(jsonb, text, text, boolean) rename to send; alter schema realtime rename to away`,
+      );
+      await save("Realtime is not there at all");
+      await db.exec(
+        "alter schema away rename to realtime; delete from realtime.messages",
+      );
+      await save("all is well again");
+      assert.equal(await num("select count(*) from realtime.messages"), 1);
     });
   });

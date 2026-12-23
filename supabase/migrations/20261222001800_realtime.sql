@@ -5,19 +5,24 @@
 -- A message carries the name of the table and nothing else. The app answers it by fetching again.
 
 -- One message per transaction, household and table: a saved plan writes hundreds of rows. Realtime delivers it after the commit, and not at all
--- if the transaction fails. security definer, because nobody who is signed in may write messages; realtime.send() turns any error
--- into a warning, so a change is saved even if it cannot be announced.
+-- if the transaction fails. A change that cannot be announced is saved all the same: the other phone sees it when it comes back to the app.
+-- security definer, against the rule of this project: nobody who is signed in may write messages, or any phone could send them.
 create function private.announce_change() returns trigger
 language plpgsql security definer set search_path = '' as $$
 declare
-  v_household uuid := case when tg_op = 'DELETE' then old.household_id else new.household_id end;
-  v_message   text := v_household || ' ' || tg_table_name || ';';
-  v_sent      text := coalesce(current_setting('meals.announced', true), '');   -- empty again after the transaction
+  v_household uuid;
+  v_message   text;
 begin
-  if position(v_message in v_sent) = 0 then
-    perform set_config('meals.announced', v_sent || v_message, true);
-    perform realtime.send(jsonb_build_object('table', tg_table_name), 'change', 'household:' || v_household, true);
-  end if;
+  foreach v_household in array array[old.household_id, new.household_id] loop   -- one of them is empty when a row is new or deleted
+    v_message := v_household || ' ' || tg_table_name || ';';
+    continue when v_household is null or position(v_message in coalesce(current_setting('meals.announced', true), '')) > 0;
+    perform set_config('meals.announced', coalesce(current_setting('meals.announced', true), '') || v_message, true);   -- empty again after the transaction
+    begin
+      perform realtime.send(jsonb_build_object('table', tg_table_name), 'change', 'household:' || v_household, true);
+    exception when others then
+      raise warning 'A change of % was not announced: %', tg_table_name, sqlerrm;
+    end;
+  end loop;
   return null;
 end $$;
 revoke all on function private.announce_change() from public, anon, authenticated;
