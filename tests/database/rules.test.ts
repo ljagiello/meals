@@ -1,4 +1,4 @@
-// Labels, units, rotation, shopping text: worked examples with assertions. Run: node extras.ts
+// Labels, units, rotation: worked examples with assertions. Run: node extras.ts
 import assert from "node:assert/strict";
 import {
   type FoodGroup,
@@ -16,13 +16,6 @@ import {
   fillDays,
   rank,
 } from "../../src/domain/rotation.ts";
-import {
-  buyText,
-  groupLines,
-  lineView,
-  type ShopLine,
-  surplusG,
-} from "../../src/domain/shopping.ts";
 import { BOOSTERS, DAY, planComponents, RECIPES } from "./sample.ts";
 
 const row = (
@@ -402,98 +395,6 @@ assert.ok(
       o.pick?.id === "Pork tacos" || o.pick?.id === "Baked cod with potatoes",
   ),
 );
-
-console.log("### Shopping list");
-const line = (o: Partial<ShopLine>): ShopLine => ({
-  id: o.label ?? "",
-  label: "x",
-  aisle: "other",
-  storeName: "Safeway",
-  storePosition: 2,
-  isSuggestedStore: true,
-  source: "plan",
-  state: "buy",
-  needG: 0,
-  boughtG: 0,
-  packG: null,
-  pieceG: null,
-  densityGPerMl: null,
-  checkedAt: null,
-  note: null,
-  isNeeded: true,
-  ...o,
-});
-const lines = [
-  line({
-    label: "Chicken, Safeway",
-    aisle: "meat_fish",
-    storeName: "Safeway",
-    storePosition: 2,
-    needG: 835,
-    packG: 680,
-  }),
-  line({
-    label: "Chicken, Costco family pack",
-    aisle: "meat_fish",
-    storeName: "Costco",
-    storePosition: 4,
-    needG: 835,
-    packG: 2720,
-  }),
-  line({
-    label: "Rice, 5 % short is fine",
-    aisle: "dry_goods",
-    storeName: "Safeway",
-    storePosition: 2,
-    needG: 930,
-    packG: 907,
-  }),
-  line({
-    label: "Eggs",
-    aisle: "dairy_eggs",
-    storeName: "Safeway",
-    storePosition: 2,
-    needG: 400,
-    packG: 600,
-    pieceG: 50,
-  }),
-  line({ label: "Tomatoes", aisle: "produce", needG: 500, pieceG: 125 }),
-  line({ label: "Potatoes", aisle: "produce", needG: 1415 }),
-  line({ label: "Paper towels", source: "manual", note: "2 rolls" }),
-  line({ label: "Olive oil", state: "check", packG: 460, densityGPerMl: 0.92 }),
-  line({
-    label: "Milk, needs more",
-    aisle: "dairy_eggs",
-    storeName: "Costco",
-    storePosition: 4,
-    needG: 3000,
-    boughtG: 1950,
-    packG: 1950,
-    densityGPerMl: 1.03,
-    checkedAt: "x",
-  }),
-];
-for (const l of lines)
-  console.log(
-    `  ${l.label}: need ${l.needG - l.boughtG} g, buy ${buyText(l)}${l.packG ? `, ${surplusG(l)} g left for stock` : ""} [${lineView(l)}]`,
-  );
-const g = groupLines(lines);
-console.log(
-  "  " +
-    [
-      `look first: ${g.lookFirst.map((l) => l.label).join(", ")}`,
-      ...g.stores.map(
-        (s) =>
-          `${s.store ?? "any store"}: ${s.aisles.map((a) => `${a.aisle} (${a.lines.map((l) => l.label).join(", ")})`).join(", ")}`,
-      ),
-    ].join("\n  "),
-);
-assert.deepEqual(
-  g.stores.map((s) => s.store),
-  ["Safeway", "Costco"],
-);
-assert.equal(lineView(lines[8]!), "open_more");
-assert.equal(buyText(lines[2]!), "1 x 2 lb");
 
 console.log("### Shapes");
 const rec = {

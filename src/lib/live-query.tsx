@@ -24,11 +24,12 @@ type LiveTable = Extract<
 
 /**
  * Postgres refused the write itself, so repeating it cannot help: raised by our
- * functions (P0), bad data (22, 23) or not allowed (42).
+ * functions (P0), bad data (22, 23) or not allowed (42). All five characters count: a request that
+ * timed out has the code 23, and that one must be sent again.
  */
 export const isFinal = (error: Error) =>
   error instanceof NotWritten ||
-  ("code" in error && /^(P0|22|23|42)/.test(String(error.code)));
+  ("code" in error && /^(P0|22|23|42)\w{3}$/.test(String(error.code)));
 
 export function createQueryClient() {
   return new QueryClient({
