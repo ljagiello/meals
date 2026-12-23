@@ -336,15 +336,15 @@ Every day outside the calorie range had the vegetable soup (37 kcal per 100 g) a
 
 **have / check / missing** (`home_check`) for the chosen days plus staples:
 - **have:** seen recently, and even the low guess is enough (5% short is fine). Without an amount, that means the plan needs **at most half a pack**, or 250 g if the pack size is unknown.
-- **missing:** known to be gone, or even the high guess is too little. A staple also when nearly empty. A food that was never recorded is missing if the plan needs an amount of it.
-- **check:** everything in between. Also a staple or a pinch of something that was never recorded, food that meals used a lot of, and food not seen for 7 days (fridge) or 60 days (freezer, cupboard).
+- **missing:** known to be gone, or even the high guess is too little. A staple also when nearly empty. A food that was never recorded is missing if the plan needs an amount of it and it is not a staple.
+- **check:** everything in between. Also a staple that was never recorded, or a pinch of something, food that meals used a lot of, and food not seen for 7 days (fridge) or 60 days (freezer, cupboard).
 - Food for planned days that are not on the list but come before its last day is set aside first.
 
 Without any amounts, "check" is left for the foods a meal needs in bulk, such as meat, eggs, pasta and bread. Half a pack is my judgment; adjust it after some use.
 
 **The list**
 - **One common list.** It exists only when someone asks for it, and at most one is open. It stores the exact days, so a day can be left out. Whoever ticks an item ticks it for both.
-- **It follows plan and stock while it is open.** "Missing" becomes a line to buy, "check" goes under **"Maybe at home"** with "Buy" and "I already have this". Food that is no longer needed leaves the list, unless some of it was bought: then it stands under "Bought, not needed now".
+- **It follows plan and stock while it is open.** "Missing" becomes a line to buy, "check" goes under **"Maybe at home"** with "Buy" and "I already have this". Food that no planned meal uses any more leaves the list, unless some of it was bought: then it stands under "Bought, not needed now".
 - **Every line has a store,** then an aisle. The first of these that exists:
   1. the store chosen for this line, by a move or a tick
   2. the product's usual store: the one of its last tick, its last move, or its page under At home. For a hand-written thing, the last store chosen for the same words
