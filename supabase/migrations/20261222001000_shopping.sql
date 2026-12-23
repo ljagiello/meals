@@ -80,9 +80,12 @@ left join public.product_stores ps on ps.product_id = i.product_id and ps.store_
 
 create function private.keep_suggestions(p_list_id uuid) returns void
 language sql volatile security invoker set search_path = '' as $$
+  with l as materialized (       -- once for the whole list, not once for every line
+    select id, store_id from public.shopping_lines where list_id = p_list_id and is_suggested_store and store_id is not null
+  )
   update public.shopping_items i set suggested_store_id = l.store_id
-  from public.shopping_lines l
-  where l.id = i.id and i.list_id = p_list_id and i.suggested_store_id is null and l.is_suggested_store and l.store_id is not null
+  from l
+  where l.id = i.id and i.list_id = p_list_id and i.suggested_store_id is null
 $$;
 
 -- As before; new lines keep the shop suggested for them now.

@@ -79,7 +79,7 @@ with own as (
 ), longest as (
   select distinct on (o.list_id) o.list_id, coalesce(o.store_id, o.similar_id) as store_id from own o where coalesce(o.store_id, o.similar_id) is not null
   group by o.list_id, coalesce(o.store_id, o.similar_id) order by o.list_id, count(*) desc, coalesce(o.store_id, o.similar_id)
-), unknown as (
+), unknown as materialized (
   select l.id as list_id, f.product_id from public.shopping_lists l cross join lateral private.open_foods(l.dates) f(product_id) where l.closed_at is null
 )
 select i.id, i.household_id, i.list_id, i.source, i.state, i.product_id, i.label, i.aisle, st.id as store_id, i.need_g, i.bought_g, i.note, i.checked_at, i.checked_by, i.updated_at,
