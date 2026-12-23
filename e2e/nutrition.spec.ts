@@ -636,6 +636,26 @@ test("a little food without nutrition changes nothing; from 15 g a day, all toge
   await checkLook(page, { nutrition: true });
 });
 
+test("a tap on a meal corrects it, and the day follows", async ({ page }) => {
+  const lunch = (await pastMeals("adult1")).get(`${yesterday} lunch`);
+  const other = (await pastMeals("adult2")).get(`${yesterday} lunch`);
+  if (!lunch || !other) throw new Error("No lunch yesterday");
+  await page.goto(`/nutrition/${yesterday}?person=${ids.adult1}`);
+  const row = shown(page).locator("button.row").nth(1);
+  await expect(row).toContainText(`${Math.round(lunch.sum.protein)} g`);
+  await row.click();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet.getByRole("button", { name: /^Adult 1/ })).toBeVisible();
+  await checkLook(page, { nutrition: true });
+  await sheet.getByRole("button", { name: /^Adult 1/ }).click();
+  await sheet.getByRole("radio", { name: "Nothing" }).click();
+  await expect(row).toContainText("Ate nothing");
+  await expect(row).toContainText("0 g");
+  // Nobody else's lunch changed.
+  await page.goto(`/nutrition/${yesterday}?person=${ids.adult2}`);
+  await expect(row).toContainText(`${Math.round(other.sum.protein)} g`);
+});
+
 test("the page follows the other phone", async ({ page, secondPhone }) => {
   await open(page, "adult1");
   await open(secondPhone, "adult1");
