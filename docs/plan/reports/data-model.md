@@ -78,7 +78,7 @@ erDiagram
 - `recipe_ingredients.amount_open` means nobody has said how much yet, so the recipe goes on asking "How many?". Without it, a main ingredient without grams would look like salt.
 - `usual_meals.size` keeps Small, Normal or Big. The numbers next to it follow that person's calorie target.
 - `shopping_items`: `suggested_store_id` pins the store the line came with. `before_g`, `frozen_g` and `stock_before` are what an untick needs.
-- `shopping_lists.answers` remembers each "Buy" and "I already have this" by the id of the tap, so that an answer can be sent twice and undone.
+- `shopping_lists.answers` remembers each "Buy", "I already have this" and "Freeze" by the id of the tap, so that it can be sent twice and undone.
 - `households.photos_checked_on` is the last day somebody's app cleaned up import photos.
 
 **From an empty database to the first plan**
@@ -361,7 +361,7 @@ These are all combinations of six sample recipes, also the lean ones together. T
 | New food seen only in photos with more than 5 items | Saved as "needs a look" |
 | Line ticked | Adds what was bought, including the surplus of a big pack. If nobody knows how much: "it is there" |
 | Line unticked | Back to the total before that tick. After "it is there", the stock is as it was before |
-| "Freeze the rest?" | That much moves to the freezer |
+| "Freeze the rest?" | That much moves to the freezer. Undo puts every place back exactly as it was |
 | "I already have this" | It is there, at least as much as needed. A known amount that is enough stays |
 | "Buy" | There is none left |
 | Day over, or meal recorded | Takes the ingredients once. A known amount becomes a rough one (+-30%). An unknown one stays unknown; only the part the plan may rely on shrinks |

@@ -326,6 +326,24 @@ test("shop by shop, aisle by aisle; a tick moves nothing", () => {
   expect(ids(ticked.toReversed())).toEqual(before);
 });
 
+test("cans stand in the order in which they read", () => {
+  const cans = [
+    "Canned black beans",
+    "Coconut milk",
+    "Canned tuna",
+    "Tomato paste",
+  ].map((label) =>
+    line({ id: label, label, aisle: "canned", needG: 400, packG: 400 }),
+  );
+  const [safeway] = groupLines(cans, shops).shops;
+  expect(safeway?.lines.map(nameText)).toEqual([
+    "Black beans",
+    "Coconut milk",
+    "Tomato paste",
+    "Tuna",
+  ]);
+});
+
 test("typed text: a short amount goes to the left column", () => {
   const typed = (text: string) => {
     const { note, label } = readTyped(text);

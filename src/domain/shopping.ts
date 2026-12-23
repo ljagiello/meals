@@ -72,6 +72,8 @@ export function lineView(
   return l.boughtG >= 0.95 * l.needG ? "done" : "open_more";
 }
 
+const CANNED = /^canned (.)/i;
+
 export type Shop = { id: string; name: string; position: number };
 /** Shop, then aisle, then name: nothing moves when it is ticked. */
 export function groupLines(lines: ShopLine[], shops: Shop[]) {
@@ -80,11 +82,13 @@ export function groupLines(lines: ShopLine[], shops: Shop[]) {
   );
   const order: readonly string[] = AISLES;
   const aisle = (l: ShopLine) => order.indexOf(l.aisle);
+  /** As most rows read: "2 cans, Tuna" stands between "Tomato paste" and "White beans". */
+  const name = (l: ShopLine) => l.label.replace(CANNED, "$1");
   const inOrder = (list: ShopLine[]) =>
     list.toSorted(
       (a, b) =>
         aisle(a) - aisle(b) ||
-        a.label.localeCompare(b.label) ||
+        name(a).localeCompare(name(b)) ||
         a.id.localeCompare(b.id),
     );
   const known = shops.toSorted(
@@ -252,9 +256,7 @@ export const isAtLeast = (l: ShopLine): boolean =>
 export function nameText(l: ShopLine): string {
   const amount = amountText(l);
   if (/ cans?$/.test(amount))
-    return l.label.replace(/^canned (.)/i, (_, first: string) =>
-      first.toUpperCase(),
-    );
+    return l.label.replace(CANNED, (_, first: string) => first.toUpperCase());
   const isOne = !l.note && isCounted(l) && amount === "1";
   return isOne && l.pieceG !== l.packG ? nameOfOne(l.label) : l.label;
 }

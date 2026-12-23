@@ -1111,12 +1111,23 @@ test("an untick takes back what was frozen, too", async ({ page }) => {
   await makeList();
   await open(page);
   const places = () => placesOf(meat.id);
+  const toast = page.locator(".toast");
+  // Not bought after all: there is no rest to ask about.
+  await box(page, meat).click();
+  await expect(toast).toContainText("freeze the rest?");
+  await page.waitForTimeout(600); // sooner it is a double tap, and that is one
+  await box(page, meat).click();
+  await expect(toast).toHaveCount(0);
+  await page.waitForTimeout(600);
+
   await box(page, meat).click();
   await page.getByRole("button", { name: "Freeze", exact: true }).click();
   await expect
     .poll(async () => (await places()).freezer ?? 0)
     .toBeGreaterThan(0);
+  await expect(toast).toContainText("in the freezer");
   await box(page, meat).click();
+  await expect(toast).toHaveCount(0);
   await expect.poll(places).toEqual({ [meat.location]: 0, freezer: 0 });
 });
 

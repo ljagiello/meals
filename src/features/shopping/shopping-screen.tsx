@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   aisleOf,
   amountText,
@@ -62,6 +62,8 @@ export function ShoppingScreen() {
   const [lineId, setLineId] = useState<string | null>(null);
   const [daysOpen, setDaysOpen] = useState(false);
   const { setAdded, refOf } = useLastAdded();
+  /** The item that was asked about last: freeze the rest? */
+  const asked = useRef<string>(null);
   useSingleTaps();
 
   if (!shopping)
@@ -125,11 +127,13 @@ export function ShoppingScreen() {
     if (lineView(line) === "done") {
       const boughtG = line.beforeG;
       change({ kind: "tick", item, label, checked: false, boughtG, storeId });
+      if (asked.current === item) toast(null); // nothing was bought, so there is no rest
       return;
     }
     const boughtG = tickTotal(line);
     change({ kind: "tick", item, label, checked: true, boughtG, storeId });
     const grams = restToFreeze(line);
+    asked.current = grams > 0 ? item : null;
     if (grams > 0)
       toast({
         text: `${label}: freeze the rest?`,
