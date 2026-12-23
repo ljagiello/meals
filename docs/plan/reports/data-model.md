@@ -4,7 +4,7 @@ What is stored, the rules behind it, and what every button calls. If this page a
 
 | File | Content |
 |---|---|
-| `supabase/migrations/*.sql` | 29 tables, 4 views, 45 functions for the app, access rules, Realtime. They run in the order of their names |
+| `supabase/migrations/*.sql` | 29 tables, 4 views, 46 functions for the app, access rules, Realtime. They run in the order of their names |
 | `src/domain/drafts.ts` | Shapes for products, recipes and stock: `*Draft` (what the AI fills in, as printed) and `*Input` (reviewed and saved) |
 | `src/domain/plan.ts` | Shapes for planning, eating and first-run setup; the Small, Normal and Big guess |
 | `src/domain/rpc.ts` | Turns those shapes into the JSON the database functions read. The only place that knows both spellings |
@@ -118,10 +118,11 @@ All are Postgres functions called with `rpc()`. They run as the signed-in user, 
 | Action | Function | Answer, and what a second tap does |
 |---|---|---|
 | Save, extend or rearrange the plan | `save_plan(meals)` | `saved` again. All or nothing. Two meals can trade places |
-| Undo of "Plan more days" | `remove_meals(meals)` | `removed` again. All or nothing. The open list follows: what nobody bought goes, what was bought stays bought |
+| New portions for planned meals, after new targets or a changed recipe | `resize_meals(meals)` | `saved` again. All or nothing. Refused if a meal is gone, was weighed, has a portion set by hand, or eats other leftovers than the phone thought; the app then reads the plan again and repeats |
+| Undo of "Plan more days", or of a dish put on an empty day | `remove_meals(meals)` | `removed` again. All or nothing. Refused if a meal was weighed, has a portion set by hand, or another meal is waiting for its leftovers. The open list follows: what nobody bought goes, what was bought stays bought |
 | Replace a meal | `replace_meal(seen, meal, reaction)` | `replaced`, then `already` |
 | Cancel for everyone | `cancel_meal(id, seen)` | `cancelled` again |
-| Cancel for one person | `cancel_for_eater(id, seen, person, guess)` | `cancelled` again. Less is cooked, but never less than what is on the other plates. The last person leaving cancels the meal |
+| Cancel for one person | `cancel_for_eater(id, seen, person, guess)` | `cancelled` again. Less is cooked, but never less than what is on the other plates. If the meal eats leftovers, the meal they come from gets smaller too, as long as that one is still ahead and not weighed. The last person leaving cancels the meal |
 | Pot weighed | `weigh_component(id, grams, remember)` | Same. With `remember` (the default) the recipe keeps the cooked weight for next time |
 
 **What was eaten**
@@ -163,7 +164,7 @@ All are Postgres functions called with `rpc()`. They run as the signed-in user, 
 |---|---|---|
 | New food | `save_product(food)` | Its id. Sent again, it changes nothing |
 | Save a recipe | `save_recipe(recipe, id)` | Its id, the same one again. Parts keep their ids, so planned meals stay linked |
-| After that | `refresh_planned_nutrition(recipes)` | Ids of the planned meals from today on whose numbers were copied again. Portions stay as they are |
+| After that | `refresh_planned_nutrition(recipes)` | Ids of the planned meals from today on whose numbers were copied again. Portions stay as they are; `resize_meals` changes those |
 | Better macros for a product | `set_product_nutrition(food, source, numbers, ref, force)` | `true` again. `false` if the source is weaker than the one there, unless `force`. It refreshes planned meals by itself |
 | Link pasted: do we have it? | `find_recipe_by_url(address)` | Id and title of saved recipes from that page, without archived ones |
 | Save a reviewed import | `save_import(id, everything)` | `true`, then `false`: nothing is saved again |
@@ -196,11 +197,13 @@ All are Postgres functions called with `rpc()`. They run as the signed-in user, 
 
 **`seen` is the meal as the phone showed it:** recipe, title, date and slot. The recipe alone is not enough: when two dinners trade places, each keeps its id and its recipe, so an old screen could confirm a dish on the wrong day.
 
-**What the app sends as `seen`:** `{recipe_id, title, date, slot, status}`, built with `seenJson()`. `save_plan` takes it as `expected` inside each meal that already exists, and `remove_meals` takes id, recipe, title, date and slot of each meal. `status` matters only in `save_plan`, to bring back a canceled meal on purpose. `unconfirm_meal` does not need it.
+**What the app sends as `seen`:** `{recipe_id, title, date, slot, status}`, built with `seenJson()`. In `save_plan` and `resize_meals` it is `expected` inside each meal that already exists; `remove_meals` takes id, recipe, title, date and slot of each meal. `status` matters only in `save_plan`, to bring back a canceled meal on purpose. `unconfirm_meal` does not need it.
+
+**Whoever writes or removes a whole meal also sends `eating`,** the ids of the people at the table: `save_plan`, `resize_meals`, `replace_meal` and `remove_meals`. Otherwise an old screen would bring back somebody the other phone just marked as eating out. Without `eating`, the people are not compared.
 
 | Function | Done | Nothing was written |
 |---|---|---|
-| `save_plan` | `saved` | `changed_by_someone_else`, `cancelled`, `already_eaten` |
+| `save_plan`, `resize_meals` | `saved` | `changed_by_someone_else`, `cancelled`, `already_eaten` |
 | `remove_meals` | `removed` (also if the meals are gone already) | `changed_by_someone_else`, `cancelled`, `already_eaten` |
 | `replace_meal` | `replaced`, `already` | `changed_by_someone_else`, `cancelled`, `already_eaten`, `not_found` |
 | `cancel_meal`, `cancel_for_eater` | `cancelled` | `changed_by_someone_else`, `already_eaten`, `not_found` |
@@ -210,7 +213,7 @@ All are Postgres functions called with `rpc()`. They run as the signed-in user, 
 | `setup_eaters` | `created` | `already_set_up`, `not_a_member` |
 | `link_me` | `saved`, `already` | `taken`, `not_found` |
 
-- **`changed_by_someone_else`:** another dish, another day, or a part of the meal is gone. New portion sizes of the same dish are fine.
+- **`changed_by_someone_else`:** another dish, another day, other people at the table (if `eating` was sent), or a part of the meal is gone. New portion sizes of the same dish are fine.
 - **`already_eaten`:** somebody recorded eating it; undo that first. A past meal nobody recorded can still be replaced or canceled.
 - **`person_is_away`:** that person was marked as eating elsewhere.
 - **`not_found`:** gone, or not this household's.
@@ -248,6 +251,8 @@ All are Postgres functions called with `rpc()`. They run as the signed-in user, 
 **The plate:** salad and sauce at one serving, the rest scaled to calories, carbs swapped for protein if short. Rounded to whole pieces or 5 g, finer for small things such as a dressing, inside limits per part. If it is still more than 5 g short, the planner adds one ordinary side by itself.
 
 **No numbers to size by:** a person without a target, or a dish with too much food without nutrition, gets ordinary servings. Missing numbers never block a plan.
+
+**New targets or a changed recipe:** `resizePlannedMeals()` works out new portions for the meals still ahead. Dishes, sides and people stay. A meal that was weighed or has a portion set by hand keeps its amounts.
 
 **Options compared** (600 random three-part plates for adults, before extras):
 
@@ -391,7 +396,7 @@ Without any amounts, "check" is left for the foods a meal needs in bulk, such as
 | Command | What it runs on | What it covers |
 |---|---|---|
 | `pnpm test` | Node | The pure rules in `src/domain` and in each area |
-| `pnpm test:db` | Every migration except the login hooks, in a small Postgres inside Node (PGlite), as a signed-in member, a stranger and without login. The main file runs on Postgres 17 and on 19 | Tables, functions, portions, labels, units and suggestions. **104 of 104 passed** on the committed files on 22 December 2026 |
+| `pnpm test:db` | Every migration except the login hooks, in a small Postgres inside Node (PGlite), as a signed-in member, a stranger and without login. The main file runs on Postgres 17 and on 19 | Tables, functions, portions, labels, units and suggestions. **130 of 130 passed** on the committed files on 22 December 2026 |
 | `pnpm test:e2e` | The real local Supabase and the app in a phone-sized browser | Every screen, Realtime between two phones, lost signal, and every function called through the API |
 
 CI runs all three on every pull request. It also replays the migrations on an empty database, runs the check of every table there, and compares the generated types with the committed ones.
