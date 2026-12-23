@@ -29,6 +29,10 @@ export async function saveReview(
   return data;
 }
 
+export const NOT_THROWN_AWAY = "Not thrown away. Try again.";
+/** When something else took the place of a failed import, and that one could not be thrown away. */
+export const STILL_LISTED = "The one that failed is still in the list.";
+
 /** Drops the draft and deletes its photos at once. A saved import stays. */
 export async function discardImport(importId: string) {
   const supabase = createClient();

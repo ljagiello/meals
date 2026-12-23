@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { uploadPhoto } from "@/lib/upload-photo";
 import { useToast } from "@/ui/toast";
 import type { NewImport } from "./new-import";
-import { discardImport } from "./save-review";
+import { discardImport, STILL_LISTED } from "./save-review";
 
 type Photos =
   | { files: File[]; photoIds?: undefined }
@@ -77,8 +77,9 @@ export function useStartImport() {
       send(source),
     retry: false,
     onSuccess: ({ id, exists }, { source, instead }) => {
-      // The one that failed is of no use any more. If this fails, it only stays in the list of open imports.
-      if (instead) discardImport(instead).catch(() => {});
+      // The one that failed is of no use any more.
+      if (instead)
+        discardImport(instead).catch(() => toast({ text: STILL_LISTED }));
       router.push(
         exists && "url" in source && source.url
           ? (`/recipes/new?q=${encodeURIComponent(source.url)}` as Route)

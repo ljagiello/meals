@@ -441,6 +441,60 @@ test("a photo of a recipe; Cancel asks once and deletes the photo", async ({
   await look(page, "thrown-away");
 });
 
+for (const [name, body] of [
+  ["pasted text", { from: "text", text: "Soup\n1 onion\nCook it.", url: null }],
+  ["a recipe by AI", { from: "ai", text: "soup", highProtein: false }],
+] as const)
+  test(`${name}: Throw away deletes the words and the draft`, async ({
+    page,
+    problems,
+  }) => {
+    const id = await open(page, body);
+    await expect(review(page)).toHaveValue(/./);
+    const throwAway = async () => {
+      await page.getByRole("button", { name: "Cancel" }).click();
+      await page.getByRole("button", { name: "Throw away" }).click();
+    };
+    // A failure is said, and the review stays.
+    await page.route("**/rest/v1/imports*", (route) =>
+      route.request().method() === "PATCH"
+        ? route.fulfill({ status: 400, json: { code: "23514", message: "no" } })
+        : route.fallback(),
+    );
+    await throwAway();
+    await expect(page.getByText("Not thrown away. Try again.")).toBeVisible();
+    causedHere(problems);
+    await page.unroute("**/rest/v1/imports*");
+    await page.getByRole("button", { name: "Throw away" }).click();
+    await expect(page).toHaveURL(/\/recipes$/);
+    const { data } = await db
+      .from("imports")
+      .select("status, source_text, draft")
+      .eq("id", id)
+      .single()
+      .throwOnError();
+    expect(data).toEqual({
+      status: "discarded",
+      source_text: null,
+      draft: null,
+    });
+    await expect(page.locator(`a[href="/imports/${id}"]`)).toHaveCount(0);
+  });
+
+test("pasted text that could not be read: typing it in throws it away", async ({
+  page,
+}) => {
+  const id = await failed("refused", {
+    source_type: "text",
+    source_text: "Soup",
+    photo_ids: [],
+  });
+  await page.goto(`/imports/${id}`);
+  await page.getByRole("button", { name: "Type it in" }).click();
+  await expect(page).toHaveURL(/\/edit$/);
+  await expect.poll(() => statusOf(id)).toBe("discarded");
+});
+
 test("a label: the doubtful fields first, then the numbers as printed are saved", async ({
   page,
 }) => {
@@ -523,6 +577,7 @@ const failed = async (
     kind?: "recipe" | "product" | "stock";
     source_type?: string;
     source_url?: string;
+    source_text?: string;
     photo_ids?: string[];
   } = {},
 ) => {

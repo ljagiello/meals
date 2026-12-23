@@ -16,7 +16,7 @@ import { LabelReviewScreen } from "./label-review-screen";
 import { importMessage, sampleText } from "./messages";
 import { MAX_PHOTOS, MAX_TEXT } from "./new-import";
 import { RecipeReviewScreen } from "./recipe-review-screen";
-import { discardImport } from "./save-review";
+import { discardImport, STILL_LISTED } from "./save-review";
 import { useStartImport } from "./start-import";
 import { type ImportState, useImport } from "./use-import";
 
@@ -161,8 +161,8 @@ function Failed({ about }: { about: ImportState }) {
 
   const byHand = () => {
     if (kind === "product" && !productId) return setTyped(emptyLabel());
-    // What failed is not needed any more. If this fails, it only stays in the list of open imports.
-    discardImport(id).catch(() => {});
+    // What failed is not needed any more.
+    discardImport(id).catch(() => toast({ text: STILL_LISTED }));
     router.push(
       (kind === "recipe"
         ? `/recipes/${crypto.randomUUID()}/edit`

@@ -4,10 +4,9 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useSheet } from "@/features/kitchen/use-sheet";
-import { failureText } from "@/lib/outcome";
 import { Sheet } from "@/ui/sheet";
 import { useToast } from "@/ui/toast";
-import { discardImport } from "./save-review";
+import { discardImport, NOT_THROWN_AWAY } from "./save-review";
 
 /** "Cancel" in the top bar of a review. It asks once, because the draft and its photos are gone afterwards. */
 export function CancelReview({
@@ -27,7 +26,7 @@ export function CancelReview({
       void client.invalidateQueries({ queryKey: ["recipes"] });
       router.replace(backTo);
     },
-    onError: (error) => toast({ text: failureText(error) }),
+    onError: () => toast({ text: NOT_THROWN_AWAY }),
   });
   return (
     <>
