@@ -16,7 +16,6 @@ import {
   isStartingValue,
   newTarget,
   problemWith,
-  STARTING_TARGET,
   type Target,
   type TargetVersion,
   type Typed,
@@ -31,10 +30,8 @@ const INPUT =
   "h-11 border-b border-line bg-transparent focus:border-accent outline-0";
 
 function start({ targetMode, versions }: Person, today: IsoDate): Typed {
-  // Nobody makes up a lowest amount for somebody else: those fields stay empty until someone fills them in.
-  const now =
-    inEffect(versions, today) ??
-    (targetMode === "range" ? STARTING_TARGET : null);
+  // Nobody makes up numbers for somebody else: the fields stay empty until someone fills them in.
+  const now = inEffect(versions, today);
   if (!now) return { kcal: "", proteinG: "", reviewOn: "" };
   return {
     kcal: exactCalories(targetMode === "floor" ? now.kcalMin : now.kcalTarget),
@@ -44,10 +41,11 @@ function start({ targetMode, versions }: Person, today: IsoDate): Typed {
 }
 
 function sinceWhen({ targetMode, versions }: Person, today: IsoDate) {
-  if (targetMode === "range" && isStartingValue(versions))
-    return "starting value";
   const now = inEffect(versions, today);
-  return now ? `since ${monthDay(now.from)}` : null;
+  if (!now) return null;
+  return targetMode === "range" && isStartingValue(versions)
+    ? "starting value"
+    : `since ${monthDay(now.from)}`;
 }
 
 const toJson = (eaterId: string, target: Target) => ({

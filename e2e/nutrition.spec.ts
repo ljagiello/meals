@@ -480,6 +480,20 @@ test("a starting value is never called a goal", async ({ page }) => {
   expect(await above()).toBe(false);
 });
 
+test("nobody makes up numbers for a person who has none", async ({ page }) => {
+  await db
+    .from("eater_targets")
+    .delete()
+    .eq("eater_id", ids.adult1)
+    .throwOnError();
+  await page.goto("/targets");
+  await expect(page.getByLabel("Adult 1: Calories")).toHaveValue("");
+  await expect(page.getByLabel("Adult 1: Protein")).toHaveValue("");
+  await expect(page.getByLabel("Adult 2: Protein")).not.toHaveValue("");
+  await expect(page.getByText("starting value")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Save" })).toBeDisabled();
+});
+
 /** One person's record for a meal, the way "Something was different" writes it. */
 async function record(
   who: Who,
