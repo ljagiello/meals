@@ -800,7 +800,9 @@ test.describe("Meals", () => {
     await undo(page);
     // It stays on the list, to be chosen again.
     await expect(dish(page, title)).not.toBeChecked();
-    expect((await mealOn(today)).plan.recipeId).toBe(before.plan.recipeId);
+    await expect
+      .poll(async () => (await mealOn(today)).plan.recipeId)
+      .toBe(before.plan.recipeId);
   });
 
   test("a write that is refused for good puts the old dish back", async ({
