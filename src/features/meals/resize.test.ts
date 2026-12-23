@@ -146,6 +146,9 @@ describe("new portions for planned meals", () => {
       ),
     );
     expect(Math.max(...behind)).toBeLessThan(160);
+    // Sides really are kept: a fresh plan has others. If this fails, they are planned anew.
+    const allSides = (list: PlannedMealInput[]) => list.map((p) => p.boosters);
+    expect(allSides(now.map((m) => m.plan))).not.toEqual(allSides(fresh));
     // And they are bigger than before for the first adult, who needs more now.
     const total = (list: Meal[], who: string) =>
       list.reduce((sum, m) => sum + plate(m.plan, who).kcal, 0);
