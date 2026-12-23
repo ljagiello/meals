@@ -64,6 +64,7 @@ export function WhichOne({
         onSubmit={(name) =>
           answer(async () => {
             await addPerson(createClient(), {
+              id: crypto.randomUUID(),
               name,
               position: count,
               userId,

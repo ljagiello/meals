@@ -50,17 +50,20 @@ export function setupArgument(people: Person[], me: Person): Json {
 /** Somebody new, last in the order. `userId` = the signed-in adult who found no name to choose. */
 export async function addPerson(
   supabase: Client,
-  person: { name: string; position: number; userId: string | null },
-): Promise<string> {
-  const { data } = await supabase
+  person: {
+    id: string;
+    name: string;
+    position: number;
+    userId: string | null;
+  },
+) {
+  await supabase
     .from("eaters")
     .insert({
+      id: person.id,
       name: person.name.slice(0, 40),
       position: person.position,
       user_id: person.userId,
     })
-    .select("id")
-    .single()
     .throwOnError();
-  return data.id;
 }

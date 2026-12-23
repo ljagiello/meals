@@ -143,14 +143,16 @@ function People({ eaters, change }: Shared) {
         label="Add a name"
         placeholder="Add a name"
         onSubmit={(name) => {
+          const id = crypto.randomUUID();
           const added = {
-            id: "new",
+            id,
             name,
             targetMode: "range",
             userId: null,
           } as const;
           change({ eaters: [...eaters, added] }, async () => {
-            const newId = await addPerson(createClient(), {
+            await addPerson(createClient(), {
+              id,
               name,
               position: eaters.length,
               userId: null,
@@ -162,7 +164,7 @@ function People({ eaters, change }: Shared) {
                   createClient()
                     .from("eaters")
                     .delete()
-                    .eq("id", newId)
+                    .eq("id", id)
                     .throwOnError(),
                 ),
             });
@@ -260,29 +262,25 @@ function Shops({ stores, change }: Shared) {
         placeholder="Add a shop"
         onSubmit={(text) => {
           const name = text.slice(0, 60);
+          const id = crypto.randomUUID();
           const position = Math.max(0, ...stores.map((s) => s.position)) + 1;
-          change(
-            { stores: [...stores, { id: "new", name, position }] },
-            async () => {
-              const { data } = await createClient()
-                .from("stores")
-                .insert({ name, position })
-                .select("id")
-                .single()
-                .throwOnError();
-              toast({
-                text: `${name} added`,
-                undo: () =>
-                  change({ stores }, () =>
-                    createClient()
-                      .from("stores")
-                      .delete()
-                      .eq("id", data.id)
-                      .throwOnError(),
-                  ),
-              });
-            },
-          );
+          change({ stores: [...stores, { id, name, position }] }, async () => {
+            await createClient()
+              .from("stores")
+              .insert({ id, name, position })
+              .throwOnError();
+            toast({
+              text: `${name} added`,
+              undo: () =>
+                change({ stores }, () =>
+                  createClient()
+                    .from("stores")
+                    .delete()
+                    .eq("id", id)
+                    .throwOnError(),
+                ),
+            });
+          });
         }}
       />
       {shop ? (

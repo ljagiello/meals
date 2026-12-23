@@ -16,7 +16,6 @@ import {
   sameName,
   setupArgument,
 } from "./people";
-import { addStarterContent, STARTER_DISHES } from "./starter";
 import { summary } from "./usual";
 import { UsualSheet } from "./usual-sheet";
 
@@ -24,7 +23,13 @@ const STEPS = ["names", "me", "growing", "usual", "start"] as const;
 type Step = (typeof STEPS)[number];
 
 /** Names, who usually eats elsewhere, a few dishes to start with. One thing per screen; nothing is saved before the last one. */
-export function FirstRun({ userId }: { userId: string }) {
+export function FirstRun({
+  userId,
+  dishCount,
+}: {
+  userId: string;
+  dishCount: number;
+}) {
   const [step, setStep] = useState<Step>("names");
   const [people, setPeople] = useState<Person[]>([EMPTY, EMPTY, EMPTY]);
   const [myLine, setMyLine] = useState<number | null>(null);
@@ -91,6 +96,7 @@ export function FirstRun({ userId }: { userId: string }) {
   return (
     <Start
       userId={userId}
+      dishCount={dishCount}
       onBack={shared.onBack}
       argument={() => setupArgument(people, me ?? EMPTY)}
     />
@@ -248,10 +254,12 @@ function UsualStep({
 /** The only screen that saves. Everything before it can be changed with Back. */
 function Start({
   userId,
+  dishCount,
   argument,
   onBack,
 }: {
   userId: string;
+  dishCount: number;
   argument: () => Json;
   onBack: () => void;
 }) {
@@ -281,7 +289,12 @@ function Start({
           }
           setCreated(true);
         }
-        if (dishes) await addStarterContent(supabase);
+        if (dishes) {
+          const { addStarterContent } = await import(
+            "@/content/add-starter-content"
+          );
+          await addStarterContent(supabase); // adds only what is missing, so it can be tried again
+        }
         router.replace(then);
       } catch (error) {
         setProblem(
@@ -301,7 +314,7 @@ function Start({
       </div>
       <Heading>Dishes to start with</Heading>
       <CheckRow checked={dishes} onToggle={() => setDishes(!dishes)}>
-        {STARTER_DISHES} simple dishes
+        {dishCount} simple dishes
       </CheckRow>
       <div className="section">
         <Row note="set up later" onClick={() => finish("/targets")}>

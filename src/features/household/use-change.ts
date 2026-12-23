@@ -38,7 +38,9 @@ export function useSettings(): Settings & { change: Change } {
       show(next);
       try {
         await mutateAsync(write);
+        startTransition(() => router.refresh());
       } catch (error) {
+        // No refresh here: without a signal it would end in the browser's own error page. What the other phone changed comes with the next return to the app.
         toast({
           text:
             error instanceof Error
@@ -46,7 +48,6 @@ export function useSettings(): Settings & { change: Change } {
               : "Not saved. Try again.",
         });
       }
-      startTransition(() => router.refresh());
     });
   return { ...shown, change };
 }
