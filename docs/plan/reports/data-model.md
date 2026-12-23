@@ -93,57 +93,145 @@ erDiagram
 
 ## 3. What each button calls
 
-All are Postgres functions called with `rpc()`. They run as the signed-in user, so the access rules apply inside them too.
+All are Postgres functions called with `rpc()`. They run as the signed-in user, so the access rules apply inside them too. Nobody who is not signed in can call any of them. This section describes the functions after all migrations up to `20261222001600`; the SQL files are the truth if the two ever differ.
+
+"Same" means: no answer, and a second tap changes nothing.
+
+**Setup and people**
 
 | Action | Function | Answer, and what a second tap does |
 |---|---|---|
 | First-run setup | `setup_eaters(people)` | `created`, then `already_set_up` |
-| Who usually eats elsewhere | `set_usual_meals(person, meals)` | Same |
+| "Which one are you?" | `link_me(person)` | `saved`, then `already`. An account is one person at most: choosing another one lets go of the first. `taken` if the other account is that person |
+| Who usually eats elsewhere | `set_usual_meals(person, meals)` | Same. Holds from today on; meals that are planned already do not change. Each meal has a size (small, normal, big) or a guess. The numbers of small and big follow that person's calorie target, also when it changes later |
+| New targets | `set_targets(from, targets)` | Same. One or more people, all or nothing. Replaces what was set for later days. Earlier days keep theirs, and a `from` before today is refused |
+| Order of the shops | `order_stores(ids)` | Same. A shop that is not in the list comes last |
+| Copy of one person's record | `export_eater(person)` | One JSON document; null if there is no such person. Meals that were only assumed are listed separately |
+| Delete one person's record | `delete_eater_history(person, before)` | Number of eaten meals deleted, then 0. Past days only, whatever date is sent. Targets stay |
+
+**Plan**
+
+| Action | Function | Answer, and what a second tap does |
+|---|---|---|
 | Save, extend or rearrange the plan | `save_plan(meals)` | `saved` again. All or nothing. Two meals can trade places |
+| Undo of "Plan more days" | `remove_meals(meals)` | `removed` again. All or nothing. The open list follows: what nobody bought goes, what was bought stays bought |
 | Replace a meal | `replace_meal(seen, meal, reaction)` | `replaced`, then `already` |
 | Cancel for everyone | `cancel_meal(id, seen)` | `cancelled` again |
-| Cancel for one person | `cancel_for_eater(id, seen, person, guess)` | `cancelled` again. The last person leaving cancels the meal |
+| Cancel for one person | `cancel_for_eater(id, seen, person, guess)` | `cancelled` again. Less is cooked, but never less than what is on the other plates. The last person leaving cancels the meal |
+| Pot weighed | `weigh_component(id, grams, remember)` | Same. With `remember` (the default) the recipe keeps the cooked weight for next time |
+
+**What was eaten**
+
+| Action | Function | Answer, and what a second tap does |
+|---|---|---|
 | App opens | `settle_past_meals()` | Number of past meals whose ingredients left the stock; then 0 |
-| "We ate this" (optional) | `confirm_meal(id, seen)` | `confirmed`, then `already`. Stock goes down once |
-| Correct or enter what was eaten | `record_intake(id, seen, entries, date, slot)` | `recorded`. Replaces that person's record |
-| Undo "we ate this" | `unconfirm_meal(id)` | `planned`, or `still_eaten` if a typed entry remains. A past day then counts as planned again |
-| Pot weighed | `weigh_component(id, grams)` | Same |
-| Make or change a shopping list | `create_shopping_list(days)` | Same list. Without days: staples and hand-written items only |
+| Correct or enter what was eaten | `record_intake(id, seen, entries, date, slot)` | `recorded` again. Replaces that person's record. Date and slot count only if nothing was planned (`id` null) |
+| Undo of "as planned" records | `unconfirm_meal(id)` | `planned` again, or `still_eaten` if a typed entry remains. A past day then counts as planned again |
+| "We ate this" (optional) | `confirm_meal(id, seen)` | `confirmed`, then `already`. Stock goes down once. **No screen calls it:** a planned meal counts as eaten once its day is over |
+
+**Shopping**
+
+| Action | Function | Answer, and what a second tap does |
+|---|---|---|
+| Make a list, or change its days | `create_shopping_list(days)` | Id of the open list, the same one again. Without days: a new list has staples and hand-written items only, an open one keeps its days |
+| Finish the list | `close_shopping_list(id)` | Same |
+| Undo of "Finish" | `reopen_shopping_list(id)` | Same. Refused if there is a newer list |
+| Tick or untick | `check_item(id, checked, bought, store, to_freezer, pack, at)` | Same. `bought` is the total bought on this list, as a target; see below |
+| "Freeze the rest?" after a tick | `freeze_item(id, grams)` | Same. `grams` is how much of what this line brought is in the freezer. Moves only what is still there |
 | Move a line to another store | `move_item(id, store)` | Same. The app remembers it for the product |
-| Tick or untick | `check_item(id, checked, bought, store, to_freezer, pack)` | Bought once |
-| "Check": have it or not; "I already have this" on any open line | `answer_check(id, enough)` | Nothing |
+| "Buy", or "I already have this" on an open line | `answer_check(id, enough, tap)` | The stock before and after the answer, for Undo; null if nothing changed, because the line is gone, ticked or not a known food. `tap` is an id from the phone: sent again with it, nothing changes and the first answer comes back (null once it was undone) |
+| Undo of that | `undo_answer(null, tap)`, or `undo_answer(answer)` | Same. Refused if the food was bought, or its stock changed in any way, since the answer |
+| "+ Add something" | `add_shopping_item(id, text, amount, aisle, store)` | Id of the line, the same one again. It is another id if the thing was waiting on the list already; if that line stood under "Maybe at home", it is now to be bought. A text that is exactly the name of a saved food belongs to that food |
+| "Remove from the list", and Undo of "+ Add something" | `remove_shopping_item(id)` | Same. Only a hand-written line that is not ticked; any other line stays, without an error |
+
+**At home**
+
+| Action | Function | Answer, and what a second tap does |
+|---|---|---|
+| Open "At home" | `home_check(days)` | What the days and the staples need and what is there, one row per food. Writes too: it settles past meals first |
 | Stock scan or correction | `set_stock(items)` | Same |
-| Save a reviewed import | `save_import(id, everything)` | `false`, nothing saved again |
-| Better macros for a product | `set_product_nutrition(...)` | Same |
+| Undo of a correction | `restore_stock(food, place, set, was)` | `true`. `false` and nothing written if the amount or level is no longer the one the tap had set (`set`), so usually also on a second tap. `was` is the row as it was; null = there was none |
+| Name, place, usual shop, "Always keep" of a food | `set_food(food, changes)` | Same. What is not mentioned stays. The old name still finds the food. What is at home moves along to the new place, unless that place has some already. Two foods may get the same name: nothing refuses that |
+
+**Recipes, foods and imports**
+
+| Action | Function | Answer, and what a second tap does |
+|---|---|---|
+| New food | `save_product(food)` | Its id. Sent again, it changes nothing |
+| Save a recipe | `save_recipe(recipe, id)` | Its id, the same one again. Parts keep their ids, so planned meals stay linked |
+| After that | `refresh_planned_nutrition(recipes)` | Ids of the planned meals from today on whose numbers were copied again. Portions stay as they are |
+| Better macros for a product | `set_product_nutrition(food, source, numbers, ref, force)` | `true` again. `false` if the source is weaker than the one there, unless `force`. It refreshes planned meals by itself |
+| Link pasted: do we have it? | `find_recipe_by_url(address)` | Id and title of saved recipes from that page, without archived ones |
+| Save a reviewed import | `save_import(id, everything)` | `true`, then `false`: nothing is saved again |
+
+**Nutrition page (reads only)**
+
+| Action | Function | Answer |
+|---|---|---|
+| Meals of each person | `day_slots(from, to, person)` | One row per person, day and meal. At most 367 days per call. Without a person: everyone who is active |
+| Days of each person | `day_totals(from, to, person)` | One row per person and day |
+| Where the protein came from | `protein_sources(from, to, person)` | Protein per person and food. Adds up to `day_totals`. `kind` is `food`, `dish` (cannot be divided) or `elsewhere` (a guess) |
+| Food without nutrition | `missing_food(from, to, person)` | One row per meal that had some, with its raw grams. Null grams = nobody can tell |
+
+**Clean-up of import photos,** run by the app as the signed-in adult
+
+| Action | Function | Answer, and what a second call does |
+|---|---|---|
+| Is it my turn today? | `claim_photo_cleanup()` | `true` for the first caller of the day, then `false` |
+| What can go | `photos_to_delete(cutoff)` | Names of the files that are due, at most 1000 |
+| After deleting the files | `mark_photos_deleted()` | Same. Marks only imports whose files are really gone |
+
+`sync_shopping_list()` brings the open list in line with plan and stock. The functions above call it themselves, and no screen does.
+
+**A tick is a target, not an addition.** Ticks wait on a phone without signal, so they arrive late, twice, or after the plan has grown.
+- `bought` is everything bought on this list after the tap, as the phone showed it. A tick never lowers what is there; an older or repeated one changes nothing.
+- An untick goes back to `bought`: the phone sends `before_g` of `shopping_lines`, the total before the last tick.
+- **The phone must always send `bought`.** Without it, a tick buys what the line shows at that moment, and one that is sent again after the plan grew buys twice.
+- `store` is the shop whose heading the line stood under. It is remembered for the product. A tick also saves shop and time (`at`) in `shopping_visits`, for "<name> is here".
+- `to_freezer` and `pack` exist, but the Shopping page does not send them; it uses `freeze_item`.
 
 **`seen` is the meal as the phone showed it:** recipe, title, date and slot. The recipe alone is not enough: when two dinners trade places, each keeps its id and its recipe, so an old screen could confirm a dish on the wrong day.
 
-**What the app sends as `seen`:** `{recipe_id, title, date, slot, status}`, built with `seenJson()`. `save_plan` takes it as `expected` inside each meal that already exists. `status` matters only there, to bring back a cancelled meal on purpose. `unconfirm_meal` does not need it.
+**What the app sends as `seen`:** `{recipe_id, title, date, slot, status}`, built with `seenJson()`. `save_plan` takes it as `expected` inside each meal that already exists, and `remove_meals` takes id, recipe, title, date and slot of each meal. `status` matters only in `save_plan`, to bring back a canceled meal on purpose. `unconfirm_meal` does not need it.
 
 | Function | Done | Nothing was written |
 |---|---|---|
 | `save_plan` | `saved` | `changed_by_someone_else`, `cancelled`, `already_eaten` |
+| `remove_meals` | `removed` (also if the meals are gone already) | `changed_by_someone_else`, `cancelled`, `already_eaten` |
 | `replace_meal` | `replaced`, `already` | `changed_by_someone_else`, `cancelled`, `already_eaten`, `not_found` |
 | `cancel_meal`, `cancel_for_eater` | `cancelled` | `changed_by_someone_else`, `already_eaten`, `not_found` |
 | `confirm_meal` | `confirmed`, `already` | `changed_by_someone_else`, `cancelled`, `not_found` |
 | `record_intake` | `recorded` | `changed_by_someone_else`, `cancelled`, `person_is_away`, `not_found` |
-| `unconfirm_meal` | `planned`, `cancelled` (the meal was a cancelled one), `still_eaten` (a typed record stays) | `not_found` |
+| `unconfirm_meal` | `planned`, `cancelled` (the meal was a canceled one), `still_eaten` (a typed record stays) | `not_found` |
 | `setup_eaters` | `created` | `already_set_up`, `not_a_member` |
+| `link_me` | `saved`, `already` | `taken`, `not_found` |
 
 - **`changed_by_someone_else`:** another dish, another day, or a part of the meal is gone. New portion sizes of the same dish are fine.
-- **`already_eaten`:** somebody recorded eating it; undo that first. A past meal nobody recorded can still be replaced or cancelled.
+- **`already_eaten`:** somebody recorded eating it; undo that first. A past meal nobody recorded can still be replaced or canceled.
 - **`person_is_away`:** that person was marked as eating elsewhere.
 - **`not_found`:** gone, or not this household's.
 - When nothing was written, the screen shows a message and fetches again.
 
+**The other functions refuse with an error.** Nothing is written then, and sending the same again does not help.
+
+| Code | Meaning | From |
+|---|---|---|
+| `P0001` | Bought meanwhile | `undo_answer` |
+| `P0001` | There is a newer list | `reopen_shopping_list` |
+| `P0010` | The stock has changed since | `undo_answer` |
+| `P0002` | The line, list, shop, food, recipe, import, part or person is gone, or not this household's | `check_item`, `freeze_item`, `move_item`, `undo_answer`, `add_shopping_item` (no open list), `reopen_shopping_list`, `set_food`, `set_usual_meals`, `set_targets`, `save_recipe`, `save_import`, `weigh_component`, `record_intake` (a food in an entry) |
+| `22023` | Targets for a past day; or "eaten as planned" without a planned meal | `set_targets`; `record_intake` |
+| `22004` | No date given | `delete_eater_history` |
+| `23505` | One person would eat two planned meals at the same time: the other phone planned that day a moment earlier. The Meals screens show it as `changed_by_someone_else` | `save_plan`, `replace_meal` |
+
 **Undo of Replace and "Eating out" goes through `save_plan`,** not `replace_meal`: send the old plan of the meal and of every meal linked to it as leftovers, each with `expected` as on the screen now. `replace_meal` would lose the leftover link. A "not now" note saved with the replacement stays and is deleted by its id. (Found and tested by stack.)
 
-- **Reads:** `day_slots(from, to)`, `day_totals(from, to)`, and the views `shopping_lines`, `recipe_nutrition`, `component_nutrition`, `stock_amounts`.
-- **`home_check(days)` reads and writes:** it settles past meals first. It cannot run as a GET or in a read-only transaction.
-- **Ids come from the client** for people, meals, products, recipes, recipe parts and reactions. Parts of a planned meal keep their id when it is saved again.
+- **Views to read:** `shopping_lines`, `recipe_nutrition`, `component_nutrition`, `stock_amounts`.
+- **`home_check(days)` reads and writes,** so it cannot run as a GET or in a read-only transaction.
+- **Ids come from the client** for people, meals, products, recipes, recipe parts, reactions, hand-written lines, and the taps "Buy" and "I already have this". Parts of a planned meal keep their id when it is saved again.
 - **Undo keeps what someone typed in.** If a hand-made record of the meal remains, it was cooked and stock stays reduced.
-- **Realtime** publishes `planned_meals`, `planned_meal_eaters`, `intake_meals`, `shopping_lists` and `shopping_items`. An event only means "fetch again". Each of these tables has one random id as its key, because [delete events ignore the access rules](https://supabase.com/docs/guides/realtime/postgres-changes) and carry that key. Weighing a pot and better macros also touch `planned_meals`, so the other phone notices.
-- Each function that writes several tables first takes one lock for the household. Two phones wait for each other for a moment instead of mixing their changes.
+- **Realtime** publishes `planned_meals`, `planned_meal_eaters`, `intake_meals`, `shopping_lists`, `shopping_items`, `shopping_visits` and `stock_items`. An event only means "fetch again". Each of these tables has one random id as its key, because [delete events ignore the access rules](https://supabase.com/docs/guides/realtime/postgres-changes) and carry that key. Weighing a pot and better macros also touch `planned_meals`, so the other phone notices.
+- **One lock per household.** Functions that change plan, stock, list or people take it first, so two phones wait for each other for a moment instead of mixing their changes. `close_shopping_list` needs none, it changes one row. `save_product`, `save_recipe` and `refresh_planned_nutrition` do not take it when they are called on their own.
 
 ## 4. Portioning
 
