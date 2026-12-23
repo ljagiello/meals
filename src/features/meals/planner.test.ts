@@ -8,6 +8,7 @@ import { addDays, planDates } from "@/lib/dates";
 import {
   findDishes,
   joinMeal,
+  leaveMeal,
   openSlots,
   type Planning,
   planMeal,
@@ -454,30 +455,7 @@ describe("somebody comes back to the table", () => {
   const three = stored(
     planMeal(planning(), nothing, at("threeParts", "dinner")),
   );
-  const without = (who: string) => {
-    // What cancel_for_eater() leaves behind.
-    const { plan } = three;
-    const portions = plan.portions.filter((p) => p.eaterId !== who);
-    return stored({
-      ...plan,
-      eaters: plan.eaters.map((e) =>
-        e.eaterId === who ? { ...e, status: "away" as const } : e,
-      ),
-      portions,
-      components: plan.components.map((part) => {
-        const gone = plan.portions.find(
-          (p) => p.eaterId === who && p.position === part.position,
-        );
-        const cookedG = part.cookedG - (gone?.grams ?? 0);
-        return {
-          ...part,
-          cookedG,
-          batchFactor: (part.batchFactor * cookedG) / part.cookedG,
-        };
-      }),
-      boosters: plan.boosters.filter((b) => b.eaterId !== who),
-    });
-  };
+  const without = (who: string) => stored(leaveMeal(three.plan, who, null));
 
   it("leaves and comes back: exactly the meal from before", () => {
     const back = joinMeal(planning(), nothing, without(A2), A2);

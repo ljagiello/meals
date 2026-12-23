@@ -526,6 +526,62 @@ export function plateOfDish(
   return TypedMeal.parse({ name, source: "typed", ...sum });
 }
 
+/** What cancel_meal() leaves of a meal: the dish and its parts, but no plates. */
+export const withNobody = (plan: PlannedMealInput): PlannedMealInput => ({
+  ...plan,
+  leftoverOf: null,
+  eaters: plan.eaters.map((e) => ({ ...e, status: "away" })),
+  portions: [],
+  boosters: [],
+});
+
+/** What cancel_for_eater() leaves: the other plates as they are and that much less in the pot, unless it was weighed already. */
+export function leaveMeal(
+  plan: PlannedMealInput,
+  eaterId: string,
+  estimate: MealGuess | null,
+): PlannedMealInput {
+  const isSeated = (e: PlannedMealInput["eaters"][number]) =>
+    e.status === "eating";
+  const seat = plan.eaters.find((e) => e.eaterId === eaterId);
+  const isLast =
+    seat !== undefined &&
+    isSeated(seat) &&
+    plan.eaters.filter(isSeated).length === 1;
+  const base = isLast ? withNobody(plan) : plan;
+  const components = isLast
+    ? plan.components
+    : plan.components.flatMap((part) => {
+        const own = plan.portions.find(
+          (p) => p.eaterId === eaterId && p.position === part.position,
+        );
+        if (!own || part.cookedGMeasured) return [part];
+        const others = plan.portions
+          .filter((p) => p.position === part.position && p !== own)
+          .reduce((sum, p) => sum + p.grams, 0);
+        const cookedG = Math.max(part.cookedG - own.grams, others);
+        // Nothing left: only this person was having it.
+        return cookedG > 0
+          ? [
+              {
+                ...part,
+                cookedG,
+                batchFactor: (part.batchFactor * cookedG) / part.cookedG,
+              },
+            ]
+          : [];
+      });
+  return {
+    ...base,
+    components,
+    eaters: base.eaters.map((e) =>
+      e.eaterId === eaterId ? { ...e, status: "away", estimate } : e,
+    ),
+    portions: base.portions.filter((p) => p.eaterId !== eaterId),
+    boosters: base.boosters.filter((b) => b.eaterId !== eaterId),
+  };
+}
+
 /**
  * Somebody who was marked as eating out sits down after all. They get a plate of their own; the other plates stay as they are, also
  * where somebody changed a portion by hand. More is cooked, unless the pot was weighed already and still holds enough.

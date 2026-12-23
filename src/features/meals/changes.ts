@@ -1,5 +1,5 @@
 // Every change of a meal: what is sent, what the screens show at once, and how Undo takes it back.
-// Everything is worked out at the tap, from the meal as the screen showed it. Each step may run twice: a retry repeats all of them.
+// Everything is worked out at the tap, from the meal as the screen showed it. Each step may run twice: its answer can get lost.
 import type { Slot } from "@/domain/drafts";
 import type { MealGuess, PlannedMealInput } from "@/domain/plan";
 import { entriesJson, guessJson, mealJson, seenJson } from "@/domain/rpc";
@@ -10,12 +10,12 @@ import {
   type Ate,
   entryAgain,
   entryFor,
-  howOf,
   isOut,
   recordFrom,
   recordOf,
 } from "./eaten";
 import { type EatenRecord, linkedMeals, type Meal, seen } from "./meal";
+import { leaveMeal, withNobody } from "./planner";
 
 type Client = ReturnType<typeof createClient>;
 type Step = (supabase: Client) => Promise<void>;
@@ -26,6 +26,16 @@ export type Change = {
   text: string | null;
   undo?: () => Change;
 };
+
+const finished = new WeakMap<Change, number>();
+/** Carries out a change. After a failure it goes on with the step that failed: the ones before it already changed the meal. */
+export async function carryOut(change: Change, supabase: Client) {
+  for (const [i, step] of change.steps.entries()) {
+    if (i < (finished.get(change) ?? 0)) continue;
+    await step(supabase);
+    finished.set(change, i + 1);
+  }
+}
 
 // ---- the database functions -----------------------------------------------------------------------------------------
 
@@ -110,15 +120,14 @@ const swap =
 function backTo(before: Meal, now: Meal, linked: Meal[]): Step[] {
   const expected = (meal: Meal) =>
     seen(meal.plan.id === now.plan.id ? now : meal);
-  const steps = [
-    savePlan(
-      linked.map((meal) => ({ ...meal.plan, expected: expected(meal) })),
-    ),
-  ];
+  const back = linked.map((meal) => ({
+    ...meal.plan,
+    expected: expected(meal),
+  }));
   // save_plan() brings a meal back; one that was canceled before has to be canceled again.
   return before.status === "cancelled"
-    ? [...steps, cancelMeal({ ...before, status: "planned" })]
-    : steps;
+    ? [savePlan(back), cancelMeal({ ...before, status: "planned" })]
+    : [savePlan(back)];
 }
 /** The meals an Undo has to write: this one, and those tied to it that nobody ate yet. What was eaten does not change any more. */
 const toRestore = (all: Meal[], meal: Meal) =>
@@ -181,9 +190,7 @@ export function replaceDish(
   text: string,
 ): Change {
   const linked = toRestore(all, meal);
-  const eaten = meal.records.filter(
-    (r) => r.status === "as_planned" || r.status === "changed",
-  );
+  const eaten = meal.records.filter((r) => isDish(r.status));
   const now = shown(plan, look, {
     ...meal,
     records: meal.records.filter((r) => !eaten.includes(r)),
@@ -226,7 +233,11 @@ export function replaceDish(
 
 /** Everybody eats out. */
 export function cancelForAll(meal: Meal, all: Meal[], text: string): Change {
-  const now: Meal = { ...meal, status: "cancelled" };
+  const now: Meal = {
+    ...meal,
+    plan: withNobody(meal.plan),
+    status: "cancelled",
+  };
   return {
     steps: [cancelMeal(meal)],
     show: swap(now),
@@ -243,15 +254,11 @@ export function leave(
   all: Meal[],
   text: string,
 ): Change {
-  const eaters = meal.plan.eaters.map((e) =>
-    e.eaterId === eaterId
-      ? { ...e, status: "away" as const, estimate: guess }
-      : e,
-  );
+  const plan = leaveMeal(meal.plan, eaterId, guess);
   const now: Meal = {
     ...meal,
-    plan: { ...meal.plan, eaters },
-    status: eaters.every((e) => e.status === "away")
+    plan,
+    status: plan.eaters.every((e) => e.status === "away")
       ? "cancelled"
       : meal.status,
   };
@@ -290,27 +297,37 @@ export function join(
   };
 }
 
-/** The steps that make the record of one person say `ate`. */
-function say(meal: Meal, eaterId: string, ate: Ate): Step[] {
-  const write = record(meal, (m) => [entryFor(m, eaterId, ate)]);
-  // Nothing was different: the record goes, and the meal counts as planned like any other.
-  return ate.how === "planned" ? [write, unconfirm(meal.plan.id)] : [write];
-}
-function withRecord(meal: Meal, eaterId: string, ate: Ate): Meal {
-  const others = meal.records.filter((r) => r.eaterId !== eaterId);
-  const entry = ate.how === "planned" ? null : entryFor(meal, eaterId, ate);
-  const records = entry ? [...others, recordFrom(meal, entry)] : others;
-  const isEaten = records.some((r) => r.status === "changed");
-  return {
-    ...meal,
-    records,
-    status:
-      meal.status === "cancelled"
-        ? "cancelled"
-        : isEaten
-          ? "cooked"
-          : "planned",
-  };
+const isDish = (status: EatenRecord["status"]) =>
+  status === "as_planned" || status === "changed";
+/** The record of one person. If nobody ate of the dish any more, it counts as planned again, not as cooked. */
+const write = (
+  meal: Meal,
+  entry: (meal: Meal) => ReturnType<typeof entryFor>,
+  status: EatenRecord["status"],
+): Step[] => [
+  record(meal, (m) => [entry(m)]),
+  ...(status === "changed" ? [] : [unconfirm(meal.plan.id)]),
+];
+/** No record at all: the meal counts as it was planned, at the table or elsewhere. */
+function forget(meal: Meal, eaterId: string): Step[] {
+  if (!isOut(meal, eaterId))
+    return write(
+      meal,
+      (m) => entryFor(m, eaterId, { how: "planned" }),
+      "as_planned",
+    );
+  return [
+    // First without anything eaten, so that food from the kitchen goes back there.
+    ...write(meal, (m) => entryFor(m, eaterId, { how: "nothing" }), "skipped"),
+    async (supabase) => {
+      const { error } = await supabase
+        .from("intake_meals")
+        .delete()
+        .eq("planned_meal_id", meal.plan.id)
+        .eq("eater_id", eaterId);
+      if (error) throw error;
+    },
+  ];
 }
 
 /** One person ate less, more, nothing or something else, or as planned after all. */
@@ -320,17 +337,35 @@ export function recordEaten(
   ate: Ate,
   text: string,
 ): Change {
-  const before: EatenRecord | null = recordOf(meal, eaterId);
-  const nothingSaid: Ate = { how: isOut(meal, eaterId) ? "out" : "planned" };
+  const before = recordOf(meal, eaterId);
+  const isForgotten = ate.how === "planned" || ate.how === "out";
+  const entry = isForgotten ? null : entryFor(meal, eaterId, ate);
+  const others = meal.records.filter((r) => r.eaterId !== eaterId);
+  const records = entry ? [...others, recordFrom(meal, entry)] : others;
+  const now: Meal = {
+    ...meal,
+    records,
+    status:
+      meal.status === "cancelled"
+        ? "cancelled"
+        : records.some((r) => r.status === "changed")
+          ? "cooked"
+          : "planned",
+  };
   return {
-    steps: say(meal, eaterId, ate),
-    show: swap(withRecord(meal, eaterId, ate)),
+    steps: isForgotten
+      ? forget(meal, eaterId)
+      : write(
+          meal,
+          (m) => entryFor(m, eaterId, ate),
+          ate.how === "less" || ate.how === "more" ? "changed" : "skipped",
+        ),
+    show: swap(now),
     text,
     undo: () => ({
-      steps:
-        before && howOf(meal, eaterId)
-          ? [record(meal, (m) => [entryAgain(m, before)])]
-          : say(meal, eaterId, nothingSaid),
+      steps: before
+        ? write(meal, (m) => entryAgain(m, before), before.status)
+        : forget(meal, eaterId),
       show: swap(meal),
       text: null,
     }),
@@ -351,7 +386,7 @@ export function ateHere(
   const now: Meal = { ...meal, plan, status: "planned" };
   return {
     ...change,
-    steps: [...change.steps, ...say(now, eaterId, { how: "planned" })],
+    steps: [...change.steps, ...forget(now, eaterId)],
     show: (meals) =>
       change.show(meals).map((m) =>
         m.plan.id === meal.plan.id

@@ -7,7 +7,7 @@ import {
 } from "@/domain/plan";
 import type { EatenRecord, EstimatedMeal, Meal } from "./meal";
 
-/** What was said about one person. A guess of null counts as an ordinary meal once the person has a target. */
+/** What was said about one person. "planned" and "out" need no record: that is how the meal was planned. A guess of null counts as an ordinary meal once the person has a target. */
 export type Ate =
   | { how: "planned" | "less" | "more" | "nothing" | "out" }
   | { how: "other"; title: string; guess: EstimatedMeal | null };
