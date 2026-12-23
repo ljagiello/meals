@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { BrowserContext, Page } from "@playwright/test";
 import { productJson } from "../src/domain/rpc";
+import { ImportDraft } from "../src/features/imports/ai/read-photos";
 import { newFood } from "../src/features/imports/food-facts";
+import { reviewPage } from "../src/features/imports/recipe-review";
+import { SAMPLE_ANSWERS } from "../src/features/imports/samples";
 import { StoredDraft } from "../src/features/imports/stored-draft";
 import { type Client, signIn } from "../tests/support/local";
 import { checkLook } from "./look";
@@ -569,6 +572,149 @@ test("a label of a food that has another name here", async ({
     .single()
     .throwOnError();
   expect(data).toEqual({ nutrition_source: "label", protein_g: 12 });
+});
+
+/** An import that is read already, with what a model could have answered. */
+async function ready(
+  page: Page,
+  row: { kind: "recipe" | "product"; source_type: "link" | "photo" },
+  draft: StoredDraft,
+) {
+  const id = randomUUID();
+  await db
+    .from("imports")
+    .insert({
+      id,
+      ...row,
+      source_url: row.source_type === "link" ? LINK : null,
+      photo_ids: row.source_type === "photo" ? [await uploaded(page)] : [],
+      status: "ready",
+      draft: StoredDraft.parse(draft),
+    })
+    .throwOnError();
+  await page.goto(`/imports/${id}`);
+  return id;
+}
+
+test("a drained weight is shown, and the button names what cannot be saved", async ({
+  page,
+}) => {
+  const [label] = ImportDraft.parse(SAMPLE_ANSWERS["read-label"]).products;
+  if (!label) throw new Error("No sample label");
+  await ready(
+    page,
+    { kind: "product", source_type: "photo" },
+    {
+      type: "product",
+      labels: [
+        {
+          ...label,
+          product: {
+            ...label.product,
+            name: "Test yogurt",
+            nutritionFor: "drained",
+            netAmount: 400,
+            drainedAmount: 4,
+            piecesPerPack: 1_000_000,
+            needsCheck: [],
+          },
+          existing: null,
+          similar: [],
+          newId: randomUUID(),
+        },
+      ],
+    },
+  );
+  await expect(page.getByLabel("Drained weight")).toHaveValue("4 g");
+  await expect(page.getByText("For the drained food")).toBeVisible();
+  await look(page, "label-drained", { nutrition: true });
+  await page.getByLabel("Protein").fill("16");
+  await page.getByLabel("Protein").press("Enter");
+  await page.getByRole("button", { name: "Check 1 first" }).click();
+  await expect(page.getByLabel("Drained weight")).toBeFocused();
+  await page.getByLabel("Drained weight").fill("240");
+  await page.getByLabel("Drained weight").press("Enter");
+  await expect(
+    page.getByRole("button", { name: "Check the pieces in the pack" }),
+  ).toBeDisabled();
+  await page.getByLabel("Pieces in the pack").fill("4");
+  await page.getByLabel("Pieces in the pack").press("Enter");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page).toHaveURL(/\/home\/[0-9a-f-]{36}$/);
+  const { data } = await db
+    .from("products")
+    .select("usable_fraction, piece_g, pack_g")
+    .eq("name", "Test yogurt")
+    .single()
+    .throwOnError();
+  expect(data).toEqual({ usable_fraction: 0.6, piece_g: 100, pack_g: 400 });
+});
+
+test("an amount that the page does not say is asked about, beside the line of the page", async ({
+  page,
+}) => {
+  const line = "1/4 tsp flumpkin salt";
+  const answer = {
+    line: 1,
+    originalText: "",
+    name: "flumpkin salt",
+    quantity: 500,
+    unit: "g" as const,
+    aisle: "spices_sauces" as const,
+    state: "unspecified" as const,
+    gramsPerUnitEstimate: null,
+    preparation: null,
+    optional: false,
+    unclear: false,
+  };
+  await ready(
+    page,
+    { kind: "recipe", source_type: "link" },
+    {
+      type: "recipe",
+      recipes: [
+        reviewPage(
+          {
+            title: "Flumpkin soup",
+            servings: 4,
+            totalMinutes: 20,
+            lines: [line, "1 l flumpkin broth"],
+            steps: ["Cook the soup."],
+            statedPerServing: [],
+          },
+          {
+            shortTitle: "Soup",
+            slots: ["dinner"],
+            stepTitles: ["Cook"],
+            components: [
+              {
+                name: "Soup",
+                role: "mixed",
+                ingredients: [
+                  answer,
+                  {
+                    ...answer,
+                    line: 2,
+                    name: "flumpkin broth",
+                    quantity: 1,
+                    unit: "l",
+                  },
+                ],
+              },
+            ],
+          },
+          { foods: [], aliases: new Map(), usedBarcodes: new Set() },
+        ),
+      ],
+    },
+  );
+  await expect(review(page)).toHaveValue("Flumpkin soup");
+  await expect(page.getByText("Is this right?")).toHaveCount(1);
+  await expect(page.getByText("500 g")).toBeHidden();
+  await look(page, "recipe-other-amount");
+  await page.getByRole("button", { name: /Is this right/ }).click();
+  await expect(page.getByRole("dialog")).toContainText(line);
+  await look(page, "recipe-other-amount-line");
 });
 
 const failed = async (
