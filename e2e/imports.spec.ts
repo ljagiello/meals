@@ -525,21 +525,47 @@ test("both phones save the same review: one recipe", async ({
   page,
   secondPhone,
 }) => {
+  // Without live updates this phone cannot know that the other one was faster.
+  await secondPhone.routeWebSocket(/realtime/, () => {});
   const id = await open(page, { from: "link", url: LINK });
   await secondPhone.goto(`/imports/${id}`);
   await expect(review(page)).toHaveValue("Chicken fajitas");
-  await expect(review(secondPhone)).toHaveValue("Chicken fajitas");
+  await review(secondPhone).fill("My soup");
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}$/);
-  const save = secondPhone.getByRole("button", { name: "Save" });
-  // It may have noticed by itself already.
-  if (await save.isVisible()) await save.click().catch(() => {});
+  await secondPhone.getByRole("button", { name: "Save" }).click();
   await expect(
-    secondPhone
-      .getByRole("heading", { name: "Saved" })
-      .or(secondPhone.getByText("This was saved on the other phone already.")),
+    secondPhone.getByText("This was saved on the other phone already."),
+  ).toBeVisible();
+  await expect(secondPhone).toHaveURL(page.url());
+  await expect(
+    secondPhone.getByRole("heading", { name: "Chicken fajitas" }),
   ).toBeVisible();
   expect(await fajitas()).toHaveLength(1);
+});
+
+test("photos of food at home become a review of what is there", async ({
+  page,
+}) => {
+  // The review itself is tested in kitchen.spec.ts. This is the way from the photo to it.
+  const id = await open(page, {
+    from: "photo",
+    kind: "stock",
+    photoIds: [await uploaded(page)],
+    productId: null,
+  });
+  await expect.poll(() => statusOf(id), { timeout: 15_000 }).toBe("ready");
+  const { data } = await db
+    .from("imports")
+    .select("draft")
+    .eq("id", id)
+    .single()
+    .throwOnError();
+  const draft = StoredDraft.parse(data.draft);
+  if (draft.type !== "stock") throw new Error("not a stock draft");
+  expect(draft.items).toHaveLength(6);
+  await expect(page.getByRole("button", { name: /Save/ })).toBeVisible();
+  await expect(page.getByText(/broccoli/i).first()).toBeVisible();
 });
 
 test("somebody else's import is not there, and an address that is none", async ({
