@@ -1,5 +1,6 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
+import { z } from "zod";
 import { ProductInput, RecipeInput, SLOTS } from "@/domain/drafts";
 import { amountsPerStep, scaleStep } from "@/features/recipes/amounts";
 import { starterId, starterIds } from "./add-starter-content";
@@ -18,6 +19,10 @@ import {
 } from "./starter";
 import { USDA } from "./usda";
 
+const sql = readFileSync(
+  "supabase/migrations/20261222001200_reference_foods.sql",
+  "utf8",
+);
 const HOUSEHOLD = "11111111-1111-4111-8111-111111111111";
 const idOf = await starterIds(HOUSEHOLD);
 
@@ -81,9 +86,6 @@ describe("foods", () => {
   });
 
   test("the reference foods in the database have the same values", () => {
-    const file = "supabase/migrations/20261222001200_reference_foods.sql";
-    expect(existsSync(file)).toBe(true);
-    const sql = readFileSync(file, "utf8");
     for (const key of FOOD_KEYS) {
       const { fdc } = foodOf(key);
       const { kcal, proteinG, carbsG, fatG } = per100gOf(foodOf(key));
@@ -96,6 +98,49 @@ describe("foods", () => {
       expect(row, key).toMatch(
         new RegExp(`^${kcal}, ${proteinG}, ${carbsG}, ${fatG}, `),
       );
+    }
+  });
+});
+
+describe("dishes for meals eaten elsewhere", () => {
+  const dishes = [
+    ...sql.matchAll(
+      /^ {2}\((\d+), '((?:[^']|'')+)', 'prepared', '[^']+(?:''[^']*)*', ([\d., null]+), '(\[.*\])'\)/gm,
+    ),
+  ].map(([, id, name, numbers = "", measures = "[]"]) => ({
+    id,
+    name,
+    numbers: numbers.split(", ").map((n) => (n === "null" ? 0 : Number(n))),
+    grams: Object.fromEntries(
+      z
+        .array(z.object({ unit: z.string(), grams: z.number().positive() }))
+        .parse(JSON.parse(measures))
+        .map(({ unit, grams }) => [unit, grams]),
+    ),
+  }));
+
+  test("there are more than 150, and every one has an ordinary amount", () => {
+    expect(dishes).toHaveLength(sql.match(/, 'prepared', /g)?.length ?? 0);
+    expect(dishes.length).toBeGreaterThan(150);
+    expect(new Set(dishes.map(({ name }) => name)).size).toBe(dishes.length);
+    for (const { name, grams } of dishes) {
+      const { small = 1, medium = 0, large = 9999, piece = 1 } = grams;
+      expect(medium, name).toBeGreaterThan(small);
+      expect(large, name).toBeGreaterThan(medium);
+      expect(medium, name).toBeGreaterThanOrEqual(piece);
+    }
+  });
+
+  test("their calories fit the macros, except for alcohol", () => {
+    for (const { name, numbers } of dishes) {
+      const [kcal = 0, protein = 0, carbs = 0, fat = 0, fiber = 0] = numbers;
+      const sum = 4 * protein + 4 * carbs + 9 * fat + 2 * fiber;
+      if (/beer$|wine$/i.test(name ?? "") && !name?.startsWith("Root"))
+        expect(kcal, name).toBeGreaterThan(sum);
+      else
+        expect(Math.abs(sum - kcal), name).toBeLessThanOrEqual(
+          Math.max(10, 0.1 * kcal),
+        );
     }
   });
 });

@@ -164,9 +164,11 @@ insert into public.reference_foods (fdc_id, name, kind, category, kcal, protein_
 -- prepared: dishes from USDA's Survey foods (FNDDS), for meals eaten somewhere else. Names are ours, in plain words.
 -- medium  what one person usually gets when nobody said how much. It is always there. small and large only where they are known.
 -- piece   one of several: "6 nuggets", "2 slices of pizza". Then count the pieces instead of the medium amount.
--- The grams are USDA's portions, with three exceptions, because USDA's usual amount is far less than a restaurant serves:
+-- The grams are USDA's portions, with these exceptions, because USDA's usual amount is far less than a restaurant serves, or it has none:
 --   noodle, rice and curry bowls: small, medium and large = 1, 1.5 and 2 of USDA's cups;
---   salads: 1, 2 and 3 cups;  stir-fries: small = USDA's usual amount, medium = 1 cup.
+--   salads: 1, 2 and 3 cups;  stir-fries: small = USDA's usual amount, medium = 1 cup;
+--   lemonade: 12 fluid ounces; juice: 8 fluid ounces; falafel: 4 patties; pierogi: 5; French toast: 2 slices; donut holes: 4;
+--   a stuffed pepper: both halves.
 insert into public.reference_foods (fdc_id, name, kind, category, kcal, protein_g, carbs_g, fat_g, fiber_g, sat_fat_g, sugars_g, sodium_mg, measures) values
   (2706889, 'Cheeseburger, small, fast food', 'prepared', 'Burgers', 299, 16.42, 23.16, 14.78, 0.8, 6.53, 3.86, 510, '[{"unit":"medium","grams":115}]'),
   (2706897, 'Cheeseburger, fast food', 'prepared', 'Burgers', 296, 17.87, 18.11, 16.15, 0.6, 6.86, 2.98, 438, '[{"unit":"medium","grams":165}]'),
@@ -378,4 +380,30 @@ insert into public.reference_foods (fdc_id, name, kind, category, kcal, protein_
   (2705658, 'Ice cream sundae', 'prepared', 'Ice cream and frozen dairy desserts', 243, 3.7, 30.84, 11.16, 1.1, 6.51, 23.89, 137, '[{"unit":"medium","grams":180},{"unit":"cup","grams":140}]'),
   (2705451, 'Frozen yogurt', 'prepared', 'Ice cream and frozen dairy desserts', 127, 3, 21.6, 3.6, 0, 2.33, 19.92, 63, '[{"unit":"small","grams":160},{"unit":"medium","grams":320},{"unit":"large","grams":480},{"unit":"cup","grams":175}]'),
   (2705508, 'Chocolate milkshake, fast food', 'prepared', 'Milk shakes and other dairy drinks', 150, 3.7, 18.76, 6.66, 1.6, 4.04, 13.39, 80, '[{"unit":"small","grams":405},{"unit":"medium","grams":526},{"unit":"large","grams":690},{"unit":"cup","grams":224}]'),
-  (2705509, 'Vanilla or strawberry milkshake, fast food', 'prepared', 'Milk shakes and other dairy drinks', 148, 3.37, 18.69, 6.52, 0.9, 3.96, 13.63, 81, '[{"unit":"small","grams":405},{"unit":"medium","grams":526},{"unit":"large","grams":690},{"unit":"cup","grams":224}]');
+  (2705509, 'Vanilla or strawberry milkshake, fast food', 'prepared', 'Milk shakes and other dairy drinks', 148, 3.37, 18.69, 6.52, 0.9, 3.96, 13.63, 81, '[{"unit":"small","grams":405},{"unit":"medium","grams":526},{"unit":"large","grams":690},{"unit":"cup","grams":224}]'),
+  (2710541, 'Cola (Coke, Pepsi, soda)', 'prepared', 'Soft drinks', 42, 0, 10.36, 0.25, 0, 0, 9.94, 3, '[{"unit":"small","grams":372},{"unit":"medium","grams":512},{"unit":"large","grams":744}]'),
+  (2710542, 'Diet cola (diet soda)', 'prepared', 'Diet soft drinks', 2, 0.11, 0.29, 0.03, 0, 0, 0, 8, '[{"unit":"small","grams":360},{"unit":"medium","grams":495},{"unit":"large","grams":720}]'),
+  (2710551, 'Lemon-lime or fruit soda (Sprite, Fanta)', 'prepared', 'Soft drinks', 40, 0.05, 10.14, 0.02, 0, 0, 8.98, 9, '[{"unit":"small","grams":372},{"unit":"medium","grams":512},{"unit":"large","grams":744}]'),
+  (2710557, 'Root beer (soda)', 'prepared', 'Soft drinks', 41, 0, 10.6, 0, 0, 0, 10.6, 13, '[{"unit":"small","grams":372},{"unit":"medium","grams":512},{"unit":"large","grams":744}]'),
+  (2710515, 'Iced tea, sweetened', 'prepared', 'Tea', 32, 0, 7.94, 0.02, 0, 0, 7.68, 3, '[{"unit":"small","grams":372},{"unit":"medium","grams":512},{"unit":"large","grams":744}]'),
+  (2710570, 'Lemonade', 'prepared', 'Fruit drinks', 46, 0, 12.08, 0, 0, 0, 11.67, 6, '[{"unit":"medium","grams":372}]'),
+  (2710771, 'Sports drink (Gatorade)', 'prepared', 'Sport and energy drinks', 26, 0, 6.43, 0, 0, 0, 5.24, 39, '[{"unit":"small","grams":372},{"unit":"medium","grams":620},{"unit":"large","grams":992},{"unit":"cup","grams":248}]'),
+  (2710756, 'Energy drink', 'prepared', 'Sport and energy drinks', 43, 0.46, 10.23, 0, 0, 0, 10.22, 39, '[{"unit":"small","grams":248},{"unit":"medium","grams":372},{"unit":"large","grams":496},{"unit":"cup","grams":248}]'),
+  (2710375, 'Coffee, black', 'prepared', 'Coffee', 1, 0.12, 0, 0.02, 0, 0, 0, 2, '[{"unit":"small","grams":360},{"unit":"medium","grams":480},{"unit":"large","grams":600}]'),
+  (2710386, 'Latte (coffee with milk)', 'prepared', 'Coffee', 43, 2.81, 4.35, 1.61, 0, 0.94, 4.06, 35, '[{"unit":"small","grams":360},{"unit":"medium","grams":480},{"unit":"large","grams":600}]'),
+  (2710431, 'Iced latte (iced coffee with milk)', 'prepared', 'Coffee', 27, 1.75, 2.81, 1.01, 0, 0.59, 2.51, 23, '[{"unit":"small","grams":360},{"unit":"medium","grams":480},{"unit":"large","grams":600}]'),
+  (2710434, 'Iced latte with flavored syrup', 'prepared', 'Coffee', 40, 1.69, 6.09, 0.98, 0, 0.57, 5.81, 23, '[{"unit":"small","grams":372},{"unit":"medium","grams":496},{"unit":"large","grams":620}]'),
+  (2710472, 'Cappuccino (coffee)', 'prepared', 'Coffee', 27, 1.71, 2.75, 0.99, 0, 0.58, 2.46, 23, '[{"unit":"small","grams":360},{"unit":"medium","grams":480},{"unit":"large","grams":600}]'),
+  (2710401, 'Frozen coffee drink with whipped cream (Frappuccino)', 'prepared', 'Coffee', 83, 1.58, 12.89, 2.77, 0, 1.58, 12.62, 21, '[{"unit":"small","grams":372},{"unit":"medium","grams":496},{"unit":"large","grams":620}]'),
+  (2710416, 'Frozen mocha coffee drink (Frappuccino)', 'prepared', 'Coffee', 66, 1.51, 13.07, 0.88, 0, 0.51, 12.17, 34, '[{"unit":"small","grams":372},{"unit":"medium","grams":496},{"unit":"large","grams":620}]'),
+  (2705473, 'Hot chocolate or cocoa with milk', 'prepared', 'Flavored milk, reduced fat', 91, 2.73, 16.53, 1.54, 0, 0.9, 15.18, 60, '[{"unit":"medium","grams":248},{"unit":"cup","grams":248}]'),
+  (2705466, 'Chocolate milk', 'prepared', 'Flavored milk, lowfat', 65, 3.44, 10.88, 0.83, 0.1, 0.46, 9.55, 68, '[{"unit":"medium","grams":248},{"unit":"cup","grams":248}]'),
+  (2705514, 'Fruit smoothie with yogurt or milk', 'prepared', 'Smoothies and grain drinks', 66, 2.32, 10.88, 1.1, 1.1, 0.59, 8.91, 28, '[{"unit":"small","grams":540},{"unit":"medium","grams":864},{"unit":"large","grams":1080},{"unit":"cup","grams":216}]'),
+  (2709334, 'Fruit smoothie without dairy', 'prepared', 'Smoothies and grain drinks', 54, 0.61, 11.17, 0.35, 1.5, 0.04, 8.78, 2, '[{"unit":"small","grams":540},{"unit":"medium","grams":864},{"unit":"large","grams":1080},{"unit":"cup","grams":216}]'),
+  (2710508, 'Bubble tea (boba)', 'prepared', 'Tea', 55, 0.39, 10.25, 1.39, 0.1, 0.84, 3.5, 9, '[{"unit":"medium","grams":435},{"unit":"cup","grams":240}]'),
+  (2709186, 'Orange juice, a glass', 'prepared', 'Citrus juice', 47, 0.77, 9.87, 0.34, 0.3, 0.01, 8.18, 2, '[{"unit":"small","grams":124},{"unit":"medium","grams":248}]'),
+  (2709320, 'Apple juice, a glass', 'prepared', 'Apple juice', 48, 0.09, 11.14, 0.25, 0.2, 0.02, 10.13, 5, '[{"unit":"small","grams":124},{"unit":"medium","grams":248},{"unit":"large","grams":310}]'),
+  (2710616, 'Beer', 'prepared', 'Beer', 43, 0.46, 3.55, 0, 0, 0, 0, 4, '[{"unit":"medium","grams":360},{"unit":"large","grams":480}]'),
+  (2710617, 'Light beer', 'prepared', 'Beer', 29, 0.24, 1.64, 0, 0, 0, 0.09, 4, '[{"unit":"medium","grams":360},{"unit":"large","grams":480}]'),
+  (2710688, 'Red wine', 'prepared', 'Wine', 85, 0.07, 2.61, 0, 0, 0, 0.62, 4, '[{"unit":"medium","grams":180}]'),
+  (2710689, 'White wine', 'prepared', 'Wine', 82, 0.07, 2.6, 0, 0, 0, 0.96, 5, '[{"unit":"medium","grams":180}]');
