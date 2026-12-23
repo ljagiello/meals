@@ -167,7 +167,12 @@ test("Use soon: bought but not needed, then the oldest; Still there? for food no
   await food("Smoked trout", { seen: 4 });
   await food("Baby spinach", { seen: 9 });
   await food("Plum jam", { seen: 70, location: "cupboard" });
-  const today = todayIn("America/Los_Angeles");
+  const { data: own } = await db
+    .from("households")
+    .select("timezone")
+    .single()
+    .throwOnError();
+  const today = todayIn(own.timezone);
   const list = await db
     .rpc("create_shopping_list", { p_dates: [addDays(today, 1)] })
     .throwOnError();
@@ -358,6 +363,7 @@ test("one food: name, usual shop, usual place, Always keep, how much", async ({
   await expect(page.getByRole("button", { name: "Costco" })).toBeVisible();
 
   await page.getByRole("button", { name: "Fridge usual place" }).click();
+  await checkLook(page);
   await page.getByRole("radio", { name: "Freezer" }).click();
   await expect(page.getByText("In the freezer")).toBeVisible();
 
