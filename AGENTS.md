@@ -38,9 +38,9 @@ A private website where Lukasz and Ewa plan meals for themselves and Filip. What
 
 - Never `as any`, and no other way around the types. Biome only, no ESLint.
 - `src/domain` is pure: no React, no Supabase. `src/features/<area>` holds the screens, reads and writes of one area with their tests next to them. Routes in `src/app` stay thin.
-- **Live screens** read and write with TanStack Query and the browser client (`@/lib/supabase/client`): query keys start with a `LiveKey`, mutations have `mutationKey: [key]` and `scope: { id: key }`, `onSettled: useSettle(key)`, an optimistic update, and `failureText()` for a failed write. No Server Actions there.
+- **Live screens** read and write with TanStack Query and the browser client (`@/lib/supabase/client`): query keys start with a `LiveKey`, mutations have a `mutationKey` that starts with the key and `scope: { id: key }`, `onSettled: useSettle(key)` (where people tap quickly `() => void settle()`, so that the next tap does not wait for the reload), an optimistic update, and `failureText()` for a failed write. No Server Actions there.
 - **Writes go through the database functions** with the JSON helpers in `src/domain/rpc.ts`. Table: `docs/plan/reports/data-model.md`, section 3. Pass the answer through `checkOutcome()`.
-- **One tap is one request.** Meals are changed only through `change_meal()` (`src/features/meals/changes.ts`): all steps are saved or none, and only if the meals it touches, those linked as leftovers included, are the ones the phone showed (`last_change`). Undo is such a change too.
+- **One tap is one request.** Meals are changed only through `change_meal()` (`src/features/meals/changes.ts`): all steps are saved or none, and only if the meals it touches, those linked as leftovers included, are the ones the phone showed (`last_change`). Undo is such a change too. Only a typed meal sends a second one: the ordinary guess is saved at once, the closer one follows.
 - `today` comes from `useHousehold()`, never from `new Date()`. Dates are `YYYY-MM-DD` strings (`@/lib/dates`).
 - On the server, the first line of every page is `requireMember()` (the signed-in layout does it), of every route handler `getMember()`.
 

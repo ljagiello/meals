@@ -192,7 +192,7 @@ permissions: { ai: { skills: false } }  # `ai` ships an agent skill; pnpm asks b
 **UI (ux-layout)**
 - `shadcn init` defaults to **Base UI**, not Radix, and uses shadcn's own `cn` package.
 - Its `globals.css` contains `--font-sans: var(--font-sans)` while the scaffold defines `--font-geist-sans`. Rename the variable in `layout.tsx`, or the font probably will not apply (seen in the files, not checked in a browser).
-- Live screens need two messages: "Not saved. Check the connection and try again." and "This meal was just changed on the other phone."
+- Live screens need two messages: "Not saved. Check the connection and try again." and "This meal was just changed."
 - The starter's Today screen follows DECISIONS 36: **Replace is the main action**, "Something was different" is a small closed section, and nothing asks whether a meal was eaten. After a change it offers Undo.
 
 ## 5. Recommendations in more detail
