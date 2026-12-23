@@ -1,6 +1,7 @@
 // Between the stored draft and the recipe editor: what the editor shows, and what Save writes. Pure.
-import type { Aisle, SaveImportInput } from "@/domain/drafts";
+import type { SaveImportInput } from "@/domain/drafts";
 import {
+  amountQuestion,
   type FormIngredient,
   formIngredient,
   type RecipeForm,
@@ -11,7 +12,6 @@ import { siteOf } from "./new-import";
 import type { RecipeReview, ReviewLine } from "./stored-draft";
 import type { ImportState } from "./use-import";
 
-const COUNTED = new Set<Aisle>(["produce", "bakery", "dairy_eggs", "canned"]);
 function questionText(line: ReviewLine): string | null {
   const { question, food, newFood, unit } = line;
   switch (question) {
@@ -22,11 +22,12 @@ function questionText(line: ReviewLine): string | null {
     case "which":
       return "Which one?";
     case "amount":
-      return unit === "piece" ||
-        food.measures.some((measure) => measure.unit === "piece") ||
-        (newFood && COUNTED.has(newFood.aisle))
+      return unit === "piece"
         ? "How many?"
-        : "How much?";
+        : amountQuestion({
+            measures: food.measures,
+            aisle: newFood?.aisle ?? null,
+          });
   }
 }
 
