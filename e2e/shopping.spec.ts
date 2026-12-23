@@ -6,6 +6,8 @@ import { expect, signedInTest } from "./test";
 
 const test = signedInTest("shopping");
 const ROUNDS = 25; // one lucky pass proves little
+/** Through two real screens a round takes seconds. LOST_ROUNDS=25 for a thorough run. */
+const LOST_ROUNDS = Number(process.env.LOST_ROUNDS ?? 4);
 const NOBODY = "00000000-0000-0000-0000-000000000000";
 
 /** The look at the size of the test phone and on a small one. */
@@ -269,6 +271,42 @@ test("no amount and no row changes when everything is ticked", async ({
     before.length,
   );
   expect(await look()).toEqual(before);
+});
+
+test("the other adult arriving at a shop moves no row, also on a small phone", async ({
+  page,
+}) => {
+  await knownShops();
+  await makeList();
+  await page.setViewportSize({ width: 360, height: 640 });
+  await open(page);
+  const tops = () =>
+    page
+      .locator(".row")
+      .evaluateAll((all) =>
+        all.map((row) => row.getBoundingClientRect().top + scrollY),
+      );
+  const before = await tops();
+  // The longest names of shops, so the note has no room beside them.
+  for (const [shop, food] of [
+    ["Whole Foods", "Beef stew meat"],
+    ["Trader Joe's", "Pasta, dry"],
+  ] as const) {
+    const line = await lineOf(food);
+    await b
+      .rpc("check_item", {
+        p_item_id: line?.id ?? "",
+        p_checked: true,
+        p_bought_g: Number(line?.need_g),
+        p_store_id: shopId(shop),
+      })
+      .throwOnError();
+    await expect(page.locator(".heading", { hasText: shop })).toContainText(
+      "Adult 2 is here",
+    );
+    expect(await tops()).toEqual(before);
+    await checkLook(page);
+  }
 });
 
 test("a visit is over after two hours", async ({ page }) => {
@@ -691,9 +729,9 @@ test("both phones tick while one has no signal: every purchase counts once", asy
   context,
   secondPhone,
 }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(30_000 + LOST_ROUNDS * 10_000);
   await knownShops();
-  for (let round = 0; round < 4; round++) {
+  for (let round = 0; round < LOST_ROUNDS; round++) {
     await makeList();
     await open(page);
     await open(secondPhone);
