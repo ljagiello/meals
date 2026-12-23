@@ -240,9 +240,7 @@ test("a link becomes a recipe with one question; the same link again opens it", 
   await expect(page.getByRole("button", { name: /How many/ })).toBeVisible();
   await look(page, "recipe-review-edit");
   await titleField(page).fill("");
-  await expect(
-    page.getByRole("button", { name: "Add a title" }),
-  ).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Save" })).toBeDisabled();
   await page.getByRole("button", { name: "Done" }).click();
   await page.getByRole("button", { name: "Add a title" }).click();
   await titleField(page).fill(TITLE);
@@ -252,12 +250,12 @@ test("a link becomes a recipe with one question; the same link again opens it", 
   await page.getByRole("button", { name: /How many/ }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await look(page, "recipe-question");
-  await page.getByLabel("How much").fill("3");
-  await page.getByLabel("How much").press("Enter");
-  await page.getByRole("button", { name: "Done" }).click();
+  // One tap answers and closes.
+  await page.getByRole("radio", { name: "3", exact: true }).click();
+  await expect(page.getByRole("dialog")).toBeHidden();
   await expect(page.getByText("How many?")).toBeHidden();
   await page.getByRole("button", { name: "Save" }).click();
-  await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}$/);
+  await saved(page);
   await expect(page.getByRole("heading", { name: TITLE })).toBeVisible();
   expect(await fajitas()).toMatchObject([{ source_url: LINK, servings: 4 }]);
   const lines = await savedLines();

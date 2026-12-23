@@ -99,6 +99,7 @@ export function FinishedRecipe({
             key={line.key}
             item={line}
             foods={foods}
+            onAnswer={sheet.close}
             onChange={(next) => {
               if (!next) sheet.close();
               onChange(

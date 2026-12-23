@@ -170,7 +170,7 @@ function OneRecipe({
           // What is missing can only be typed into the editor.
           onClick={() => (missing ? setEditing(true) : onDone(form))}
         >
-          {missing ?? (isSaving ? "Saving" : button)}
+          {(isEditing ? null : missing) ?? (isSaving ? "Saving" : button)}
         </button>
       </End>
     </Page>
