@@ -1347,8 +1347,9 @@ test.describe("Earlier meals", () => {
     await sheet(page).getByRole("textbox").fill(words);
     await sheet(page).getByRole("textbox").press("Enter");
     await expect(person(page, who.name)).toContainText(words);
-    await expect(toast(page)).toContainText(words, { timeout: 25_000 });
-    expect(await said()).toMatchObject({
+    await expect(toast(page)).toContainText(words);
+    // An ordinary meal at first, until the words are read.
+    await expect.poll(said, { timeout: 25_000 }).toMatchObject({
       how: "other",
       title: words,
       guess: { source: "description", kcal: 450, missingCount: 0 },
@@ -2027,40 +2028,105 @@ test.describe("nothing of the other phone gets lost", () => {
     });
   });
 
-  test("a typed meal that the sample answered says so", async ({ page }) => {
-    const who = one(eaters[1]).name;
-    await page.route("**/api/meals/typed", (route) =>
-      route.fulfill({
-        json: {
-          ok: true,
-          foods: [{ name: "test taco", count: 2, size: "not_said" }],
-          isSample: true,
-        },
-      }),
-    );
-    await page.route("**/rest/v1/reference_foods*", (route) =>
-      route.fulfill({
-        json: [
-          {
-            name: "Test taco",
-            kcal: 100,
-            protein_g: 5,
-            measures: [{ unit: "medium", grams: 200 }],
-          },
-        ],
-      }),
-    );
-    await page.goto("/earlier");
-    await page
-      .getByRole("button", { name: `${shortDay(day(-1))}, dinner` })
-      .click();
-    const person = sheet(page).getByRole("button", { name: who });
-    await person.click();
-    await sheet(page).getByRole("textbox").fill("two tacos");
-    await sheet(page).getByRole("textbox").press("Enter");
-    await expect(person).toContainText("two tacos (sample)", {
-      timeout: 25_000,
+  test.describe("a typed meal, while its words are still being read", () => {
+    const who = () => one(eaters[1]);
+    const words = "two tacos";
+    const said = async () => howOf(await mealOn(day(-1)), who().id);
+    const person = (page: Page) =>
+      sheet(page).getByRole("button", { name: who().name });
+    const say = async (page: Page, answer: string) => {
+      await person(page).click();
+      await dish(page, answer).click();
+      await expect(toast(page)).toContainText(answer.toLowerCase());
+    };
+    /** Types the words. The answer arrives when the test says so. */
+    const type = async (page: Page) => {
+      let answer = () => {};
+      const read = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      await page.route("**/api/meals/typed", async (route) => {
+        await read;
+        await route
+          .fulfill({
+            json: {
+              ok: true,
+              foods: [{ name: "test taco", count: 2, size: "not_said" }],
+              isSample: true,
+            },
+          })
+          .catch(() => {}); // the page may be closed
+      });
+      await page.route("**/rest/v1/reference_foods*", (route) =>
+        route.fulfill({
+          json: [
+            {
+              name: "Test taco",
+              kcal: 100,
+              protein_g: 5,
+              measures: [{ unit: "medium", grams: 200 }],
+            },
+          ],
+        }),
+      );
+      const asked = page.waitForRequest("**/api/meals/typed");
+      await person(page).click();
+      await sheet(page).getByRole("textbox").fill(words);
+      await sheet(page).getByRole("textbox").press("Enter");
+      await expect(toast(page)).toContainText(words);
+      await asked;
+      return answer;
+    };
+    test.beforeEach(async ({ page }) => {
+      await page.goto("/earlier");
+      await page
+        .getByRole("button", { name: `${shortDay(day(-1))}, dinner` })
+        .click();
     });
+
+    test("it is saved already, also if the page is closed", async ({
+      page,
+    }) => {
+      await type(page);
+      await page.close();
+      expect(await said()).toMatchObject({ how: "other", title: words });
+    });
+
+    test("the closer guess takes its place and says that it is a sample; Undo takes both back", async ({
+      page,
+    }) => {
+      await say(page, "Less");
+      const answer = await type(page);
+      answer();
+      await expect(person(page)).toContainText(`${words} (sample)`);
+      await expect.poll(said).toMatchObject({
+        title: `${words} (sample)`,
+        guess: { source: "description", kcal: 400 },
+      });
+      await undo(page);
+      await expect(person(page)).toContainText("less");
+      await expect.poll(said).toEqual({ how: "less" });
+    });
+
+    for (const [then, left] of [
+      ["Nothing", { how: "nothing" }],
+      ["Undo", { how: "less" }],
+    ] as const)
+      test(`${then} counts, and the closer guess comes too late`, async ({
+        page,
+      }) => {
+        await say(page, "Less");
+        const answer = await type(page);
+        if (then === "Undo") await undo(page);
+        else await say(page, then);
+        await expect.poll(said).toEqual(left);
+        const read = page.waitForResponse("**/rest/v1/reference_foods*");
+        answer();
+        await read;
+        await page.waitForTimeout(1000); // nothing more may be sent
+        expect(await said()).toEqual(left);
+        await expect(person(page)).toContainText(left.how);
+      });
   });
 });
 

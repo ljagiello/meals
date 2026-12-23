@@ -31,11 +31,13 @@ export type Change = {
   /** The meals it may write or disturb, as the screen showed them. If one of them is different by now, nothing is written. */
   seen: Meal[];
   steps: Step[];
-  /** Better steps, which take a moment. */
-  prepare?: () => Promise<Step[]>;
+  /** The same with a closer guess, which takes a moment: sent after this one, see isStillThere(). null = there is none. */
+  closer?: () => Promise<Change | null>;
   show: (meals: Meal[]) => Meal[];
   /** Said once it is saved. null = nothing to say. */
   text: string | null;
+  /** Nobody tapped for it, so nobody hears of it if it fails. */
+  isExtra?: boolean;
   undo?: () => Change;
 };
 
@@ -48,7 +50,6 @@ export async function carryOut(
   change: Change,
   supabase: ReturnType<typeof createClient>,
 ) {
-  const steps = change.prepare ? await change.prepare() : change.steps;
   // Before the answer, which can get lost.
   if (!mine.includes(change.id)) mine.push(change.id);
   mine.splice(0, mine.length - REMEMBERED);
@@ -60,7 +61,7 @@ export async function carryOut(
       status: meal.status,
       change: meal.change,
     })),
-    p_steps: steps,
+    p_steps: change.steps,
   });
   // Somebody already has a meal at that time: the other phone planned the same day a moment earlier.
   if (error?.code === "23505") throw new NotWritten("changed_by_someone_else");
@@ -317,9 +318,30 @@ const recordOne = (
   was,
 });
 
+/** Puts a closer guess in the place of the record that the change `was` wrote. */
+function closerGuess(meal: Meal, entry: IntakeEntry, was: string): Change {
+  const id = crypto.randomUUID();
+  const record = recordFrom(meal, entry, id);
+  return {
+    id,
+    seen: [],
+    steps: [recordOne(meal, entry.eaterId, entry, was)],
+    show: (meals) =>
+      meals.map((one) => ({
+        ...one,
+        records: one.records.map((r) => (r.change === was ? record : r)),
+      })),
+    text: null,
+    isExtra: true,
+  };
+}
+/** The record this change wrote is still the one on the screen: nobody took it back or said something else since. */
+export const isStillThere = (change: Change, meals: Meal[]): boolean =>
+  meals.some((meal) => meal.records.some((r) => r.change === change.id));
+
 /**
  * One person ate less, more, nothing or something else, or as planned after all. `better` = a closer guess for typed words, which
- * takes a moment; without an answer the one in `ate` counts.
+ * takes a moment. The one in `ate` is saved at once and counts until then, also if the page is closed meanwhile.
  */
 export function recordEaten(
   meal: Meal,
@@ -346,24 +368,21 @@ export function recordEaten(
           ? "cooked"
           : "planned",
   };
-  const write = (said: IntakeEntry | null) => [
-    recordOne(meal, eaterId, said, before?.change ?? null),
-  ];
-  /** Asked once, also if the request is sent again. */
-  let asked: Promise<EstimatedMeal | null> | undefined;
   return {
     id,
     seen: [],
-    steps: write(entry),
-    prepare:
+    steps: [recordOne(meal, eaterId, entry, before?.change ?? null)],
+    closer:
       better && ate.how === "other"
         ? async () => {
-            asked ??= better().catch(() => null);
-            const guess = await asked;
-            return write(
-              guess
-                ? entryFor(meal, eaterId, { ...ate, title: guess.name, guess })
-                : entry,
+            const guess = await better().catch(() => null);
+            return (
+              guess &&
+              closerGuess(
+                meal,
+                entryFor(meal, eaterId, { ...ate, title: guess.name, guess }),
+                id,
+              )
             );
           }
         : undefined,

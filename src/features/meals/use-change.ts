@@ -5,7 +5,7 @@ import { useSettle } from "@/lib/live-query";
 import { failureText } from "@/lib/outcome";
 import { createClient } from "@/lib/supabase/client";
 import { useToast } from "@/ui/toast";
-import { type Change, carryOut } from "./changes";
+import { type Change, carryOut, isStillThere } from "./changes";
 import type { MealList } from "./load-meals";
 import type { Planning } from "./planner";
 import { LISTS } from "./use-meals";
@@ -30,18 +30,30 @@ export function useChange() {
       );
       return before;
     },
-    onSuccess: (_, { text, undo }) => {
+    onSuccess: (_, change) => {
+      const { text, undo } = change;
       if (text) toast({ text, undo: undo && (() => mutate(undo())) });
+      void sendCloser(change);
     },
-    onError: (error, _, before) => {
+    onError: (error, { isExtra }, before) => {
       // With other taps still waiting, going back would drop them from the screen. The last one fetches the truth.
       if (client.isMutating({ mutationKey: MEALS }) === 1)
         for (const [key, list] of before ?? []) client.setQueryData(key, list);
-      toast({ text: failureText(error) });
+      if (!isExtra) toast({ text: failureText(error) });
     },
     // Not waited for: the next tap is sent at once, not after everything has been read again.
     onSettled: () => void settle(),
   });
+  /** Not waited for: other taps are sent meanwhile. */
+  const sendCloser = async (change: Change) => {
+    const next = await change.closer?.();
+    const lists = client.getQueriesData<MealList>({ queryKey: LISTS });
+    if (
+      next &&
+      lists.some(([, list]) => isStillThere(change, list?.meals ?? []))
+    )
+      mutate(next);
+  };
   return (change: Change) => mutate(change);
 }
 
