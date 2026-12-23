@@ -159,7 +159,7 @@ One plain link opens it. No badge, count or notification.
 
 | Situation | Text | Then |
 |---|---|---|
-| The other phone changed the meal | "This meal was just changed on the other phone." | Show the new meal, let them choose again |
+| The other phone changed the meal | "This meal was just changed." | Show the new meal, let them choose again |
 | The other phone canceled it | "This meal was canceled on the other phone." | Show it as canceled |
 | Someone already recorded it | "Someone already recorded this meal." | Open that record |
 | The person is marked as away | "Ewa is marked as eating out." | "Ewa ate here" |

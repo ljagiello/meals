@@ -48,11 +48,14 @@ export const earlierQuery = (today: IsoDate, days: number) =>
 export function useMeal(id: string | null): {
   meal: Meal | null | undefined;
   linked: Meal[];
-  /** It was weighed on this phone and not read again since: a sheet shows it only after that. */
+  /**
+   * A new weight from this phone is on its way, or the meal is being read again after it: a sheet waits that long. Without a signal, or
+   * if the reading fails, it shows the meal as it is known, never nothing.
+   */
   isOutdated: boolean;
 } {
   const client = useQueryClient();
-  const { data, dataUpdatedAt } = useQuery({
+  const { data, dataUpdatedAt, isFetching } = useQuery({
     queryKey: [...LISTS, "one", id],
     queryFn: () => (id ? loadOne(createClient(), id) : { meals: [] }),
     enabled: id !== null,
@@ -67,18 +70,19 @@ export function useMeal(id: string | null): {
   });
   const weighed = useMutationState({
     filters: { mutationKey: weighing(id) },
-    select: ({ state: { status, data: savedAt } }) =>
-      status === "pending"
-        ? Infinity
-        : typeof savedAt === "number"
-          ? savedAt
-          : 0,
+    select: ({ state: { status, isPaused, data } }) => ({
+      isOnItsWay: status === "pending" && !isPaused,
+      savedAt: typeof data === "number" ? data : 0,
+    }),
   });
   if (id === null) return { meal: null, linked: [], isOutdated: false };
   return {
     meal: data && (data.meals.find((meal) => meal.plan.id === id) ?? null),
     linked: data?.meals ?? [],
-    isOutdated: dataUpdatedAt < Math.max(0, ...weighed),
+    isOutdated: weighed.some(
+      ({ isOnItsWay, savedAt }) =>
+        isOnItsWay || (isFetching && dataUpdatedAt < savedAt),
+    ),
   };
 }
 

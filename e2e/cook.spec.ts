@@ -644,9 +644,7 @@ test("the other phone changes the dish while this one cooks", async ({
           .update({ recipe_id: other.id, title: other.title })
           .eq("id", dish.meal)
           .throwOnError();
-        return page
-          .getByText("This meal was just changed on the other phone.")
-          .isVisible();
+        return page.getByText("This meal was just changed.").isVisible();
       },
       { timeout: 15_000 },
     )
@@ -808,7 +806,7 @@ test("Undo does not take back what the other phone weighed since", async ({
 
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(page.locator(".toast")).toHaveText(
-    "This meal was just changed on the other phone.",
+    "This meal was just changed.",
   );
   await checkLook(page);
   expect(await potOfRice()).toEqual(newer);
@@ -835,7 +833,7 @@ test("Undo does not take back what the other phone weighed since", async ({
   await field.pressSequentially("800");
   await field.press("Enter");
   await expect(page.locator(".toast")).toHaveText(
-    "This meal was just changed on the other phone.",
+    "This meal was just changed.",
   );
   await expect(rice(page)).toHaveText("Rice250 g500 g");
   expect((await potOfRice()).cooked).toBe(750);

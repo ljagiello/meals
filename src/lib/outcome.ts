@@ -13,7 +13,7 @@ const DONE = new Set([
   "already_set_up",
 ]);
 const MESSAGES: Record<string, string> = {
-  changed_by_someone_else: "This meal was just changed on the other phone.",
+  changed_by_someone_else: "This meal was just changed.",
   cancelled: "This meal was canceled on the other phone.",
   already_eaten: "Someone already recorded this meal.",
   person_is_away: "This person is marked as eating out.",

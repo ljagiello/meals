@@ -61,7 +61,7 @@ function useOtherDish(recipeId: string | null) {
   const shown = useRef<string | null>(null);
   useEffect(() => {
     if (shown.current && recipeId && shown.current !== recipeId)
-      toast({ text: "This meal was just changed on the other phone." });
+      toast({ text: "This meal was just changed." });
     shown.current = recipeId;
   }, [recipeId, toast]);
   // A change that was made while this page was hidden is not news.

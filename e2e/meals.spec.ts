@@ -607,9 +607,7 @@ test.describe("every change can be taken back, to the gram", () => {
       ),
       one(addMeals([{ plan: mine.plan, look }], "").undo)(),
     ]) {
-      await expect(run(change)).rejects.toThrow(
-        "This meal was just changed on the other phone.",
-      );
+      await expect(run(change)).rejects.toThrow("This meal was just changed.");
       expect(await everything()).toEqual(before);
     }
     // Two people leaving at the same moment do not get in each other's way.
@@ -654,9 +652,7 @@ test.describe("every change can be taken back, to the gram", () => {
         "",
       ),
     ]) {
-      await expect(run(change)).rejects.toThrow(
-        "This meal was just changed on the other phone.",
-      );
+      await expect(run(change)).rejects.toThrow("This meal was just changed.");
       expect(await everything()).toEqual(before);
     }
   });
@@ -1677,9 +1673,7 @@ test.describe("two phones", () => {
     await expect(toast(page)).toContainText(name);
 
     await dish(secondPhone, "Eating out").click();
-    await expect(toast(secondPhone)).toHaveText(
-      "This meal was just changed on the other phone.",
-    );
+    await expect(toast(secondPhone)).toHaveText("This meal was just changed.");
     await expect(dish(secondPhone, name)).toBeChecked();
     const now = await mealOn(day(1));
     expect(now.status).toBe("planned");
@@ -1706,9 +1700,7 @@ test.describe("two phones", () => {
     await expect(toast(secondPhone)).toContainText(second);
 
     await undo(page);
-    await expect(toast(page)).toHaveText(
-      "This meal was just changed on the other phone.",
-    );
+    await expect(toast(page)).toHaveText("This meal was just changed.");
     expect(nameOf(await mealOn(day(1)))).toBe(second);
   });
 
@@ -1735,7 +1727,7 @@ test.describe("two phones", () => {
     );
     expect(said.sort()).toEqual([
       `${dayAndNumber(day(COMING + 1))} is planned`,
-      "This meal was just changed on the other phone.",
+      "This meal was just changed.",
     ]);
     const meals = (await allMeals()).filter(
       (m) => m.plan.date === day(COMING + 1),
@@ -1747,7 +1739,7 @@ test.describe("two phones", () => {
 });
 
 test.describe("nothing of the other phone gets lost", () => {
-  const REFUSED = "This meal was just changed on the other phone.";
+  const REFUSED = "This meal was just changed.";
   /** Every write of a tap on a meal, also those that one tap must no longer need. */
   const WRITES =
     /\/rpc\/(change_meal|save_plan|replace_meal|cancel_meal|cancel_for_eater|record_intake|unconfirm_meal|remove_meals)$/;
@@ -1944,6 +1936,51 @@ test.describe("nothing of the other phone gets lost", () => {
       const now = await facts(today);
       expect(now.out).toEqual([false, true, false]);
       expect(now.pots[0]).toEqual([1234, true]);
+    });
+
+    test("weighed without a signal: both sheets show the meal, and the weight is saved when the signal is back", async ({
+      page,
+      context,
+    }) => {
+      const meal = await mealOn(today);
+      // Without loading a page again, so that the phone has the meals.
+      await page.goto(HOME);
+      await page.getByRole("link", { name: "Recipes", exact: true }).click();
+      await page
+        .locator(`a[href="/recipes/${meal.plan.recipeId}"]`)
+        .first()
+        .click();
+      await page.getByRole("link", { name: "Serve" }).click();
+      await page.getByText("Weighed it?").click();
+      const field = page.getByLabel(/, cooked, in grams$/).first();
+      await context.setOffline(true);
+      await field.fill("1234");
+      await field.press("Enter");
+
+      await page
+        .getByRole("button", { name: "Something was different" })
+        .click();
+      await expect(sheet(page).getByRole("heading")).toHaveText(nameOf(meal));
+      for (const { name } of eaters)
+        await expect(sheet(page).getByRole("button", { name })).toContainText(
+          "as planned",
+        );
+      await done(page);
+      // Back over the dish and the recipes to Meals: these pages are still on the phone.
+      for (const to of [/\/recipes\/[^/]+$/, /\/recipes$/, /:\d+\/$/]) {
+        await page.goBack();
+        await page.waitForURL(to);
+      }
+      await page.getByRole("button", { name: "Change dinner" }).click();
+      await expect(dish(page, nameOf(meal))).toBeChecked();
+      for (const { name } of eaters)
+        await expect(seat(page, name)).toBeChecked();
+      expect((await facts(today)).pots[0]).not.toEqual([1234, true]);
+
+      await context.setOffline(false);
+      await expect
+        .poll(async () => (await facts(today)).pots[0])
+        .toEqual([1234, true]);
     });
 
     test("another dish from Meals, right after weighing on the same phone, on a slow connection", async ({
