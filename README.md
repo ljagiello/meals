@@ -29,14 +29,14 @@ pnpm exec node scripts/sign-in.ts             # in a second terminal, then open 
 
 Use `127.0.0.1`, not `localhost`: the session belongs to that address. `?as=sample.2` is the other adult; open it in a private window to see two phones. `?as=setup.1` is a household where nobody has a name yet.
 
-| Check                   | What it covers                                                                        | Needs                            |
-| ----------------------- | ------------------------------------------------------------------------------------- | -------------------------------- |
-| `pnpm lint`             | Style and common mistakes                                                             |                                  |
-| `pnpm typecheck`        | Types                                                                                 |                                  |
-| `pnpm test`             | Logic and components                                                                  |                                  |
-| `pnpm test:db`          | Every migration, database function and access rule, on Postgres 17 and 19 inside Node |                                  |
-| `pnpm supabase test db` | No table, view or function is open to a visitor                                       | `pnpm db:start`                  |
-| `pnpm test:e2e`         | The screens on a phone-sized browser, two phones at once, who gets in                 | the five steps above, and Chrome |
+| Check                         | What it covers                                                                        | Needs                            |
+| ----------------------------- | ------------------------------------------------------------------------------------- | -------------------------------- |
+| `pnpm lint`                   | Style and common mistakes                                                             |                                  |
+| `pnpm typecheck`              | Types                                                                                 |                                  |
+| `pnpm test`                   | Logic and components                                                                  |                                  |
+| `pnpm test:db`                | Every migration, database function and access rule, on Postgres 17 and 19 inside Node |                                  |
+| `scripts/supabase.sh test db` | No table, view or function is open to a visitor                                       | `pnpm db:start`                  |
+| `pnpm test:e2e`               | The screens on a phone-sized browser, two phones at once, who gets in                 | the five steps above, and Chrome |
 
 GitHub runs all of them on every pull request, without any secret (`.github/workflows/ci.yml`).
 

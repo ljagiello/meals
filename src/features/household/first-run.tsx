@@ -265,7 +265,6 @@ function Start({
 }) {
   const router = useRouter();
   const [dishes, setDishes] = useState(true);
-  const [created, setCreated] = useState(false);
   const [problem, setProblem] = useState("");
   const [saving, startSaving] = useTransition();
 
@@ -274,27 +273,26 @@ function Start({
       setProblem("");
       try {
         const supabase = createClient();
-        if (!created) {
+        const { data: people } = await supabase
+          .from("eaters")
+          .select("user_id")
+          .throwOnError();
+        if (people.length === 0) {
+          // The names come last: they end the setup. Whoever has to stop before that starts over, and no dish is there twice.
+          if (dishes) {
+            const { addStarterContent } = await import(
+              "@/content/add-starter-content"
+            );
+            await addStarterContent(supabase);
+          }
           const { data } = await supabase
             .rpc("setup_eaters", { p: argument() })
             .throwOnError();
-          if (checkOutcome(data) === "already_set_up") {
-            // An answer that got lost on the way, or the other phone was faster. Then its names count, and its dishes are there.
-            const { data: mine } = await supabase
-              .from("eaters")
-              .select("id")
-              .eq("user_id", userId)
-              .throwOnError();
-            if (mine.length === 0) return router.replace("/");
-          }
-          setCreated(true);
-        }
-        if (dishes) {
-          const { addStarterContent } = await import(
-            "@/content/add-starter-content"
-          );
-          await addStarterContent(supabase); // adds only what is missing, so it can be tried again
-        }
+          // The other phone was faster: its names count, and "/" asks who this is.
+          if (checkOutcome(data) === "already_set_up")
+            return router.replace("/");
+        } else if (!people.some((person) => person.user_id === userId))
+          return router.replace("/");
         router.replace(then);
       } catch (error) {
         setProblem(
@@ -306,7 +304,7 @@ function Start({
   return (
     <Page>
       <div className="bar">
-        {created || saving ? null : (
+        {saving ? null : (
           <button type="button" className="link" onClick={onBack}>
             Back
           </button>

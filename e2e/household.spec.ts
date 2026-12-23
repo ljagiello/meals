@@ -65,103 +65,123 @@ base.describe("the first time", () => {
       await client.from(table).delete().not("id", "is", null).throwOnError();
   });
 
+  base("names, who eats elsewhere, and then the meals", async ({ browser }) => {
+    base.slow();
+    const page = await phone(browser, 1);
+    await page.goto("/shopping"); // every page leads to the setup
+    await expect(page.getByText("Who eats here?")).toBeVisible();
+    await expect(button(page, "Next")).toBeDisabled();
+    await checkLook(page);
+
+    // The return key goes from line to line, and there is always room for one more.
+    await page.getByLabel("Name 1").pressSequentially("Adult 1");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Adult 1");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Teen");
+    await expect(page.getByLabel("Name 4")).toBeVisible();
+    await expect(
+      page.getByText("Two people have the same name."),
+    ).toBeVisible();
+    await expect(button(page, "Next")).toBeDisabled();
+    await page.getByLabel("Name 2").fill("Adult 2");
+    await button(page, "Next").click();
+
+    await expect(page.getByText("Which one are you?")).toBeVisible();
+    await checkLook(page);
+    await page.getByRole("radio", { name: "Adult 1" }).click();
+
+    await expect(page.getByText("Who is still growing?")).toBeVisible();
+    await expect(page.getByRole("checkbox", { name: "Adult 1" })).toHaveCount(
+      0,
+    );
+    await checkLook(page);
+    await page.getByRole("checkbox", { name: "Teen" }).click();
+    await button(page, "Next").click();
+
+    await checkLook(page);
+    await button(page, "Teen").click();
+    for (const day of ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"])
+      await page.getByRole("checkbox", { name: `${day} lunch` }).click();
+    await page.getByRole("radio", { name: "Small" }).click();
+    await checkLook(page);
+    await button(page, "Done").click();
+    await expect(page.getByText("Lunch, Mon to Fri")).toBeVisible();
+
+    // Back keeps every answer.
+    await button(page, "Back").click();
+    await expect(page.getByRole("checkbox", { name: "Teen" })).toBeChecked();
+    await button(page, "Next").click();
+    await button(page, "Next").click();
+
+    await expect(
+      page.getByRole("checkbox", { name: /\d+ simple dishes/ }),
+    ).toBeChecked();
+    await checkLook(page);
+    await page.getByRole("checkbox", { name: /simple dishes/ }).click();
+    await button(page, "Done").click();
+    await expect(tabs(page)).toBeVisible();
+
+    expect(await people()).toEqual([
+      { name: "Adult 1", user_id: expect.any(String), target_mode: "range" },
+      { name: "Adult 2", user_id: null, target_mode: "range" },
+      { name: "Teen", user_id: null, target_mode: "floor" },
+    ]);
+    const { data: targets } = await client
+      .from("eater_targets")
+      .select("kcal_target, protein_g")
+      .throwOnError();
+    expect(targets).toEqual([
+      { kcal_target: 2000, protein_g: 100 },
+      { kcal_target: 2000, protein_g: 100 },
+    ]);
+    const { data: usual } = await client
+      .from("usual_meals")
+      .select("weekday, slot, is_away, size")
+      .order("weekday")
+      .throwOnError();
+    expect(usual).toEqual(
+      [1, 2, 3, 4, 5].map((weekday) => ({
+        weekday,
+        slot: "lunch",
+        is_away: true,
+        size: "small",
+      })),
+    );
+    const { data: recipes } = await client
+      .from("recipes")
+      .select("id")
+      .throwOnError();
+    expect(recipes).toEqual([]);
+    await page.goto("/setup"); // nothing left to ask
+    await expect(tabs(page)).toBeVisible();
+    await page.context().close();
+  });
+
   base(
-    "names, who eats elsewhere, dishes, and then the meals",
+    "the starter dishes; without them no names either, so the setup can be tried again",
     async ({ browser }) => {
       base.slow();
       const page = await phone(browser, 1);
-      await page.goto("/shopping"); // every page leads to the setup
-      await expect(page.getByText("Who eats here?")).toBeVisible();
-      await expect(button(page, "Next")).toBeDisabled();
-      await checkLook(page);
-
-      // The return key goes from line to line, and there is always room for one more.
-      await page.getByLabel("Name 1").pressSequentially("Adult 1");
-      await page.keyboard.press("Enter");
-      await page.keyboard.type("Adult 1");
-      await page.keyboard.press("Enter");
-      await page.keyboard.type("Teen");
-      await expect(page.getByLabel("Name 4")).toBeVisible();
-      await expect(
-        page.getByText("Two people have the same name."),
-      ).toBeVisible();
-      await expect(button(page, "Next")).toBeDisabled();
-      await page.getByLabel("Name 2").fill("Adult 2");
-      await button(page, "Next").click();
-
-      await expect(page.getByText("Which one are you?")).toBeVisible();
-      await checkLook(page);
-      await page.getByRole("radio", { name: "Adult 1" }).click();
-
-      await expect(page.getByText("Who is still growing?")).toBeVisible();
-      await expect(page.getByRole("checkbox", { name: "Adult 1" })).toHaveCount(
-        0,
-      );
-      await checkLook(page);
-      await page.getByRole("checkbox", { name: "Teen" }).click();
-      await button(page, "Next").click();
-
-      await checkLook(page);
-      await button(page, "Teen").click();
-      for (const day of [
-        "Monday",
-        "Tuesday",
-        "Wednesday",
-        "Thursday",
-        "Friday",
-      ])
-        await page.getByRole("checkbox", { name: `${day} lunch` }).click();
-      await page.getByRole("radio", { name: "Small" }).click();
-      await checkLook(page);
+      await toTheEnd(page);
+      await noSignal(page, "rpc/save_recipe");
       await button(page, "Done").click();
-      await expect(page.getByText("Lunch, Mon to Fri")).toBeVisible();
-
-      // Back keeps every answer.
-      await button(page, "Back").click();
-      await expect(page.getByRole("checkbox", { name: "Teen" })).toBeChecked();
-      await button(page, "Next").click();
-      await button(page, "Next").click();
-
-      await expect(
-        page.getByRole("checkbox", { name: /\d+ simple dishes/ }),
-      ).toBeChecked();
-      await checkLook(page);
+      await expect(page.getByText("Not saved. Try again.")).toBeVisible({
+        timeout: 30_000,
+      });
+      expect(await people()).toEqual([]);
+      await page.unroute("**/rest/v1/rpc/save_recipe**");
       await button(page, "Done").click();
       await expect(tabs(page)).toBeVisible({ timeout: 30_000 });
-
-      expect(await people()).toEqual([
-        { name: "Adult 1", user_id: expect.any(String), target_mode: "range" },
-        { name: "Adult 2", user_id: null, target_mode: "range" },
-        { name: "Teen", user_id: null, target_mode: "floor" },
-      ]);
-      const { data: targets } = await client
-        .from("eater_targets")
-        .select("kcal_target, protein_g")
-        .throwOnError();
-      expect(targets).toEqual([
-        { kcal_target: 2000, protein_g: 100 },
-        { kcal_target: 2000, protein_g: 100 },
-      ]);
-      const { data: usual } = await client
-        .from("usual_meals")
-        .select("weekday, slot, is_away, size")
-        .order("weekday")
-        .throwOnError();
-      expect(usual).toEqual(
-        [1, 2, 3, 4, 5].map((weekday) => ({
-          weekday,
-          slot: "lunch",
-          is_away: true,
-          size: "small",
-        })),
-      );
-      const { count } = await client
+      expect(await people()).toHaveLength(3);
+      const { data: recipes } = await client
         .from("recipes")
-        .select("id", { count: "exact", head: true })
+        .select("title")
         .throwOnError();
-      expect(count).toBeGreaterThanOrEqual(20);
-      await page.goto("/setup"); // nothing left to ask
-      await expect(tabs(page)).toBeVisible();
+      expect(recipes.length).toBeGreaterThanOrEqual(20);
+      expect(new Set(recipes.map((recipe) => recipe.title)).size).toBe(
+        recipes.length,
+      );
       await page.context().close();
     },
   );
