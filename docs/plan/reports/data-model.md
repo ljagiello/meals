@@ -18,7 +18,7 @@ What is stored, the rules behind it, and what every button calls. If this page a
 2. **Planned and eaten are separate records.** Neither changes the other.
 3. **Unknown is never zero.** A past day with no plan and no record stays empty. A past planned meal nobody touched counts as eaten as planned, and `day_totals` says how many meals were assumed. Nothing is written down for it, so a later correction always wins.
 4. **Recipes have 1 to 5 parts** (chicken, rice, salad). Without parts, three people can only eat different amounts of the same mix.
-5. **Portion rule:** the same plate for everyone, scaled to their calories. If that is short of protein, swap carbs for the protein part. If it is still short, the planner adds an ordinary side by itself (`withSide`), never a supplement. The screen shows the side as food, without numbers.
+5. **Portion rule:** a dish stays that dish. The whole dish gets larger or smaller to fit each person's calories; nothing is swapped for protein. If a plate is short of protein, the planner adds one ordinary side by itself (`withSide`), never a supplement, or the day's other meals make up for it. What is still missing stays missing. The screen shows the side as food, without numbers.
 6. **A person in "floor" mode has no maximum.** The database has nothing to compute an "over" state from.
 7. **Stock records that food is there, not how much.** An amount is optional, and the app never makes one up.
 8. **One SQL function decides what to buy.** The app only displays its answer, so there is no second version of the rule in TypeScript.
@@ -73,6 +73,7 @@ erDiagram
 **What the names do not tell**
 - `eaters.user_id` is the account of that person. The first setup sets it for the adult who does it, "Which one are you?" for the other one. It is empty for somebody without a login.
 - `recipes.version` changes with every save of the recipe (section 3).
+- `recipe_ingredients.amount_open` means nobody has said how much yet, so the recipe goes on asking "How many?". Without it, a main ingredient without grams would look like salt.
 - `usual_meals.size` keeps Small, Normal or Big. The numbers next to it follow that person's calorie target.
 - `shopping_items`: `suggested_store_id` pins the store the line came with. `before_g`, `frozen_g` and `stock_before` are what an untick needs.
 - `shopping_lists.answers` remembers each "Buy" and "I already have this" by the id of the tap, so that an answer can be sent twice and undone.
@@ -259,7 +260,15 @@ All are Postgres functions called with `rpc()`. They run as the signed-in user, 
 - The result stays within 50 to 140% of a normal meal, so a skipped lunch does not double dinner. In "floor" mode it never goes below 100%.
 - Other meals count as recorded, else as planned or estimated. One that nobody knows anything about counts as a normal meal. So does one with food without nutrition that adds up to less than half a normal meal.
 
-**The plate:** salad and sauce at one serving, the rest scaled to calories, carbs swapped for protein if short. Rounded to whole pieces or 5 g, finer for small things such as a dressing, inside limits per part. If it is still more than 5 g short, the planner adds one ordinary side by itself.
+**The plate**
+- Salad and sauce stay at one serving. The main parts share one factor, chosen for the calories. If the plate is short of protein, the whole dish may grow within the calorie range.
+- Every part has limits. Where they stop one part, the others may go on, up to 1.5 times out of the recipe's proportions.
+- Amounts are whole pieces or 5 g, finer for small things such as a dressing. Food in pieces may be one piece off the proportions.
+
+**Sides**
+- **For protein:** a plate that is still more than 5 g short gets one side, one ordinary serving at most. The dish makes room as a whole. If less than 90% of it would be left, the side is half a serving, or there is none.
+- **For a calorie floor:** the dish grows first. Then sides are added, one serving of each food in turn, until the floor is reached. Such a plate gets no other side for protein.
+- **The rest of the day:** when the planner fills open meals, a lean dish makes it look for more protein in the day's other open meals (section 7).
 
 **No numbers to size by:** a person without a target, or a dish with too much food without nutrition, gets ordinary servings. Missing numbers never block a plan.
 
@@ -270,11 +279,10 @@ All are Postgres functions called with `rpc()`. They run as the signed-in user, 
 | Option | Protein shortfall | Calorie miss | Plates with far too much rice |
 |---|---|---|---|
 | A. Scale the whole plate | 9.1% | 2.2% | 0% |
-| **B. Scale, then swap (chosen)** | **3.6%** | 7.1% | 0.8% |
+| **B. Scale the main parts together (chosen)** | **6.7%** | 8.8% | 1.2% |
 | C. Try every combination | 2.8% | 5.7% | 0% |
-| D. Hit protein and calories exactly | 5.4% | 10.1% | 50.3% |
 
-B is close to the best possible and fits in one sentence. D cuts chicken and piles up rice, the opposite of the goal.
+B is not the closest to the targets, but it keeps the dish (decision 49 in `DECISIONS.md`). C is better on all three numbers because it changes the dish: on about one plate in four it gave more than 1.5 times as much chicken for the rice as the recipe (measured once, on 22 December 2026). A also makes the salad larger. The 1.2% are all plates with food in whole pieces, which A and C ignore.
 
 **Cases** (sample targets: Adult 1 2,400 kcal and 150 g protein; Adult 2 1,900 and 115; Teen floor 2,200, aim 2,500, no maximum, 55 g):
 
@@ -284,24 +292,26 @@ B is close to the best possible and fits in one sentence. D cuts chicken and pil
 | One-pot stew | 850, 730 and 850 g. One number per person: calories decide |
 | **Adult 2 cancels** | Chicken to cook drops from 690 to 500 g. The other plates do not change |
 | **Lunch unknown** (recorded so, or no target yet) | Adult 1's dinner stays normal (966 kcal). The day shows 1,566 kcal "at least" and is never called short |
-| Lunch elsewhere, about 1,100 kcal | Dinner becomes 698 kcal with 77 g protein. The teen's dinner is not reduced |
+| Lunch elsewhere, about 1,100 kcal | Adult 1's dinner becomes 845 kcal with 74 g protein. The teen's dinner is not reduced |
 | Lunch skipped | Dinner grows to 1,249 kcal, not to the full missing amount |
-| Protein out of reach (light day, tomato pasta) | Adult 1 gets 32 of 84 g. The best side leaves 8 g open. Nothing appears on the everyday screens; such a meal scores lower in the suggestions |
+| Protein out of reach (light day, tomato pasta) | Adult 1 gets 32 of 84 g. The best ordinary side, 200 g of Greek yogurt, leaves 33 g open; for Adult 2 it leaves 19 g. Nothing appears on the everyday screens; such a meal scores lower in the suggestions |
 | Teen, vegetable soup | Bread, milk, yogurt and eggs are added to reach the floor: 958 kcal |
 
 **Can three meals reach the day?** Every sample breakfast, lunch and dinner combined (32 days per person), with one side per meal and without protein powder:
 
 | | Protein reached | Without sides | Calories inside the range |
 |---|---|---|---|
-| Adult 1 | 28 of 32 | 16 | 22 |
-| Adult 2 | 32 of 32 | 20 | 26 |
+| Adult 1 | 20 of 32 | 16 | 22 |
+| Adult 2 | 24 of 32 | 20 | 24 |
 | Teen | 32 of 32 | 32 | 32 (floor) |
 
 Every day outside the calorie range had the vegetable soup (37 kcal per 100 g) as a whole meal. **Sides are part of the plan, not an exception.**
 
+These are all combinations of six sample recipes, also the lean ones together. The planner chooses better: in 60 random weeks with the starting recipes, everybody reached protein on at least 95 of 100 days and the calories on all of them (`src/domain/many-weeks.test.ts`, part of `pnpm test`).
+
 **The floor:** in 60,000 random portions it was reached every time a side food was available. A single meal cannot repair a day of tiny meals.
 
-`pnpm test:db` works out all these numbers again and prints them (`tests/database/portions.test.ts`).
+`pnpm test:db` works out the numbers in these tables again and prints them (`tests/database/portions.test.ts`).
 
 ## 5. What was eaten
 
@@ -395,6 +405,7 @@ Without any amounts, "check" is left for the foods a meal needs in bulk, such as
 | 20 | At home | All fresh ingredients are there; "check" or "on the list" counts half |
 | 10 | Variety | Main protein not planned yet |
 
+- **The meals of one day make up for each other.** Dinner is chosen first, then lunch, then breakfast. After a lean dish the open meals of that day need more protein per calorie, after a rich one less.
 - Protein counts in the score, but the reasons shown to people name only food ("4 of 5 fresh ingredients at home").
 - **Left out:** anything someone eating does not want right now (a recipe, one ingredient, or a food group such as fish), and dishes rated down by everyone eating.
 - **"Not for a while"** on a dish keeps it away from everybody, also when the person who tapped it eats out. It has a start and an end date, at most 60 days apart, and is separate from the lasting rating.
