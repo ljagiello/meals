@@ -3,6 +3,7 @@ import type { Page } from "@playwright/test";
 import { productJson } from "../src/domain/rpc";
 import { newFood } from "../src/features/imports/food-facts";
 import { StoredDraft } from "../src/features/imports/stored-draft";
+import { PRODUCTS } from "../tests/database/sample";
 import { type Client, signIn } from "../tests/support/local";
 import { checkLook } from "./look";
 import { expect, signedInTest } from "./test";
@@ -15,7 +16,7 @@ let db: Client;
 test.beforeAll(async () => {
   db = (await signIn("imports")).client;
 });
-/** What an earlier run left: every test starts without imports and without the recipes and foods that the samples make. */
+/** Every test starts with the sample food only: a food that an earlier test saved would be found again, and nothing new made. */
 test.beforeEach(async () => {
   await db.from("imports").delete().neq("id", randomUUID()).throwOnError();
   await db
@@ -23,18 +24,14 @@ test.beforeEach(async () => {
     .delete()
     .in("title", ["Chicken fajitas", "Turkey and white bean chili", "My soup"])
     .throwOnError();
+  await db.from("product_aliases").delete().neq("alias", "none").throwOnError();
+  const sample = Object.values(PRODUCTS).map(({ name }) => `"${name}"`);
   await db
     .from("products")
     .delete()
-    .in("name", ["Natural skyr", "Fajita seasoning", "Skyr", "Taco mix"])
+    .not("name", "in", `(${sample.join(",")})`)
     .throwOnError();
 });
-const SHOTS = process.env.IMPORT_SHOTS;
-const shot = async (page: Page, name: string) => {
-  if (!SHOTS) return;
-  await page.waitForTimeout(350);
-  await page.screenshot({ path: `${SHOTS}/${name}.png` });
-};
 
 /** A photo with stripes, drawn here so that no picture has to live in the repo. */
 async function picture(page: Page) {
@@ -56,6 +53,14 @@ async function picture(page: Page) {
     buffer: Buffer.from(data, "base64"),
   };
 }
+
+/** IMPORT_SHOTS=<folder> keeps a picture of every screen, to look at beside the layout. */
+const SHOTS = process.env.IMPORT_SHOTS;
+const shot = async (page: Page, name: string) => {
+  if (!SHOTS) return;
+  await page.waitForTimeout(350); // sheets slide in
+  await page.screenshot({ path: `${SHOTS}/${name}.png` });
+};
 
 /** Both sizes a phone can have here. */
 async function look(page: Page, name: string, options = {}) {
@@ -92,6 +97,26 @@ const fajitas = async () => {
     .eq("title", "Chicken fajitas")
     .throwOnError();
   return data;
+};
+
+/** Name, amount, unit, grams and where the numbers of the food come from. */
+const savedLines = async () => {
+  const { data } = await db
+    .from("recipe_ingredients")
+    .select(
+      "quantity, unit, grams, products (name, nutrition_source), recipe_components!inner (recipes!inner (title))",
+    )
+    .eq("recipe_components.recipes.title", "Chicken fajitas")
+    .throwOnError();
+  return data
+    .map((row) => [
+      row.products.name,
+      row.quantity,
+      row.unit,
+      row.grams,
+      row.products.nutrition_source,
+    ])
+    .toSorted((a, b) => String(a[0]).localeCompare(String(b[0])));
 };
 
 /** Starts an import the way every screen does, and opens it. */
@@ -144,19 +169,88 @@ test("a link becomes a recipe with one question; the same link again opens it", 
     .click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await look(page, "recipe-question");
-  await page.keyboard.press("Escape");
+  await page.getByLabel("How much").fill("3");
+  await page.getByLabel("How much").press("Enter");
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect(page.getByText("How many?")).toBeHidden();
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}$/);
   await expect(
     page.getByRole("heading", { name: "Chicken fajitas" }),
   ).toBeVisible();
   expect(await fajitas()).toMatchObject([{ source_url: LINK, servings: 4 }]);
+  // Three foods were not saved before. The everyday ones bring their numbers, the mix waits for a label.
+  expect(await savedLines()).toEqual([
+    ["Chicken breast", 1.5, "lb", 680.4, "generic"],
+    ["Fajita seasoning", 1, "tbsp", 8, "missing"],
+    ["Flour tortillas", 8, "piece", 392, "generic"],
+    ["Olive oil", 2, "tbsp", 27.6, "generic"], // 2 x 15 ml x 0.92
+    ["Onions", 1, "piece", 135, "generic"], // 150 g as bought, 90% of it is eaten
+    ["Red bell peppers", 3, "piece", 357, "generic"],
+  ]);
 
-  await page.goto(`/recipes/new?q=${encodeURIComponent(LINK)}`);
+  await page.goto("/recipes");
+  await page.getByPlaceholder(FIELD).fill(LINK);
+  await page.getByPlaceholder(FIELD).press("Enter");
   await expect(page.getByText("You have this recipe.")).toBeVisible();
   await look(page, "have-it");
   await page.getByRole("link", { name: /Chicken fajitas/ }).click();
   await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}$/);
+  expect(await fajitas()).toHaveLength(1);
+});
+
+test("a food with another name here: the answer is used and remembered", async ({
+  page,
+}) => {
+  const id = randomUUID();
+  await db
+    .rpc("save_product", { p: productJson(newFood({ id, name: "Seasoning" })) })
+    .throwOnError();
+  await open(page, { from: "link", url: LINK });
+  await page
+    .getByRole("button", { name: /Fajita seasoning.*Which one/ })
+    .click();
+  await look(page, "recipe-which");
+  await page.getByRole("button", { name: /^Seasoning\s*Use$/ }).click();
+  await page.getByRole("button", { name: "Done" }).click();
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Chicken fajitas" }),
+  ).toBeVisible();
+  const names = (await savedLines()).map(([name]) => name);
+  expect(names).toContain("Seasoning");
+  expect(names).not.toContain("Fajita seasoning");
+  const { data } = await db
+    .from("product_aliases")
+    .select("alias, product_id")
+    .throwOnError();
+  expect(data).toEqual([{ alias: "fajita seasoning", product_id: id }]);
+
+  // Next time nobody is asked.
+  await db
+    .from("recipes")
+    .delete()
+    .eq("title", "Chicken fajitas")
+    .throwOnError();
+  await open(page, { from: "link", url: LINK });
+  await expect(
+    page.getByRole("button", { name: /1 tbsp\s*Seasoning$/ }),
+  ).toBeVisible();
+  await expect(page.getByText("Which one?")).toBeHidden();
+});
+
+test("the same request twice is one import", async ({ page }) => {
+  const id = randomUUID();
+  const send = () =>
+    page.request.post("/api/imports", {
+      data: { id, from: "link", url: LINK },
+    });
+  const answers = await Promise.all([send(), send()]);
+  expect(answers.map((answer) => answer.status())).toEqual([202, 202]);
+  const { data } = await db.from("imports").select("id").throwOnError();
+  expect(data).toEqual([{ id }]);
+  await page.goto(`/imports/${id}`);
+  await expect(review(page)).toHaveValue("Chicken fajitas");
 });
 
 test("two recipes in one photo: one after the other, saved together", async ({
@@ -347,8 +441,17 @@ test("a label of a food that has another name here", async ({ page }) => {
   await page.getByRole("radio", { name: "Skyr", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Skyr" })).toBeVisible();
   await page.getByRole("button", { name: "That’s right" }).click();
+  await page.route("**/rpc/save_import", (route) =>
+    route.fulfill({ status: 400, json: { code: "P0001", message: "refused" } }),
+  );
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Not saved. Try again.")).toBeVisible();
+  await expect(page.getByLabel("Protein")).toHaveValue("18 g");
+  await page.unroute("**/rpc/save_import");
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page).toHaveURL(new RegExp(`/home/${id}$`));
+  await page.getByText("Nutrition", { exact: true }).click();
+  await expect(page.getByText(/^12 g/).first()).toBeVisible();
   const { data } = await db
     .from("products")
     .select("nutrition_source, protein_g")
