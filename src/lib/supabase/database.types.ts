@@ -3,25 +3,7 @@ export type Json = string | number | boolean | null | { [key: string]: Json | un
 
 export type Database = {
   
-  "graphql_public": {
-          Tables: {
-            [_ in never]: never
-          }
-          Views: {
-            [_ in never]: never
-          }
-          Functions: {
-            "graphql":
-{ Args: { "extensions"?: Json,"operationName"?: string,"query"?: string,"variables"?: Json }; Returns: Json
-                           }
-          }
-          Enums: {
-            [_ in never]: never
-          }
-          CompositeTypes: {
-            [_ in never]: never
-          }
-        },"public": {
+  "public": {
           Tables: {
             "eater_targets": {
                   Row: {
@@ -994,6 +976,11 @@ isOneToOne: false
               "name": string
             }[]
                            },
+"protein_sources":
+{ Args: { "p_eater_id"?: string,"p_from": string,"p_to": string }; Returns: {
+              "eater_id": string,"kind": string,"name": string,"product_id": string,"protein_g": number
+            }[]
+                           },
 "record_intake":
 { Args: { "p_date"?: string,"p_entries": Json,"p_expected": Json,"p_meal_id": string,"p_slot"?: string }; Returns: string
                            },
@@ -1020,6 +1007,9 @@ isOneToOne: false
                            },
 "set_stock":
 { Args: { "p": Json }; Returns: undefined
+                           },
+"set_targets":
+{ Args: { "p": Json,"p_from": string }; Returns: undefined
                            },
 "set_usual_meals":
 { Args: { "p": Json,"p_eater_id": string }; Returns: undefined
@@ -1155,11 +1145,7 @@ export type CompositeTypes<
   : never
 
 export const Constants = {
-  "graphql_public": {
-          Enums: {
-            
-          }
-        },"public": {
+  "public": {
           Enums: {
             
           }
