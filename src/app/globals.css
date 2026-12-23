@@ -374,6 +374,13 @@
     background: var(--color-ink);
     color: var(--color-white);
   }
+  /* Never over the main button of a page. */
+  body:has(.end) .toast {
+    inset: auto 0 calc(100px + env(safe-area-inset-bottom));
+  }
+  body:has(.end > .link) .toast {
+    inset: auto 0 calc(146px + env(safe-area-inset-bottom));
+  }
   /* Over an open sheet it would cover rows, so it moves to the top. */
   body:has(.sheet:not([data-ending-style])) .toast {
     inset: calc(env(safe-area-inset-top) + 8px) 0 auto;
