@@ -36,10 +36,11 @@ begin
   end loop;
 end $$;
 
--- Who may listen. There is no policy for sending, so no phone can.
+-- Who may listen: to the topic that was asked for, and only if it is the own household. There is no policy for sending, so no phone can.
 create policy "members hear their household" on realtime.messages for select to authenticated
   using (extension = 'broadcast'
-         and (select realtime.topic()) in (select 'household:' || h from private.my_household_ids() h));
+         and topic = (select realtime.topic())
+         and topic in (select 'household:' || h from private.my_household_ids() h));
 
 -- Nothing is left to hear in a public channel, whatever "Allow public access" in the dashboard says.
 do $$
