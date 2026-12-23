@@ -71,7 +71,7 @@ const toLine = (row: Pick<LineRow, Column>): ShopLine => ({
   isNeeded: row.is_needed ?? true,
 });
 
-/** The open list with its lines, and who was last in which shop. */
+/** The open list with its lines, and who was last in which shop. The query repeats a failed read; twice over, the page would stay blank for half a minute. */
 export async function fetchShopping(): Promise<Shopping> {
   const supabase = createClient();
   const signal = patience();
@@ -80,15 +80,18 @@ export async function fetchShopping(): Promise<Shopping> {
       .from("shopping_lists")
       .select("id, dates, created_at")
       .is("closed_at", null)
+      .retry(false)
       .abortSignal(signal),
     supabase
       .from("shopping_lines")
       .select(`${COLUMNS}, list_id`)
       .is("closed_at", null)
+      .retry(false)
       .abortSignal(signal),
     supabase
       .from("shopping_visits")
       .select("user_id, store_id, seen_at")
+      .retry(false)
       .abortSignal(signal),
   ]);
   const list = answerOf(lists)?.[0];
@@ -117,6 +120,7 @@ export async function fetchPlannedDays(today: IsoDate): Promise<PlannedDay[]> {
       .gte("date", today)
       .neq("status", "cancelled")
       .order("date")
+      .retry(false)
       .abortSignal(patience()),
   );
   const order = ["dinner", "lunch", "breakfast"];

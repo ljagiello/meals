@@ -147,7 +147,8 @@ export function useShopping() {
       !online || waiting.some(({ failed }) => failed)
         ? waiting.map(({ change }) => change)
         : [],
-    isLost: query.isError && !data,
+    /** Nothing to show, and nothing on its way. */
+    isLost: !data && (query.isError || query.isPaused),
     retry: () => void query.refetch(),
     /** Shows at once, is sent when there is signal. Returns the id of the change. */
     change: (wish: Wish): string => {

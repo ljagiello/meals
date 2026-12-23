@@ -1,12 +1,22 @@
 import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
 import { type Client, signIn } from "../tests/support/local";
-import { checkLook } from "./look";
+import { checkLook as checkOneSize } from "./look";
 import { expect, signedInTest } from "./test";
 
 const test = signedInTest("shopping");
 const ROUNDS = 25; // one lucky pass proves little
 const NOBODY = "00000000-0000-0000-0000-000000000000";
+
+/** The look at the size of the test phone and on a small one. */
+async function checkLook(page: Page) {
+  await checkOneSize(page);
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 360, height: 640 });
+  await checkOneSize(page);
+  await checkAmounts(page);
+  if (size) await page.setViewportSize(size);
+}
 
 let a: Client;
 let b: Client;
@@ -534,7 +544,6 @@ test("ticks without signal show at once, wait, and are sent in order", async ({
   await box(page, "Carrots").click();
   await expect(box(page, "Carrots")).not.toBeChecked();
   await expect(page.getByText("No signal. 3 ticks waiting.")).toBeVisible();
-  // It also survives a walk to another tab.
   await expect(box(secondPhone, "Onions")).not.toBeChecked();
 
   await context.setOffline(false);
@@ -554,6 +563,13 @@ test("a phone that says it is online but reaches nothing keeps its ticks, also t
   await page.route("**/rest/v1/**", (route) => route.abort());
   await box(page, "Onions").click();
   await box(page, "Feta").click();
+  await expect(page.getByText("No signal. 2 ticks waiting.")).toBeVisible();
+
+  // To another tab and back.
+  await page.getByRole("link", { name: "At home" }).click();
+  await expect(page).toHaveURL(/\/home/);
+  await page.getByRole("link", { name: "Shopping" }).click();
+  await expect(box(page, "Onions")).toBeChecked();
   await expect(page.getByText("No signal. 2 ticks waiting.")).toBeVisible();
 
   await page.reload();
@@ -669,6 +685,21 @@ test("both phones tick while one has no signal: every purchase counts once", asy
     await startOver();
     await knownShops();
   }
+});
+
+test("a first visit without signal says so and tries again", async ({
+  page,
+}) => {
+  await makeList();
+  await page.route("**/rest/v1/shopping*", (route) => route.abort());
+  await page.goto("/shopping");
+  await expect(page.getByText("The list did not load")).toBeVisible({
+    timeout: 15_000,
+  });
+  await checkLook(page);
+  await page.unroute("**/rest/v1/shopping*");
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(box(page, "Onions")).toBeVisible();
 });
 
 /* ---------- two phones at the same moment, straight at the database ---------- */
@@ -831,3 +862,33 @@ test("a visit can be written only for oneself", async () => {
     .insert({ user_id: me, store_id: shopId("Costco") });
   expect(error?.code).toBe("42501");
 });
+
+/* ---------- a household with people and no food ---------- */
+
+const emptyTest = signedInTest("empty");
+emptyTest(
+  "no meals and no food: a list for what people type",
+  async ({ page }) => {
+    const { client } = await signIn("empty", 1);
+    const clean = () =>
+      client.from("shopping_lists").delete().neq("id", NOBODY).throwOnError();
+    await clean();
+    await page.goto("/shopping");
+    await page.getByRole("button", { name: "Make a list" }).click();
+    await expect(page.getByText("Nothing to buy")).toBeVisible();
+    await expect(page.getByText("No days")).toBeVisible();
+    await checkLook(page);
+    await page.getByRole("button", { name: /^For/ }).click();
+    await checkLook(page);
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Done" })
+      .click();
+    await page.getByLabel("Add something").fill("Batteries");
+    await page.getByLabel("Add something").press("Enter");
+    await expect(box(page, "Batteries")).toBeVisible();
+    await expect(page.getByText("Nothing to buy")).toHaveCount(0);
+    await checkLook(page);
+    await clean();
+  },
+);
