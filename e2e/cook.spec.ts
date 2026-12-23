@@ -1023,6 +1023,18 @@ test("a new amount in a recipe reaches the step that says it", async ({
   page,
 }) => {
   await page.goto(`/recipes/${dish.recipe}/edit`);
+  // Only looked at: there is nothing to drop.
+  await page
+    .getByRole("button", { name: /Purple rice/ })
+    .first()
+    .click();
+  await done(page);
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page).toHaveURL(`/recipes/${dish.recipe}`);
+  expect(await page.locator(".toast").count()).toBe(0);
+
+  await page.goto(`/recipes/${dish.recipe}/edit`);
   await page
     .getByRole("button", { name: /Purple rice/ })
     .first()
@@ -1042,8 +1054,20 @@ test("a new amount in a recipe reaches the step that says it", async ({
   );
 });
 
+/** What the database keeps for the plates. */
+const riceOf = async () => {
+  const { data } = await db
+    .from("portions")
+    .select("grams, planned_components!inner(name, planned_meal_id)")
+    .eq("planned_components.planned_meal_id", dish.meal)
+    .eq("planned_components.name", "Rice")
+    .throwOnError();
+  return data.map(({ grams }) => grams);
+};
+
 test("a changed recipe changes the pot and the plates of a planned meal", async ({
   page,
+  context,
 }) => {
   // Far ahead: today's dinner is left alone once its time is over.
   const later = addDays(todayIn("America/Los_Angeles"), 20);
@@ -1071,7 +1095,7 @@ test("a changed recipe changes the pot and the plates of a planned meal", async 
   await expect(table(page).nth(1)).toHaveText("Rice150 g150 g");
 
   await page.route("**/rpc/resize_meals", (route) =>
-    route.fulfill({ status: 403, json: { code: "42501", message: "no" } }),
+    route.fulfill({ status: 500, json: { message: "no" } }),
   );
   await change("600");
   await expect(page.locator(".toast")).toContainText(
@@ -1081,17 +1105,29 @@ test("a changed recipe changes the pot and the plates of a planned meal", async 
   await page.unroute("**/rpc/resize_meals");
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.locator(".toast")).toBeHidden();
-  await expect
-    .poll(async () => {
-      const { data } = await db
-        .from("portions")
-        .select("grams, planned_components!inner(name, planned_meal_id)")
-        .eq("planned_components.planned_meal_id", dish.meal)
-        .eq("planned_components.name", "Rice")
-        .throwOnError();
-      return data.map(({ grams }) => grams);
-    })
-    .toEqual([200, 200]);
+  await expect.poll(riceOf).toEqual([200, 200]);
+
+  // The signal goes away right after the recipe was saved.
+  await page.route("**/rpc/refresh_planned_nutrition", async (route) => {
+    await context.setOffline(true);
+    await route.fulfill({ status: 204 });
+  });
+  await page.goto(`/recipes/${dish.recipe}/edit`);
+  await page
+    .getByRole("button", { name: /Purple rice/ })
+    .first()
+    .click();
+  await page.getByLabel("How much").click();
+  await page.getByLabel("How much").pressSequentially("300", { delay: 60 });
+  await done(page);
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.locator(".toast")).toContainText(
+    "Planned meals keep the old plates.",
+  );
+  await context.setOffline(false);
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page).toHaveURL(`/recipes/${dish.recipe}`);
+  await expect.poll(riceOf).toEqual([100, 100]);
   await db.from("planned_meals").delete().eq("id", dish.meal).throwOnError();
 });
 

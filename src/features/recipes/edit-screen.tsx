@@ -110,6 +110,9 @@ function useResize(id: string) {
       resizePlannedMeals(createClient(), household, household.today, {
         recipeId: id,
       }),
+    // Save waits for this. Without a signal it fails at once, instead of waiting for one, and the message has "Try again".
+    retry: false,
+    networkMode: "always",
     onError: () =>
       toast({
         text: "Planned meals keep the old plates.",

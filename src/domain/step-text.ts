@@ -30,7 +30,8 @@ export const unitLabel = (unit: Unit, quantity = 1): string =>
   LABEL[unit][quantity > 1 ? 1 : 0];
 
 /** Nobody cooks half of these. */
-const ONLY_WHOLE = /^(?:eggs?|egg (?:yolk|white)s?|bay lea(?:f|ves))\b/i;
+const ONLY_WHOLE =
+  /^(?:eggs?|egg (?:yolk|white)s?|bay lea(?:f|ves))\b|\b(?:tortilla|pita|wrap|bun|roll)s?$/i;
 
 /** The smallest difference that makes sense in a kitchen. */
 function stepOf(quantity: number, unit: Unit, name: string): number {

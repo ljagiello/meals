@@ -59,8 +59,11 @@ export function RecipeEditor({
   };
   const close = () => {
     setIsOpen(false);
+    if (open?.what !== "line") return;
     // Not while typing: "6" on the way to "600" is no amount.
-    if (open?.what === "line") onChange(stepsFollow(form, open.before));
+    const next = stepsFollow(form, open.before);
+    // Only looking at a line changes nothing.
+    if (next !== form) onChange(next);
   };
   const setPart = (id: string, change: (part: FormPart) => FormPart) =>
     onChange(changePart(form, id, change));

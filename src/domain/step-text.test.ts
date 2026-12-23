@@ -41,8 +41,9 @@ test.each([
   expect(scaledText(quantity, unit, factor)).toBe(text);
 });
 
-test("nobody cooks one and a half eggs", () => {
+test("nobody cooks one and a half eggs or tortillas", () => {
   expect(scaledText(1, "piece", 1.5, "Eggs")).toBe("2");
+  expect(scaledText(2, "piece", 1.3, "Flour tortillas")).toBe("3");
   expect(scaledText(1, "piece", 1.5, "Eggplant")).toBe("1½");
 });
 
