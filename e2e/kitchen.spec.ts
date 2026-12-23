@@ -164,17 +164,33 @@ test("Gone on one phone is gone on the other within seconds, and Undo brings it 
   secondPhone,
 }) => {
   const id = await food("Loquat kefir");
+  // The page also refetches for other reasons, so the event itself is what counts.
+  const heard: string[] = [];
+  secondPhone.on("websocket", (socket) =>
+    socket.on("framereceived", ({ payload }) => heard.push(String(payload))),
+  );
+  const changes = () =>
+    heard.filter((text) => /"table":"stock_items","type":"UPDATE"/.test(text))
+      .length;
   await Promise.all([page.goto("/home"), secondPhone.goto("/home")]);
   const mine = page.getByRole("button", { name: "Loquat kefir" });
   const theirs = secondPhone.getByRole("button", { name: "Loquat kefir" });
   await expect(theirs).toBeVisible();
+  await expect
+    .poll(() => heard.some((text) => text.includes("Subscribed to PostgreSQL")))
+    .toBe(true);
+  expect(changes()).toBe(0);
+
   await mine.click();
   await page.getByRole("radio", { name: "Gone" }).click();
   await expect(theirs).toBeHidden({ timeout: 5000 });
+  await expect.poll(changes).toBe(1);
+
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(theirs).toBeVisible({ timeout: 5000 });
   await expect(theirs).toHaveText("Loquat kefir"); // no amount, no level, no question
   await expect(mine).toHaveText("Loquat kefir");
+  await expect.poll(changes).toBe(2);
   expect(await stockOf(id)).toEqual([
     { location: "fridge", amount: null, level: null },
   ]);
