@@ -57,12 +57,12 @@ Every AI result is a draft that one of you checks and saves. Assumed and estimat
 All of this happens in the background. On the screens you only see food and how much to serve.
 
 1. A recipe has parts, such as chicken, rice and salad.
-2. Each plate starts the same and is scaled to that person's calories.
-3. If a plate is short of protein, some of the carbs are swapped for more of the protein part.
-4. If it is still at least 5 g short, the app adds a side to the plan, such as milk or yogurt, or picks a different meal. You see it as food, not as a warning.
+2. Each plate is the same dish, larger or smaller to fit that person's calories. The proportions of the recipe stay: pierogi stay pierogi.
+3. If a plate is short of protein, the app adds one ordinary side, such as yogurt or cottage cheese, or picks richer meals for the rest of the day. You see it as food, not as a warning.
+4. What is still missing then stays missing. The Nutrition page shows it to whoever looks.
 5. What you ate earlier today counts. A meal eaten elsewhere, like Filip's school lunch, counts as that person's normal meal and is marked as an estimate, unless you say more.
 
-The daily protein target is a minimum. In the sample data, one adult reached it in 28 of 32 combinations of three meals and the other in all 32, but only 16 and 20 of those worked without a side. **Sides are a normal part of the plan.**
+The daily protein target is a minimum. How often it is reached with the starting recipes is in section 7.
 
 The weakest number is how much food weighs after cooking. Weighing the pot once per recipe fixes it for good.
 
