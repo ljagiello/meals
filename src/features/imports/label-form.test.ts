@@ -245,6 +245,9 @@ describe("Save", () => {
       drainedAmount: 240,
     });
     expect(saved(can).products[0]?.usableFraction).toBe(0.6);
+    // Numbers for the whole can: all of it counts, whatever the drained weight is.
+    const whole = setProduct(can, { nutritionFor: "as_sold" });
+    expect(saved(whole).products[0]?.usableFraction).toBe(1);
     const rolls = setProduct(skyr(), { netAmount: 480, piecesPerPack: 8 });
     expect(saved(rolls).products[0]?.pieceG).toBe(60);
   });
