@@ -12,7 +12,6 @@ import {
   averages,
   coverage,
   coverageLine,
-  isKnown,
   shares,
   usualRange,
 } from "./summary";
@@ -33,19 +32,15 @@ export async function Nutrition({
     nutritionHref({ person: person.id, ...period, ...next }, today);
   const other = period.range === "week" ? "month" : "week";
 
-  const goal = isStartingValue(targets)
-    ? null
-    : inEffect(targets, later ? period.to : today);
+  const isChosen = !isStartingValue(targets);
+  const goal = isChosen ? inEffect(targets, later ? period.to : today) : null;
   const usual = usualRange(days);
-  const pastDays = days.filter(isKnown).length;
   // For somebody whose targets are lowest amounts: plain numbers, nothing to compare them with.
   const comparison =
     person.targetMode === "floor"
       ? null
       : [
-          usual
-            ? `Usually ${usual.low} to ${usual.high} g.`
-            : `${pastDays} ${pastDays === 1 ? "day" : "days"} so far.`,
+          usual ? `Usually ${usual.low} to ${usual.high} g.` : null,
           goal ? `${person.name}’s own goal is ${grams(goal.proteinG)}.` : null,
         ]
           .filter(Boolean)
@@ -53,6 +48,12 @@ export async function Nutrition({
   const { atLeast } = average;
   const where = shares(sources);
   const count = coverage(slots);
+  // At the end of the page, but near the top until this person has numbers of their own: there it is found without searching.
+  const planner = (
+    <Link className="link" href="/targets">
+      What the planner uses
+    </Link>
+  );
 
   return (
     <Page>
@@ -86,6 +87,7 @@ export async function Nutrition({
               {grams(average.proteinG)} of protein a day
             </h2>
             {comparison ? <p className="small">{comparison}</p> : null}
+            {isChosen ? null : <div>{planner}</div>}
             {period.range === "week" ? (
               <WeekBars days={shown} person={person.id} period={period} />
             ) : (
@@ -99,13 +101,17 @@ export async function Nutrition({
             <BarsKey days={shown} />
           </>
         ) : data.firstDate !== null && data.firstDate < today ? (
-          <h2>Nothing known about these days</h2>
+          <>
+            <h2>Nothing known about these days</h2>
+            {isChosen ? null : <div>{planner}</div>}
+          </>
         ) : (
           <>
             <h2>No past days yet</h2>
             <Link className="link" href="/">
-              Plan more days
+              {data.firstDate === null ? "Plan some days" : "Plan more days"}
             </Link>
+            {isChosen ? null : <div>{planner}</div>}
           </>
         )}
         {average.proteinG !== null || earlier || later ? (
@@ -169,11 +175,7 @@ export async function Nutrition({
 
       <FoodsWithoutNutrition foods={data.foodsWithoutNutrition} />
 
-      <section className="section">
-        <Link className="link" href="/targets">
-          What the planner uses
-        </Link>
-      </section>
+      {isChosen ? <section className="section">{planner}</section> : null}
     </Page>
   );
 }

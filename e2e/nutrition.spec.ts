@@ -51,7 +51,13 @@ async function reset() {
     .eq("title", "Extra day")
     .throwOnError();
   await db.from("recipes").delete().eq("title", "Extra recipe").throwOnError();
+  await db.from("eaters").delete().eq("name", "Extra person").throwOnError();
   await db.from("products").delete().eq("name", "Extra food").throwOnError();
+  await db
+    .from("recipes")
+    .update({ short_title: null })
+    .eq("short_title", "Short name")
+    .throwOnError();
   for (const who of WHO) {
     const { day } = DAY[who];
     await db
@@ -373,11 +379,7 @@ test("an adult has a goal and, from 14 past days on, a usual range", async ({
   await open(page, "adult1");
   await expect(page.getByText("Adult 1’s own goal is 150 g.")).toBeVisible();
   if (days.length < 14)
-    await expect(
-      page.getByText(
-        `${days.length} days so far. Adult 1’s own goal is 150 g.`,
-      ),
-    ).toBeVisible();
+    await expect(shown(page)).not.toContainText(/usually|so far/i);
 
   // 14 more days, before the first one: 60 g, 63 g, 66 g ... 99 g of protein, all from eggs (12.6%).
   const { data: egg } = await db
@@ -460,8 +462,22 @@ test("a starting value is never called a goal", async ({ page }) => {
     .throwOnError();
   await open(page, "adult1");
   await expect(shown(page)).not.toContainText("goal");
-  await page.goto("/targets");
+  // Until these numbers are somebody's own, the way to them is near the top, on every phone without scrolling.
+  const planner = page.getByRole("link", { name: "What the planner uses" });
+  const above = async () => {
+    const link = await planner.boundingBox();
+    const chart = await shown(page).locator("ol").boundingBox();
+    if (!link || !chart) throw new Error("No link or no chart");
+    return link.y < chart.y;
+  };
+  await expect(planner).toHaveCount(1);
+  expect(await above()).toBe(true);
+  await checkLook(page, { nutrition: true });
+  await planner.click();
   await expect(page.getByText("starting value")).toHaveCount(1);
+  await open(page, "adult2");
+  await expect(planner).toHaveCount(1);
+  expect(await above()).toBe(false);
 });
 
 /** One person's record for a meal, the way "Something was different" writes it. */
@@ -551,13 +567,23 @@ test("a day opens into its meals: skipped, changed and guessed", async ({
   const row = (n: number) => shown(page).locator("button.row").nth(n);
   const { data: planned } = await db
     .from("planned_meals")
-    .select("slot, title")
+    .select("slot, title, recipe_id")
     .eq("date", yesterday)
     .throwOnError();
   const dish = (slot: string) =>
     planned.find((meal) => meal.slot === slot)?.title ?? "missing";
-  await expect(row(0)).toHaveText(`${dish("breakfast")}Ate nothing`);
+  // A dish with a short name shows only that, as in every list.
   await expect(row(1)).toContainText(dish("lunch"));
+  const lunchRecipe = planned.find(({ slot }) => slot === "lunch")?.recipe_id;
+  await db
+    .from("recipes")
+    .update({ short_title: "Short name" })
+    .eq("id", lunchRecipe ?? "missing")
+    .throwOnError();
+  await page.reload();
+  await expect(row(1)).toContainText("Short name");
+  await expect(row(1)).not.toContainText(dish("lunch"));
+  await expect(row(0)).toHaveText(`${dish("breakfast")}Ate nothing`);
   await expect(row(1)).toContainText("Changed");
   // Nothing on the left: a number there would read as grams of food.
   await expect(row(1).locator(".left")).toBeEmpty();
@@ -836,15 +862,17 @@ test("meals that are already planned follow the new targets", async ({
   await page.getByLabel("Adult 1: Calories").fill("3000");
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("Saved", { exact: true })).toBeVisible();
-  // "Saved" comes last: the plates are right by now.
-  for (const [date, was] of [
-    [tomorrow, before.tomorrow],
-    [later, before.later],
-  ] as const) {
-    const now = await kcalOn("adult1", date);
-    expect(now).toBeGreaterThan(was + CLEARLY_MORE);
-    expect(Math.abs(now - 3000)).toBeLessThan(Math.abs(was - 3000));
-  }
+  // "Saved" comes last: the plates are right by now. A day with both soup and stew can be full already, so the two days count together.
+  const now = {
+    tomorrow: await kcalOn("adult1", tomorrow),
+    later: await kcalOn("adult1", later),
+  };
+  expect(now.tomorrow).toBeGreaterThanOrEqual(before.tomorrow);
+  expect(now.later).toBeGreaterThanOrEqual(before.later);
+  expect(now.tomorrow + now.later).toBeGreaterThan(
+    before.tomorrow + before.later + CLEARLY_MORE,
+  );
+  expect(Math.max(now.tomorrow, now.later)).toBeLessThan(3150 * 1.02);
   expect(before.breakfast).toBeGreaterThan(0);
   expect(await kcalOfBreakfast()).toBe(before.breakfast);
   expect(await kcalOn("adult1", yesterday)).toBe(before.past);
@@ -1268,16 +1296,43 @@ test("a label photo is sent for this food, and a failure says so", async ({
   });
 });
 
-signedInTest("empty", { food: false })(
-  "a household without past days",
-  async ({ page }) => {
-    await page.goto("/nutrition");
-    await expect(
-      page.getByRole("heading", { name: "No past days yet" }),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("link", { name: "Plan more days" }),
-    ).toBeVisible();
-    await checkLook(page, { nutrition: true });
-  },
-);
+test("somebody without a planned day finds the plan and the planner's numbers", async ({
+  page,
+}) => {
+  const { data: person } = await db
+    .from("eaters")
+    .insert({ name: "Extra person", target_mode: "range" })
+    .select("id")
+    .single()
+    .throwOnError();
+  await page.goto(`/nutrition?person=${person.id}`);
+  await expect(
+    page.getByRole("heading", { name: "No past days yet" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Plan some days" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "What the planner uses" }),
+  ).toBeInViewport();
+  await checkLook(page, { nutrition: true });
+
+  // From the first planned day on it is "more".
+  await db
+    .rpc("save_plan", {
+      p_meals: [
+        {
+          id: randomUUID(),
+          date: addDays(today, 30),
+          slot: "dinner",
+          title: "Extra day",
+          eaters: [{ eater_id: person.id }],
+        },
+      ],
+    })
+    .throwOnError();
+  await page.reload();
+  await expect(
+    page.getByRole("link", { name: "Plan more days" }),
+  ).toBeVisible();
+});

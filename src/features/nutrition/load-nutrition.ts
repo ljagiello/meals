@@ -206,26 +206,34 @@ export async function loadDay(
     supabase.rpc("day_slots", range),
     supabase.rpc("day_totals", range).single(),
     supabase.rpc("missing_food", range),
-    supabase.from("planned_meals").select("id, title").eq("date", date),
+    supabase
+      .from("planned_meals")
+      .select("id, title, recipes (short_title)")
+      .eq("date", date),
   ]);
   for (const { error } of [slots, totals, missingFood, dishes])
     if (error) throw error;
   if (!totals.data) return null;
   const canMatter = daysMissingFood(missingFood.data ?? []).size > 0;
-  const dishOf = new Map(dishes.data?.map(({ id, title }) => [id, title]));
+  const dishOf = new Map(dishes.data?.map((dish) => [dish.id, dish]));
   const order = ["breakfast", "lunch", "dinner"];
   const meals = (slots.data ?? [])
     .filter(({ state }) => state !== "none")
     .sort((a, b) => order.indexOf(a.slot) - order.indexOf(b.slot))
     .map((row): DayMeal => {
-      const dish = dishOf.get(row.planned_meal_id) ?? null;
+      const dish = dishOf.get(row.planned_meal_id);
+      // The short name, as in every list. A record can carry another name: that is what was eaten.
+      const shortName = dish?.recipes?.short_title ?? dish?.title;
+      const isDish = !row.title || row.title === dish?.title;
       const wasElsewhere = row.state === "away" || row.state === "elsewhere";
       // For somebody who ate elsewhere, the dish of the others would be the wrong name.
       const title = wasElsewhere
-        ? row.title === dish || !row.title
+        ? isDish
           ? "Elsewhere"
           : row.title
-        : row.title || dish || SLOT_NAMES[row.slot] || row.slot;
+        : isDish
+          ? shortName || SLOT_NAMES[row.slot] || row.slot
+          : row.title;
       return {
         slot: row.slot,
         mealId: row.planned_meal_id,
