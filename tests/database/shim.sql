@@ -16,3 +16,12 @@ grant all on storage.objects to anon, authenticated, service_role;
 alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
 alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
 create publication supabase_realtime;
+-- Realtime: what is sent is kept in a table, as on Supabase. topic() is the channel that somebody asks to join.
+create schema realtime;
+create table realtime.messages (id uuid primary key default gen_random_uuid(), topic text not null, extension text not null, event text, payload jsonb, private boolean default false);
+alter table realtime.messages enable row level security;
+grant usage on schema realtime to anon, authenticated, service_role;
+grant select, insert, update on realtime.messages to anon, authenticated, service_role;
+create function realtime.topic() returns text language sql stable as $$ select nullif(current_setting('realtime.topic', true), '') $$;
+create function realtime.send(payload jsonb, event text, topic text, private boolean default true) returns void language sql as
+  $$ insert into realtime.messages (payload, event, topic, private, extension) values (payload, event, topic, private, 'broadcast') $$;

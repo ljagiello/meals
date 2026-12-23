@@ -4303,7 +4303,7 @@ for (const [label, make] of [
       );
       assert.equal(`Postgres ${v.slice(0, 2)}`, label);
     });
-    test("structure: every foreign key has an index; Realtime tables have one random uuid as key; changing tables are published", async () => {
+    test("structure: every foreign key has an index", async () => {
       assert.deepEqual(
         (
           await db.query(
@@ -4312,30 +4312,81 @@ for (const [label, make] of [
         ).rows,
         [],
       );
-      const pub = (
-        await db.query<{ t: string }>(
-          "select tablename t from pg_publication_tables where pubname = 'supabase_realtime' order by 1",
-        )
-      ).rows.map((r) => r.t);
-      assert.deepEqual(pub, [
-        "intake_meals",
-        "planned_meal_eaters",
-        "planned_meals",
-        "shopping_items",
-        "shopping_lists",
-        "shopping_visits",
-        "stock_items",
-      ]);
-      for (const t of pub)
-        assert.deepEqual(
-          (
-            await db.query(
-              "select a.attname n from pg_index i join pg_attribute a on a.attrelid = i.indrelid and a.attnum = any (i.indkey) where i.indrelid = $1::regclass and i.indisprimary",
-              [t],
-            )
-          ).rows,
-          [{ n: "id" }],
-          t,
+    });
+
+    test("live updates: the household hears which table changed, once per save; nobody else can listen, and nobody can send", async () => {
+      const names = async (sql: string) =>
+        (await db.query<{ t: string }>(sql)).rows.map((r) => r.t);
+      // Whoever listens to the tables themselves hears nothing: that way has no rule for deleted rows.
+      assert.deepEqual(
+        await names("select tablename t from pg_publication_tables"),
+        [],
+      );
+      assert.deepEqual(
+        await names(
+          "select tgrelid::regclass::text t from pg_trigger where tgname = 'announce_change' order by 1",
+        ),
+        [
+          "intake_meals",
+          "planned_meal_eaters",
+          "planned_meals",
+          "shopping_items",
+          "shopping_lists",
+          "shopping_visits",
+          "stock_items",
+        ],
+      );
+
+      const sent = async (change: string) => {
+        await db.exec(`delete from realtime.messages; ${change}`);
+        return (
+          await db.query(
+            "select topic, event, payload, private from realtime.messages order by topic",
+          )
+        ).rows;
+      };
+      const message = (household: string) => ({
+        topic: `household:${household}`,
+        event: "change",
+        payload: { table: "shopping_lists" },
+        private: true,
+      });
+      const lists = (household: string) =>
+        `insert into public.shopping_lists (household_id, closed_at) select '${household}', '2100-01-01' from generate_series(1, 3)`;
+      const both = [message(H1), message(H2)].sort((x, y) =>
+        x.topic < y.topic ? -1 : 1,
+      );
+      assert.deepEqual(await sent(`${lists(H1)}; ${lists(H2)}`), both);
+      assert.deepEqual(
+        await sent(
+          "delete from public.shopping_lists where closed_at = '2100-01-01'",
+        ),
+        both,
+      );
+
+      const hears = (who: keyof typeof U | "anon", household: string) =>
+        as(who, async (tx) => {
+          await tx.query("select set_config('realtime.topic', $1, true)", [
+            `household:${household}`,
+          ]);
+          const all = await tx.query("select 1 from realtime.messages");
+          return all.rows.length > 0;
+        });
+      assert.equal(await hears("adult1", H1), true);
+      assert.equal(await hears("adult2", H1), true);
+      assert.equal(await hears("neighbour", H2), true);
+      assert.equal(await hears("adult1", H2), false);
+      for (const who of ["neighbour", "outsider", "anon"] as const)
+        assert.equal(await hears(who, H1), false, who);
+      for (const who of ["adult1", "neighbour", "outsider", "anon"] as const)
+        await assert.rejects(
+          as(who, (tx) =>
+            tx.query("select realtime.send('{}', 'change', $1, true)", [
+              `household:${H1}`,
+            ]),
+          ),
+          code("42501"),
+          who,
         );
     });
   });

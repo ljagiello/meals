@@ -1,5 +1,6 @@
 "use client";
 
+import type { RealtimeChannel } from "@supabase/supabase-js";
 import {
   QueryClient,
   QueryClientProvider,
@@ -10,7 +11,7 @@ import { NotWritten } from "@/lib/outcome";
 import { createClient } from "@/lib/supabase/client";
 import type { Database } from "@/lib/supabase/database.types";
 
-/** The tables that the migrations publish to Realtime. Change both together. */
+/** The tables that announce their changes (20261222001800_realtime.sql). Change both together. */
 type LiveTable = Extract<
   keyof Database["public"]["Tables"],
   | "shopping_items"
@@ -73,46 +74,87 @@ export function useSettle(key: LiveKey) {
   };
 }
 
-/**
- * Treats every Realtime event as "refetch", so events carry only the row id and
- * never food data. Also refetches on each (re)connect, because events sent while
- * the phone was asleep are lost.
- */
+/** Which tables change what a screen shows. Kept after a screen is left: what it showed is old too, and is fetched when it opens again. */
+const interests = new Map<LiveKey, Set<string>>();
+
+/** When a message about a table last came in. */
+const lastChange = new Map<string, number>();
+
+/** A screen with writes still waiting keeps what it shows, and fetches after the last one. */
+function fetchAgain(client: QueryClient, name: LiveKey) {
+  if (client.isMutating({ mutationKey: [name] }) === 0)
+    void client.invalidateQueries({ queryKey: [name] });
+}
+
+/** Shows what the other phone changes in these tables. The messages come through useLiveUpdates(). */
 export function useRefetchOnChange(
   name: LiveKey,
   tables: readonly LiveTable[],
 ) {
   const client = useQueryClient();
   useEffect(() => {
+    const known = interests.get(name) ?? new Set();
+    for (const table of tables) known.add(table);
+    interests.set(name, known);
+    // The message may have come while the server was still drawing this page.
+    const since = Date.now() - 10_000;
+    if (tables.some((table) => (lastChange.get(table) ?? 0) > since))
+      fetchAgain(client, name);
+  }, [client, name, tables]);
+}
+
+/** Closing takes a moment, and a channel that is being closed cannot be opened again. */
+let closed: Promise<unknown> = Promise.resolve();
+
+/**
+ * One private channel for the whole app, as long as it is open. The database says which table changed and nothing else; every message means
+ * "fetch again". The same after each (re)connect, because messages sent while the phone was asleep are lost.
+ */
+export function useLiveUpdates(householdId: string) {
+  const client = useQueryClient();
+  useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const changed = new Set<string>();
+    let everything = false;
     const refetch = () => {
       timer = undefined;
-      if (client.isMutating({ mutationKey: [name] }) === 0) {
-        void client.invalidateQueries({ queryKey: [name] });
+      for (const [name, tables] of interests) {
+        if (everything || [...tables].some((table) => changed.has(table)))
+          fetchAgain(client, name);
       }
+      changed.clear();
+      everything = false;
     };
-    // One save sends several events. Collect them, then refetch once.
-    const refetchSoon = () => {
+    // One tap can change several tables. Collect them, then refetch once.
+    const refetchSoon = (table: unknown) => {
+      if (typeof table === "string") {
+        changed.add(table);
+        lastChange.set(table, Date.now());
+      } else everything = true;
       timer ??= setTimeout(refetch, 250);
     };
+
     const supabase = createClient();
-    // A name of its own: two mounted components may listen for the same key, and a shared channel takes no new listeners.
-    const channel = supabase.channel(`${name}:${crypto.randomUUID()}`);
-    for (const table of tables) {
-      channel.on(
-        "postgres_changes",
-        { event: "*", schema: "public", table, select: ["id"] },
-        refetchSoon,
-      );
-    }
-    // "SUBSCRIBED" comes a moment before the server listens to the database. Its own message closes that gap.
-    channel.on("system", {}, refetchSoon);
-    channel.subscribe((status) => {
-      if (status === "SUBSCRIBED") refetchSoon();
-    });
-    return () => {
-      clearTimeout(timer);
-      void supabase.removeChannel(channel);
+    let channel: RealtimeChannel | undefined;
+    let stopped = false;
+    const open = async () => {
+      await closed;
+      await supabase.realtime.setAuth(); // without it the first try would go out as a stranger
+      if (stopped) return;
+      channel = supabase
+        .channel(`household:${householdId}`, { config: { private: true } })
+        .on("broadcast", { event: "change" }, ({ payload }) =>
+          refetchSoon(payload?.table),
+        )
+        .subscribe((status) => {
+          if (status === "SUBSCRIBED") refetchSoon(null);
+        });
     };
-  }, [client, name, tables]);
+    void open();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      if (channel) closed = supabase.removeChannel(channel);
+    };
+  }, [client, householdId]);
 }

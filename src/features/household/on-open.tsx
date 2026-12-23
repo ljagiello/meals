@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useEffect, useEffectEvent } from "react";
 import { useHousehold } from "@/lib/household";
+import { useLiveUpdates } from "@/lib/live-query";
 import { dailyPhotoCleanup } from "@/lib/photo-cleanup";
 import { createClient } from "@/lib/supabase/client";
 import { readHousehold } from "./read-household";
@@ -15,6 +16,7 @@ import { readHousehold } from "./read-household";
  */
 export function OnOpen() {
   const { today, userId: _, ...shown } = useHousehold();
+  useLiveUpdates(shown.id);
   const client = useQueryClient();
   const router = useRouter();
 
