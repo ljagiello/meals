@@ -56,7 +56,7 @@ Two files help: [`owner-snippets.sql`](owner-snippets.sql) (snippets A to D) and
     - Sign in on the live site with a personal Gmail. Google refuses with `org_internal`.
     - Run block 1 of `outsider-tests.sql`: six rows, all `DENIED`. Then block 2: a red message that starts with `PASS`. It is red on purpose.
     - Under Authentication, only Google is on, new signups are off and both hooks are on.
-16. Open the app and answer the short setup. The other adult opens it afterwards and is asked "Which one are you?".
+16. Open the app and answer the short setup. The other adult opens it afterwards and is asked "Which one are you?". Adults start with general values. Filip has none, so enter his under Nutrition > "What the planner uses"; until then he gets one ordinary serving of each dish.
 17. Check that the phones hear each other: open Shopping on both and add a line on one. It must appear on the other within a few seconds, without touching that phone.
 
 On the iPhone: open the site in Safari, then Share > Add to Home Screen.

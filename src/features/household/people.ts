@@ -2,6 +2,7 @@
 import { SetupEater } from "@/domain/plan";
 import { type Json, setupJson } from "@/domain/rpc";
 import { STARTING_TARGET } from "@/features/nutrition/targets";
+import type { IsoDate } from "@/lib/dates";
 import type { createClient } from "@/lib/supabase/client";
 import { ALWAYS_HERE, type Usual, usualJson } from "./usual";
 
@@ -47,7 +48,7 @@ export function setupArgument(people: Person[], me: Person): Json {
   }));
 }
 
-/** Somebody new, last in the order. `userId` = the signed-in adult who found no name to choose. */
+/** Somebody new, last in the order. `userId` = the signed-in adult who found no name to choose. The same id again is the same person. */
 export async function addPerson(
   supabase: Client,
   person: {
@@ -59,11 +60,34 @@ export async function addPerson(
 ) {
   await supabase
     .from("eaters")
-    .insert({
+    .upsert({
       id: person.id,
       name: person.name.slice(0, 40),
       position: person.position,
       user_id: person.userId,
+    })
+    .throwOnError();
+}
+
+/** The numbers that setup gives to every adult. Without any, a person gets one ordinary serving of each dish. */
+export async function addStartingTarget(
+  supabase: Client,
+  id: string,
+  from: IsoDate,
+) {
+  const { kcalMin, kcalTarget, kcalMax, proteinG } = STARTING_TARGET;
+  await supabase
+    .rpc("set_targets", {
+      p_from: from,
+      p: [
+        {
+          eater_id: id,
+          kcal_min: kcalMin,
+          kcal_target: kcalTarget,
+          kcal_max: kcalMax,
+          protein_g: proteinG,
+        },
+      ],
     })
     .throwOnError();
 }

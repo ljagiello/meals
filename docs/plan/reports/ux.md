@@ -160,7 +160,7 @@ One plain link opens it. No badge, count or notification.
 
 - **Sign in:** one Google button. A wrong account is named, and another can be chosen.
 - **Not set up yet:** "This account isn't set up yet", "Check again".
-- **First run:** names, then who is usually out. One optional line, "Nutrition: set up later", leads to the targets. Setup ends at "Plan more days".
+- **First run:** names, which one you are, who is still growing, who is usually out, dishes to start with. One person is asked only when they are usually out. Nothing about nutrition: adults get the starting values, and all numbers are under Nutrition, "What the planner uses". Setup ends at "Plan more days".
 
 ## 8. Messages
 
@@ -211,7 +211,7 @@ These are not in the schema yet. Each is added in the build step that needs it.
 1. **Short dish names.** An optional short name next to the title, suggested at import and editable. Meals and every list show it, tonight's dinner too; the full title stands on the recipe page.
 2. **Who is in which shop.** A tick saves the shop and the time for that adult. It is ignored after two hours. It is never a location.
 3. **Waiting ticks** are kept on the phone until they are sent.
-4. **Starting targets** for Lukasz and Ewa: 2,000 kcal, the reference printed on US and EU labels, and 100 g protein (20% of it, a judgment). They read "starting value" until changed. Filip has no default; Lukasz enters his at setup. Until then, his meals out stay unknown.
+4. **Starting targets** for Lukasz and Ewa: 2,000 kcal, the reference printed on US and EU labels, and 100 g protein (20% of it, a judgment). They read "starting value" until changed. Filip has no default; Lukasz enters his under Nutrition, "What the planner uses". Until then, he gets one ordinary serving of each dish, and his meals out stay unknown.
 5. **"Use soon"** lists food that was bought but not needed, then fresh food by how long ago it was seen. No dates are invented.
 6. **Carbs and fat** are hidden for a week in which fewer than four days have them.
 

@@ -1,13 +1,12 @@
 "use client";
 
-import type { Route } from "next";
 import { useRouter } from "next/navigation";
-import { type ReactNode, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import type { Json } from "@/domain/rpc";
 import { checkOutcome, failureText } from "@/lib/outcome";
 import { createClient } from "@/lib/supabase/client";
 import { End, Heading, Page } from "@/ui/page";
-import { CheckRow, Choices, Row } from "@/ui/row";
+import { CheckRow, Row } from "@/ui/row";
 import {
   EMPTY,
   named,
@@ -16,20 +15,15 @@ import {
   sameName,
   setupArgument,
 } from "./people";
+import { Screen, WhichOneScreen } from "./screen";
 import { summary } from "./usual";
-import { UsualSheet } from "./usual-sheet";
+import { UsualSheet, UsualWeek } from "./usual-sheet";
 
 const STEPS = ["names", "me", "growing", "usual", "start"] as const;
 type Step = (typeof STEPS)[number];
 
 /** Names, who is usually out, a few dishes to start with. One thing per screen; nothing is saved before the last one. */
-export function FirstRun({
-  userId,
-  dishCount,
-}: {
-  userId: string;
-  dishCount: number;
-}) {
+export function FirstRun({ dishCount }: { dishCount: number }) {
   const [step, setStep] = useState<Step>("names");
   const [people, setPeople] = useState<Person[]>([EMPTY, EMPTY, EMPTY]);
   const [myLine, setMyLine] = useState<number | null>(null);
@@ -53,30 +47,25 @@ export function FirstRun({
     );
   if (step === "me")
     return (
-      <Screen title="Which one are you?" onBack={shared.onBack}>
-        <Choices label="Which one are you?">
-          {people.map((person, i) =>
-            person.name.trim() ? (
-              <CheckRow
-                // biome-ignore lint/suspicious/noArrayIndexKey: a person is a line of the first screen
-                key={i}
-                role="radio"
-                checked={person === me}
-                onToggle={() => {
-                  setMyLine(i);
-                  go(1);
-                }}
-              >
-                {person.name}
-              </CheckRow>
-            ) : null,
-          )}
-        </Choices>
-      </Screen>
+      <WhichOneScreen
+        people={people.flatMap(({ name }, id) =>
+          name.trim() ? [{ id, name }] : [],
+        )}
+        chosen={me ? myLine : null}
+        onChoose={(line) => {
+          setMyLine(line);
+          go(1);
+        }}
+        onBack={shared.onBack}
+      />
     );
   if (step === "growing")
     return (
-      <Screen title="Who is still growing?" {...shared}>
+      <Screen
+        title="Who is still growing?"
+        note="Such as a teenager."
+        {...shared}
+      >
         {people.map((person, i) =>
           person.name.trim() && person !== me ? (
             <CheckRow
@@ -91,51 +80,29 @@ export function FirstRun({
         )}
       </Screen>
     );
+  if (step === "usual" && me && all.length === 1)
+    return (
+      <Screen
+        title="When are you usually out?"
+        note="Such as lunch at work."
+        {...shared}
+      >
+        <div className="pt-3">
+          <UsualWeek
+            usual={me.usual}
+            onChange={(usual) => change(me, { usual })}
+          />
+        </div>
+      </Screen>
+    );
   if (step === "usual")
     return <UsualStep people={people} onChange={change} {...shared} />;
   return (
     <Start
-      userId={userId}
       dishCount={dishCount}
       onBack={shared.onBack}
       argument={() => setupArgument(people, me ?? EMPTY)}
     />
-  );
-}
-
-function Screen({
-  title,
-  note,
-  onBack,
-  onNext,
-  children,
-}: {
-  title: string;
-  note?: string;
-  onBack?: () => void;
-  onNext?: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <Page>
-      <div className="bar">
-        {onBack ? (
-          <button type="button" className="link" onClick={onBack}>
-            Back
-          </button>
-        ) : null}
-      </div>
-      <Heading>{title}</Heading>
-      {note ? <p className="small pl-axis">{note}</p> : null}
-      {children}
-      {onNext ? (
-        <End>
-          <button type="button" className="main" onClick={onNext}>
-            Next
-          </button>
-        </End>
-      ) : null}
-    </Page>
   );
 }
 
@@ -230,7 +197,7 @@ function UsualStep({
           <Row
             // biome-ignore lint/suspicious/noArrayIndexKey: see above
             key={i}
-            note={summary(p.usual)}
+            note={summary(p.usual) || "never"}
             onClick={() => {
               setLine(i);
               setOpen(true);
@@ -253,12 +220,10 @@ function UsualStep({
 
 /** The only screen that saves. Everything before it can be changed with Back. */
 function Start({
-  userId,
   dishCount,
   argument,
   onBack,
 }: {
-  userId: string;
   dishCount: number;
   argument: () => Json;
   onBack: () => void;
@@ -268,14 +233,14 @@ function Start({
   const [problem, setProblem] = useState("");
   const [saving, startSaving] = useTransition();
 
-  const finish = (then: Route) =>
+  const finish = () =>
     startSaving(async () => {
       setProblem("");
       try {
         const supabase = createClient();
         const { data: people } = await supabase
           .from("eaters")
-          .select("user_id")
+          .select("id")
           .throwOnError();
         if (people.length === 0) {
           // The names come last: they end the setup. Whoever has to stop before that starts over, and no dish is there twice.
@@ -288,12 +253,10 @@ function Start({
           const { data } = await supabase
             .rpc("setup_eaters", { p: argument() })
             .throwOnError();
-          // The other phone was faster: its names count, and "/" asks who this is.
-          if (checkOutcome(data) === "already_set_up")
-            return router.replace("/");
-        } else if (!people.some((person) => person.user_id === userId))
-          return router.replace("/");
-        router.replace(then);
+          checkOutcome(data);
+        }
+        // If the other phone was faster, its names count, and this page asks who this is.
+        router.replace("/");
       } catch (error) {
         setProblem(
           error instanceof Error ? failureText(error) : "Not saved. Try again.",
@@ -314,11 +277,6 @@ function Start({
       <CheckRow checked={dishes} onToggle={() => setDishes(!dishes)}>
         {dishCount} simple dishes
       </CheckRow>
-      <div className="section">
-        <Row note="set up later" onClick={() => finish("/targets")}>
-          Nutrition
-        </Row>
-      </div>
       <End>
         {problem ? (
           <p className="pb-3 text-center" role="alert">
@@ -329,7 +287,7 @@ function Start({
           type="button"
           className="main"
           disabled={saving}
-          onClick={() => finish("/")}
+          onClick={finish}
         >
           {saving ? "Saving" : "Done"}
         </button>

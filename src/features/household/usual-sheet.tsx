@@ -16,22 +16,34 @@ import {
 
 const COLUMNS = "grid grid-cols-[var(--left)_repeat(3,1fr)] gap-x-[14px]";
 
-/** A week of meals: a check means "usually out". */
-export function UsualSheet({
+/** The week of one person. */
+export const UsualSheet = ({
   open,
   name,
-  usual,
-  onChange,
   onClose,
+  ...week
 }: {
   open: boolean;
   name: string;
   usual: Usual;
   onChange: (next: Usual) => void;
   onClose: () => void;
+}) => (
+  <Sheet open={open} onClose={onClose} title={`${name} is usually out`}>
+    <UsualWeek {...week} />
+  </Sheet>
+);
+
+/** A week of meals: a check means "usually out". */
+export function UsualWeek({
+  usual,
+  onChange,
+}: {
+  usual: Usual;
+  onChange: (next: Usual) => void;
 }) {
   return (
-    <Sheet open={open} onClose={onClose} title={`${name} is usually out`}>
+    <>
       <div className={COLUMNS} aria-hidden="true">
         <span />
         {SLOTS.map((slot) => (
@@ -58,8 +70,8 @@ export function UsualSheet({
       ))}
       {usual.away.length > 0 ? (
         <div className="section">
-          <h2 className="pl-axis">How big?</h2>
-          <Choices label="How big?">
+          <h2 className="pl-axis">How big is the meal?</h2>
+          <Choices label="How big is the meal?">
             {SIZES.map((size) => (
               <CheckRow
                 key={size}
@@ -73,6 +85,6 @@ export function UsualSheet({
           </Choices>
         </div>
       ) : null}
-    </Sheet>
+    </>
   );
 }

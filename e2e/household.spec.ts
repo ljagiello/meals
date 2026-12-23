@@ -61,7 +61,12 @@ base.describe("the first time", () => {
 
   base.beforeEach(async () => {
     ({ client } = await signIn("setup", 1));
-    for (const table of ["eaters", "recipes", "products"] as const)
+    for (const table of [
+      "planned_meals",
+      "eaters",
+      "recipes",
+      "products",
+    ] as const)
       await client.from(table).delete().not("id", "is", null).throwOnError();
   });
 
@@ -98,6 +103,7 @@ base.describe("the first time", () => {
     await expect(
       page.getByRole("heading", { name: "Who is still growing?" }),
     ).toBeVisible();
+    await expect(page.getByText("Such as a teenager.")).toBeVisible();
     await expect(page.getByRole("checkbox", { name: "Adult 1" })).toHaveCount(
       0,
     );
@@ -106,9 +112,14 @@ base.describe("the first time", () => {
     await button(page, "Next").click();
 
     await checkLook(page);
-    await button(page, "Teen").click();
+    for (const who of ["Adult 1", "Adult 2"])
+      await expect(button(page, `${who} never`)).toBeVisible();
+    await button(page, "Teen never").click();
     for (const day of ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"])
       await page.getByRole("checkbox", { name: `${day} lunch` }).click();
+    await expect(
+      page.getByRole("radiogroup", { name: "How big is the meal?" }),
+    ).toBeVisible();
     await page.getByRole("radio", { name: "Small" }).click();
     await checkLook(page);
     await button(page, "Done").click();
@@ -206,13 +217,16 @@ base.describe("the first time", () => {
     await expect(
       second.getByRole("heading", { name: "Which one are you?" }),
     ).toBeVisible();
-    await expect(button(second, "Adult 1")).toHaveCount(0); // taken
+    const name = (who: string) => second.getByRole("radio", { name: who });
+    await expect(name("Adult 1")).toHaveCount(0); // taken
+    await expect(name("Adult 2")).not.toBeChecked();
     await checkLook(second);
     await noSignal(second, "rpc/link_me");
-    await button(second, "Adult 2").click();
+    await name("Adult 2").click();
     await expect(second.getByText("Not saved. Try again.")).toBeVisible();
+    await expect(name("Adult 2")).not.toBeChecked();
     await second.unroute("**/rest/v1/rpc/link_me**");
-    await button(second, "Adult 2").click();
+    await name("Adult 2").click();
     await expect(tabs(second)).toBeVisible();
     await second.reload();
     await expect(tabs(second)).toBeVisible();
@@ -225,25 +239,64 @@ base.describe("the first time", () => {
     await second.context().close();
   });
 
-  base("a forgotten adult can add a name", async ({ browser }) => {
+  base("one person is asked about one person", async ({ browser }) => {
     base.slow();
     const first = await phone(browser, 1);
     await first.goto("/setup");
-    await name(first, "Adult 1"); // alone: nothing to ask about the others
+    await name(first, "Adult 1");
+    // Not who this is, not who is growing, and no list with one name.
     await expect(
-      first.getByRole("heading", { name: "Who is usually out?" }),
+      first.getByRole("heading", { name: "When are you usually out?" }),
     ).toBeVisible();
+    await first.getByRole("checkbox", { name: "Monday lunch" }).click();
+    await first.getByRole("radio", { name: "Big" }).click();
+    await checkLook(first);
+    await button(first, "Next").click();
+    await button(first, "Back").click();
+    await expect(
+      first.getByRole("checkbox", { name: "Monday lunch" }),
+    ).toBeChecked();
     await button(first, "Next").click();
     await first.getByRole("checkbox", { name: /simple dishes/ }).click();
     await button(first, "Done").click();
     await expect(tabs(first)).toBeVisible();
+    const { data: usual } = await client
+      .from("usual_meals")
+      .select("weekday, slot, size")
+      .throwOnError();
+    expect(usual).toEqual([{ weekday: 1, slot: "lunch", size: "big" }]);
 
+    // The second adult comes later: there is no name to choose from, only one to type.
     const second = await phone(browser, 2);
     await second.goto("/");
-    await second.getByLabel("Another name").fill("Adult 2");
-    await second.keyboard.press("Enter");
+    await expect(
+      second.getByRole("heading", { name: "Who are you?" }),
+    ).toBeVisible();
+    await checkLook(second);
+    await noSignal(second, "rpc/set_targets");
+    const answer = async () => {
+      await second.getByLabel("Your name").fill("Adult 2");
+      await second.keyboard.press("Enter");
+    };
+    await answer();
+    await expect(second.getByText("Not saved. Try again.")).toBeVisible();
+    await second.unroute("**/rest/v1/rpc/set_targets**");
+    await answer(); // the second try does not add a second person
     await expect(tabs(second)).toBeVisible();
     expect((await people()).map((p) => p.name)).toEqual(["Adult 1", "Adult 2"]);
+    // Both have the starting value, however they came in.
+    const { data: targets } = await client
+      .from("eater_targets")
+      .select("kcal_min, kcal_target, kcal_max, protein_g")
+      .throwOnError();
+    expect(targets).toEqual(
+      Array(2).fill({
+        kcal_min: 1850,
+        kcal_target: 2000,
+        kcal_max: 2150,
+        protein_g: 100,
+      }),
+    );
     await first.context().close();
     await second.context().close();
   });
