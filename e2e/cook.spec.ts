@@ -391,6 +391,11 @@ test("timers run on while you change steps, leave the page and reload", async ({
 });
 
 const said = (page: Page) => page.getByText("Cook the rice: done");
+/** Looks once. toBeHidden() would wait until the message has gone by itself, and never fail. */
+const isQuiet = async (page: Page) => {
+  await page.clock.runFor("00:02");
+  expect(await said(page).count()).toBe(0);
+};
 
 test("a timer rings once on any page, and an old one stays quiet", async ({
   page,
@@ -412,8 +417,8 @@ test("a timer rings once on any page, and an old one stays quiet", async ({
   await page.clock.runFor("00:10");
   await expect(said(page)).toBeHidden();
   await page.reload();
-  await page.clock.runFor("00:05");
-  await expect(said(page)).toBeHidden();
+  await expect(page.getByRole("navigation")).toBeVisible();
+  await isQuiet(page);
 
   // The phone was locked and is opened again 40 minutes after the end.
   await page.goto(`/cook/${dish.meal}`);
@@ -425,8 +430,7 @@ test("a timer rings once on any page, and an old one stays quiet", async ({
       page.evaluate(() => localStorage.getItem("cooking")?.includes("null")),
     )
     .toBe(true);
-  await page.clock.runFor("00:02");
-  await expect(said(page)).toBeHidden();
+  await isQuiet(page);
   await page.goto(`/cook/${dish.meal}`);
   await expect(page.getByRole("button", { name: "Timer done" })).toBeVisible();
 });
