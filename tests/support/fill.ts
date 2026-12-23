@@ -283,8 +283,22 @@ export async function fill(
   household: string,
   what: { food?: boolean } = {},
 ): Promise<Client> {
-  const { client } = await signIn(household);
+  const { client, userId } = await signIn(household);
   const { ids, created } = await people(client);
+  // The second adult answered "Which one are you?" long ago. Also for households that were filled before.
+  const { data: others } = await client
+    .from("household_members")
+    .select("user_id")
+    .neq("user_id", userId)
+    .throwOnError();
+  const other = others[0]?.user_id;
+  if (other)
+    await client
+      .from("eaters")
+      .update({ user_id: other })
+      .eq("name", NAMES.adult2)
+      .is("user_id", null)
+      .throwOnError();
   if (!created || what.food === false) return client;
   const products = await food(client);
   const dishes = await recipes(client, products);

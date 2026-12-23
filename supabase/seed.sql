@@ -24,7 +24,7 @@ do $$
 declare n text; v_household uuid; i int;
 begin
   -- setup: nobody named yet. empty: named people, no food. The others are one per area.
-  foreach n in array array['sample','setup','empty','phones','meals','recipes','cook','imports','shopping','kitchen','nutrition','household','review1','review2'] loop
+  foreach n in array array['sample','setup','empty','phones','meals','recipes','cook','imports','shopping','kitchen','nutrition','household','functions','review1','review2'] loop
     if n = 'sample' then select id into v_household from public.households;
     else insert into public.households (name) values (n) returning id into v_household; end if;
     for i in 1..2 loop

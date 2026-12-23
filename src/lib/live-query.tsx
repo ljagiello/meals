@@ -10,7 +10,7 @@ import { NotWritten } from "@/lib/outcome";
 import { createClient } from "@/lib/supabase/client";
 import type { Database } from "@/lib/supabase/database.types";
 
-/** The tables that schema.sql publishes to Realtime. Change both together. */
+/** The tables that the migrations publish to Realtime. Change both together. */
 type LiveTable = Extract<
   keyof Database["public"]["Tables"],
   | "shopping_items"
@@ -18,13 +18,15 @@ type LiveTable = Extract<
   | "planned_meals"
   | "planned_meal_eaters"
   | "intake_meals"
+  | "stock_items"
+  | "shopping_visits"
 >;
 
 /**
  * Postgres refused the write itself, so repeating it cannot help: raised by our
  * functions (P0), bad data (22, 23) or not allowed (42).
  */
-const isFinal = (error: Error) =>
+export const isFinal = (error: Error) =>
   error instanceof NotWritten ||
   ("code" in error && /^(P0|22|23|42)/.test(String(error.code)));
 
@@ -97,6 +99,8 @@ export function useRefetchOnChange(
         refetchSoon,
       );
     }
+    // "SUBSCRIBED" comes a moment before the server listens to the database. Its own message closes that gap.
+    channel.on("system", {}, refetchSoon);
     channel.subscribe((status) => {
       if (status === "SUBSCRIBED") refetchSoon();
     });
