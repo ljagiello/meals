@@ -39,7 +39,8 @@ export function useChange() {
         for (const [key, list] of before ?? []) client.setQueryData(key, list);
       toast({ text: failureText(error) });
     },
-    onSettled: settle,
+    // Not waited for: the next tap is sent at once, not after everything has been read again.
+    onSettled: () => void settle(),
   });
   return (change: Change) => mutate(change);
 }

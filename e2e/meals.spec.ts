@@ -1766,6 +1766,40 @@ test.describe("nothing of the other phone gets lost", () => {
     };
   };
 
+  test("a second tap is sent at once, also while the phone still reads what the first one changed", async ({
+    page,
+  }) => {
+    await page.goto(HOME);
+    await page.getByRole("button", { name: "Change dinner" }).click();
+    await otherName(page); // the dishes are there
+    const [first, , last] = eaters;
+    let arrive = () => {};
+    const held = new Promise<void>((resolve) => {
+      arrive = resolve;
+    });
+    await page.route(/\/rest\/v1\/(?!rpc\/change_meal)/, async (route) => {
+      await held;
+      await route.continue().catch(() => {}); // the page may have given it up
+    });
+    const answer = () =>
+      page.waitForResponse(/\/rpc\/change_meal$/, { timeout: 5000 });
+    const [saved1] = await Promise.all([
+      answer(),
+      seat(page, one(first).name).click(),
+    ]);
+    expect(await saved1.json()).toBe("saved");
+    await expect(toast(page)).toContainText(one(first).name);
+    const [saved2] = await Promise.all([
+      answer(),
+      seat(page, one(last).name).click(),
+    ]);
+    expect(await saved2.json()).toBe("saved");
+    arrive();
+    expect((await facts(today)).out).toEqual([true, false, true]);
+    await expect(seat(page, one(first).name)).not.toBeChecked();
+    await expect(seat(page, one(last).name)).not.toBeChecked();
+  });
+
   test.describe("a pot weighed on the other phone", () => {
     let weights: { id: string; cooked_weight_g: number | null }[] = [];
     // A weight is remembered in the recipe, too. The next test starts without it.
