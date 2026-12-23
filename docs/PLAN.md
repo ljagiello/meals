@@ -106,7 +106,7 @@ Each step depends on the one before it. A step is done when its gate passes. **Y
 - Migrations in this order: login gate, schema, photo storage, photo clean-up, export and deletion, and last the household, which also adds the four stores.
 - Login, callback and the "This account isn't set up yet" page.
 - Deleting a person: call `settle_past_meals()` first, or food that only they ate stays in the kitchen numbers for good. Deleting history before a date also ends usual meals before that date, so the deleted days stay empty (`infra.md`).
-- Account setup by Lukasz: the 15 steps in [`setup/README.md`](setup/README.md).
+- Account setup by Lukasz: the 17 steps in [`setup/README.md`](setup/README.md).
 - The layout's colors, three text sizes and one shared row, so every later screen uses them (`ux.md` section 1).
 - First-use screens: names and who usually eats which meal. Targets start at 2,000 kcal and 100 g protein for Lukasz and Ewa and can wait. Filip has no default; Lukasz enters his.
 - CI jobs `database` and `e2e`. They have never run, because they need Docker.
