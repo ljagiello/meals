@@ -431,7 +431,7 @@ describe("eaten somewhere else", () => {
           size: "not_said" as const,
         })),
       },
-      (name) => table[name] ?? null,
+      ({ name }) => table[name] ?? null,
     );
   test("the model only names foods", async () => {
     const items = [{ name: "fries", count: 1, size: "medium" }];

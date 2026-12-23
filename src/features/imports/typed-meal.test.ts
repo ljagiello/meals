@@ -1,0 +1,154 @@
+// @vitest-environment node
+import { readdirSync, readFileSync } from "node:fs";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { guessMeal } from "@/domain/plan";
+import { Dish, findDish, KINDS, splitMeal } from "./match-dish";
+import { guessTyped, readTypedMeal, type TypedFood } from "./typed-meal";
+
+/** The real table, so that a dish renamed there is noticed here. */
+const folder = "supabase/migrations";
+const file = readdirSync(folder).find((f) =>
+  f.endsWith("_reference_foods.sql"),
+);
+const dishes = [
+  ...readFileSync(`${folder}/${file}`, "utf8").matchAll(
+    /^ *\(\d+, '((?:[^']|'')+)', 'prepared', '(?:[^']|'')*', ([\d.]+), ([\d.]+),.*'(\[.*\])'\)/gm,
+  ),
+].map(([, name = "", kcal, protein, measures = "[]"]) =>
+  Dish.parse({
+    name: name.replaceAll("''", "'"),
+    kcal: Number(kcal),
+    protein_g: Number(protein),
+    measures: JSON.parse(measures),
+  }),
+);
+const food = (
+  name: string,
+  count = 1,
+  size: TypedFood["size"] = "not_said",
+): TypedFood => ({ name, count, size });
+const normal = guessMeal(
+  "normal",
+  { kcalMin: 1900, kcalTarget: 2000, kcalMax: 2100, proteinG: 100 },
+  "dinner",
+  "x",
+);
+
+describe("which dish is meant", () => {
+  test("the table is there, with a usual amount for every dish", () => {
+    expect(dishes.length).toBeGreaterThan(150);
+    for (const dish of dishes)
+      expect(dish.measures.map((m) => m.unit)).toContain("medium");
+    const names = dishes.map((dish) => dish.name);
+    for (const name of Object.values(KINDS)) expect(names).toContain(name);
+  });
+  test.each([
+    ["cheeseburger", "Cheeseburger"],
+    ["burger", "Hamburger"],
+    ["french fries", "French fries, fast food"],
+    ["fries", "French fries, restaurant"],
+    ["slices of pepperoni pizza", "Pepperoni pizza, restaurant"],
+    ["pepperoni pizza", "Pepperoni pizza, restaurant"],
+    ["mushroom pizza", "Cheese pizza, restaurant"],
+    ["slice of pizza", "Cheese pizza, restaurant"],
+    ["spicy chicken burrito", "Chicken burrito with cheese"],
+    ["mac and cheese", "Mac and cheese (macaroni)"],
+    ["Pad Thai", "Pad thai with chicken"],
+    ["pork fajitas", "Beef or pork fajita"],
+    ["ham sandwich", "Ham sandwich or sub, restaurant"],
+    ["pot stickers", "Fried wontons, dumplings or pot stickers"],
+    ["bacon cheeseburger with onions", "Cheeseburger"],
+    ["chicken noodle soup", "Chicken noodle soup"],
+  ])("%s", (typed, expected) => {
+    expect(findDish(dishes, typed)?.name ?? null).toBe(expected);
+  });
+  test.each([
+    "cheese",
+    "beef",
+    "broccoli",
+    "cake",
+    "apple pie",
+    "ice cream sandwich",
+    "fried chicken",
+    "fast food",
+    "pierogi",
+    "constructor",
+    "",
+  ])("nothing rather than something else: %s", (typed) => {
+    expect(findDish(dishes, typed)).toBeNull();
+  });
+});
+
+describe("what counts", () => {
+  const guess = (...foods: TypedFood[]) =>
+    guessTyped("What was typed", foods, dishes, normal);
+  test("pieces are counted, whole things are multiplied", () => {
+    const one = guess(food("chicken nuggets", 6));
+    const two = guess(food("chicken nuggets", 12));
+    expect(one).toMatchObject({ source: "description", missingCount: 0 });
+    // 6 pieces of 16 g, not 6 helpings of 80 g
+    expect(one?.kcal).toBeLessThan(350);
+    expect(two?.kcal).toBeGreaterThan((one?.kcal ?? 0) * 1.9);
+    const slice = guess(food("slice of pizza"))?.kcal ?? 0;
+    expect(guess(food("pizza"))?.kcal).toBeGreaterThan(slice * 1.9);
+    const roll = guess(food("california roll"))?.kcal ?? 0;
+    expect(guess(food("california rolls", 2))?.kcal).toBeGreaterThan(
+      roll * 1.9,
+    );
+  });
+  test("an unknown food: the normal meal if that is more, otherwise at least what is known", () => {
+    expect(guess(food("pierogi"))).toEqual({
+      ...normal,
+      name: "What was typed",
+    });
+    expect(guess(food("soft pretzel"), food("pierogi"))).toMatchObject({
+      source: "size",
+    });
+    expect(guess(food("cheeseburger", 2), food("pierogi"))).toMatchObject({
+      source: "description",
+      missingCount: 1,
+    });
+    expect(guessTyped("x", [food("pierogi")], dishes, null)).toBeNull();
+  });
+  test("a typo is not a meal of 20,000", () => {
+    expect(guess(food("cheeseburger", 50))).toMatchObject({ source: "size" });
+  });
+});
+
+describe("words -> foods", () => {
+  test("without AI", () => {
+    expect(splitMeal("2 tacos, large fries and a coke")).toEqual([
+      food("tacos", 2),
+      food("fries", 1, "large"),
+      food("coke"),
+    ]);
+    expect(splitMeal("Mac and cheese with a small salad")).toEqual([
+      food("Mac and cheese"),
+      food("salad", 1, "small"),
+    ]);
+    expect(splitMeal("half a burrito with cheese")).toEqual([
+      food("burrito with cheese", 0.5),
+    ]);
+    expect(splitMeal(" , and ")).toEqual([]);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+  test("AI reads them; anything that goes wrong there is not noticed", async () => {
+    const answers = (make: () => Response | Promise<Response>) =>
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => make()),
+      );
+    answers(() => Response.json({ ok: true, foods: [food("taco", 2)] }));
+    expect(await readTypedMeal("dos tacos")).toEqual([food("taco", 2)]);
+    const bySplitting = [food("tacos", 2)];
+    for (const wrong of [
+      () => Response.json({ ok: false, code: "config" }),
+      () => Response.json({ ok: true, foods: [{ name: 1 }] }),
+      () => new Response("<html>", { status: 502 }),
+      () => Promise.reject(new TypeError("Failed to fetch")),
+    ]) {
+      answers(wrong);
+      expect(await readTypedMeal("2 tacos")).toEqual(bySplitting);
+    }
+  });
+});

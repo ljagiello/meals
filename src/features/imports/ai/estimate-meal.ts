@@ -51,7 +51,8 @@ const round = (m: Macros): Macros => ({
 
 export function estimateMeal(
   draft: EatenOutDraft,
-  find: (name: string) => Portion | null,
+  /** What one of this food is: "2 burgers" asks for one burger, "6 nuggets" for one nugget. */
+  find: (item: EatenOutDraft["items"][number]) => Portion | null,
 ): Estimate {
   let low: Macros = { kcal: 0, proteinG: 0 },
     mid = low,
@@ -59,8 +60,8 @@ export function estimateMeal(
   const missing: string[] = [];
   let matched = 0;
   for (const item of draft.items) {
-    const p = find(item.name),
-      n = Math.min(Math.max(item.count, 0.25), 10);
+    const p = find(item),
+      n = Math.min(Math.max(item.count, 0.25), 60);
     if (p === null) {
       missing.push(item.name);
       continue;
