@@ -2,7 +2,11 @@ import { defineConfig, devices } from "@playwright/test";
 
 const { defaultBrowserType: _, ...iPhone } = devices["iPhone 15"];
 
+// Several runs at the same time: each empties its own folder at the start, not that of the others.
+process.env.TEST_RUN ??= String(process.pid);
+
 export default defineConfig({
+  outputDir: `test-results/${process.env.TEST_RUN}`,
   testDir: "e2e",
   forbidOnly: !!process.env.CI,
   fullyParallel: false, // the tests of one file share a household
