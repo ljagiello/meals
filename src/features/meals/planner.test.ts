@@ -17,6 +17,7 @@ import {
   suggestions,
   toPart,
   usualSeats,
+  weekdayOf,
 } from "./planner";
 import {
   A1,
@@ -146,6 +147,36 @@ describe("filling days", () => {
     expect(suggestions(data, nothing, { ...dinner, meal: null })).toEqual([]);
     const later = { ...dinner, date: addDays(DAY, 31) };
     expect(planOpen(data, nothing, [later])).toHaveLength(1);
+  });
+
+  it("keeps a dish away from everybody, also on a day when the person who put it aside eats out", () => {
+    const usual: Planning["usual"] = [
+      {
+        eaterId: A2,
+        weekday: weekdayOf(DAY),
+        slot: "dinner",
+        from: "2026-01-01",
+        isAway: true,
+        estimate: null,
+      },
+    ];
+    const aside = {
+      eaterId: A2,
+      reaction: "dislike" as const,
+      from: DAY,
+      until: addDays(DAY, 30),
+    };
+    const dinner = { date: DAY, slot: "dinner" as const };
+    const plans = (reaction: Planning["reactions"][number]) =>
+      planOpen(
+        planning({ dishes: [DISHES.onePot], usual, reactions: [reaction] }),
+        nothing,
+        [dinner],
+      );
+    const recipeId = DISHES.onePot.recipe.id;
+    expect(plans({ ...aside, recipeId })).toEqual([]);
+    // A food somebody does not want only counts when they are at the table.
+    expect(plans({ ...aside, productId: IDS.meat })).toHaveLength(1);
   });
 
   it("leaves a meal alone that everybody usually eats elsewhere, and starts from the usual absences", () => {

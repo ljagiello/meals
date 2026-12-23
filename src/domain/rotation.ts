@@ -31,7 +31,7 @@ export type Context = {
   date: string;
   slot: Slot;
   cooldownDays: number;
-  eaterIds: string[]; // who eats this meal; people who are away have no say
+  eaterIds: string[]; // who eats this meal; people who are away have no say, except about a dish put aside
   neededDensity: number; // protein the adults need in this slot, in g per 100 kcal; 0 = nobody has targets yet
   // the other planned days, without the meal being replaced; dates[i] is the day of recipeIds[i]
   plan: {
@@ -64,10 +64,14 @@ const days = (a: string, b: string): number =>
   Math.round((Date.parse(a) - Date.parse(b)) / 86400000);
 const TASTE: Record<string, number> = { "-1": 0, "0": 0.5, "1": 0.8, "2": 1 };
 const AT_HOME = { have: 1, check: 0.5, list: 0.5 } as const;
+/** "Not for a while" about a dish holds for the whole household, whoever tapped it. Everything else counts for the people at the table. */
 const active = (x: Context): Reaction[] =>
   x.reactions.filter(
     (r) =>
-      x.eaterIds.includes(r.eaterId) && r.from <= x.date && x.date <= r.until,
+      ((r.reaction === "dislike" && r.recipeId !== undefined) ||
+        x.eaterIds.includes(r.eaterId)) &&
+      r.from <= x.date &&
+      x.date <= r.until,
   );
 
 /** Why a recipe is not offered at all, or null. Pinned meals are never sent here. */
