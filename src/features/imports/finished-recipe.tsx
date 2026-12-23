@@ -56,7 +56,7 @@ export function FinishedRecipe({
         <h1>{form.title}</h1>
         <p className="pt-1.5 text-soft">
           {note}
-          <span className="small block">
+          <span className="block">
             {minutes
               ? `${minutes} minutes, for ${form.servings}`
               : `For ${form.servings}`}
