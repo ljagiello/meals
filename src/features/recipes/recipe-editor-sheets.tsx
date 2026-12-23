@@ -7,6 +7,7 @@ import { AddField } from "@/ui/field";
 import { CheckRow, Row } from "@/ui/row";
 import { NumberInput } from "./number-input";
 import {
+  asksAmount,
   changeLine,
   type FormFood,
   type FormIngredient,
@@ -223,14 +224,18 @@ export function Ingredient({
       {source ? <p className="small pb-1.5 pl-axis">{source}</p> : null}
       {item.question && similar.length > 0 ? (
         <div className="pb-4">
-          {similar.map((food) => (
-            <Row key={food.id} action="Use" onClick={() => setFood(food)}>
-              {food.name}
+          {similar
+            .filter(({ id }) => id !== item.food.id)
+            .map((food) => (
+              <Row key={food.id} action="Use" onClick={() => setFood(food)}>
+                {food.name}
+              </Row>
+            ))}
+          {asksAmount(item) ? null : (
+            <Row action="Keep" onClick={() => change({})}>
+              {item.food.name}
             </Row>
-          ))}
-          <Row action="Keep" onClick={() => change({})}>
-            {item.food.name}
-          </Row>
+          )}
         </div>
       ) : null}
       <div className="row">

@@ -120,6 +120,10 @@ export function formIngredient(line: {
   };
 }
 
+/** Another food or "diced" does not say how many. */
+export const asksAmount = ({ question }: Pick<FormIngredient, "question">) =>
+  question === "How many?" || question === "How much?";
+
 /** A changed line. The grams follow the amount and the food, and stay as they are when only the words change. */
 export function changeLine(
   line: FormIngredient,
@@ -130,7 +134,13 @@ export function changeLine(
     >
   >,
 ): FormIngredient {
-  const next = { ...line, ...change, question: null };
+  const isAnswered =
+    !asksAmount(line) || change.quantity != null || change.unit === "to_taste";
+  const next = {
+    ...line,
+    ...change,
+    question: isAnswered ? null : line.question,
+  };
   next.quantity = withinReach(next.quantity);
   if (Object.keys(change).every((key) => key === "preparation")) return next;
   // A guess is about one unit of one food.

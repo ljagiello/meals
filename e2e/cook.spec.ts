@@ -4,6 +4,7 @@ import { type ProductInput, RecipeInput } from "../src/domain/drafts";
 import { PlannedMealInput } from "../src/domain/plan";
 import { mealJson, productJson, recipeJson } from "../src/domain/rpc";
 import { newFood } from "../src/features/imports/food-facts";
+import type { StoredDraft } from "../src/features/imports/stored-draft";
 import { todayIn } from "../src/lib/dates";
 import { type Client, signIn } from "../tests/support/local";
 import { checkLook } from "./look";
@@ -774,6 +775,144 @@ recipesTest(
     await page.getByRole("button", { name: "Save" }).click();
     await expect(page.locator(".toast")).toBeVisible();
     await expect(page.getByLabel("Title")).toHaveValue("Another title");
+  },
+);
+
+recipesTest(
+  "an import asks: saved foods first, and only a number answers how many",
+  async ({ page }) => {
+    const { client } = await signIn("recipes");
+    const TITLE = "Read from a photo";
+    const NEW = ["Black salsify", "Spelt flakes"];
+    const { data: saved } = await client
+      .from("products")
+      .select("id, name")
+      .is("archived_at", null)
+      .not("name", "in", `(${NEW.map((name) => `"${name}"`).join()})`)
+      .order("name")
+      .limit(2)
+      .throwOnError();
+    const [first, second] = saved;
+    if (!first || !second) throw new Error("no foods");
+    await client.from("recipes").delete().eq("title", TITLE).throwOnError();
+    await client.from("products").delete().in("name", NEW).throwOnError();
+    const known = (food: { id: string; name: string }) => ({
+      ...food,
+      measures: [],
+      densityGPerMl: null,
+    });
+    const asked = (
+      name: string,
+      text: string,
+      question: "which" | "amount",
+      similar: { id: string; name: string },
+    ) => {
+      const newId = randomUUID();
+      return {
+        text,
+        name,
+        quantity: question === "which" ? 300 : null,
+        unit: question === "which" ? ("g" as const) : ("piece" as const),
+        gramsPerUnitEstimate: null,
+        preparation: null,
+        optional: false,
+        food: known({ id: newId, name }),
+        newFood: newFood({ id: newId, name }),
+        similar: [known(similar)],
+        question,
+      };
+    };
+    const id = randomUUID();
+    const draft: StoredDraft = {
+      type: "recipe",
+      recipes: [
+        {
+          id: randomUUID(),
+          title: TITLE,
+          shortTitle: null,
+          servings: 3,
+          totalMinutes: 20,
+          slots: ["dinner"],
+          tags: [],
+          parts: [
+            {
+              id: randomUUID(),
+              name: "",
+              role: "mixed",
+              lines: [
+                asked("Black salsify", "300 g black salsify", "which", first),
+                asked("Spelt flakes", "some spelt flakes", "amount", second),
+              ],
+            },
+          ],
+          steps: [{ title: null, text: "Cook it all.", minutes: null }],
+          statedPerServing: [],
+          protein: null,
+        },
+      ],
+    };
+    await client
+      .from("imports")
+      .insert({
+        id,
+        kind: "recipe",
+        status: "ready",
+        photo_ids: [randomUUID()],
+        draft,
+      })
+      .throwOnError();
+    await page.goto(`/imports/${id}`);
+
+    await page
+      .getByRole("button", { name: /Black salsify.*Which one/ })
+      .click();
+    const sheet = page.getByRole("dialog");
+    await expect(sheet.getByText("300 g black salsify")).toBeVisible();
+    await checkLook(page);
+    await expect(
+      sheet.getByRole("button", { name: "Black salsify Keep" }),
+    ).toBeVisible();
+    await sheet.getByRole("button", { name: `${first.name} Use` }).click();
+    await done(page);
+    const list = rows(page, "Ingredients");
+    await expect(page.getByText("Which one?")).toBeHidden();
+    await expect(list.filter({ hasText: first.name })).toHaveCount(1);
+
+    await page.getByRole("button", { name: /Spelt flakes.*How many/ }).click();
+    await expect(sheet.getByText("some spelt flakes")).toBeVisible();
+    await expect(sheet.getByRole("button", { name: /Keep/ })).toHaveCount(0);
+    await checkLook(page);
+    await sheet.getByRole("button", { name: `${second.name} Use` }).click();
+    await done(page);
+    // Which food is clear now, how many is not.
+    await page.getByRole("button", { name: /How many/ }).click();
+    await sheet.getByLabel("How much").fill("2");
+    await done(page);
+    await expect(page.getByText("How many?")).toBeHidden();
+
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}$/);
+    const { data: lines } = await client
+      .from("recipe_ingredients")
+      .select(
+        "product_id, quantity, recipe_components!inner(recipes!inner(title))",
+      )
+      .eq("recipe_components.recipes.title", TITLE)
+      .order("quantity")
+      .throwOnError();
+    expect(lines.map((l) => [l.product_id, l.quantity])).toEqual([
+      [second.id, 2],
+      [first.id, 300],
+    ]);
+    // Neither new food was wanted.
+    const { data: made } = await client
+      .from("products")
+      .select("name")
+      .in("name", NEW)
+      .throwOnError();
+    expect(made).toEqual([]);
+    await client.from("recipes").delete().eq("title", TITLE).throwOnError();
+    await client.from("imports").delete().eq("id", id).throwOnError();
   },
 );
 

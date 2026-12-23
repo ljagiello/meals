@@ -272,6 +272,51 @@ test("keeping the food as it was read answers the question and changes nothing e
   expect(changeLine(rice, {})).toEqual({ ...rice, question: null });
 });
 
+test("only an amount answers how many", () => {
+  const skyr = food("Skyr");
+  const line = formIngredient({
+    food: food("Plain skyr", { isNew: true }),
+    quantity: null,
+    unit: "piece",
+    question: "How many?",
+    similar: [skyr],
+  });
+  expect(changeLine(line, { food: skyr }).question).toBe("How many?");
+  expect(changeLine(line, { preparation: "cold" }).question).toBe("How many?");
+  expect(changeLine(line, { unit: "cup" }).question).toBe("How many?");
+  expect(changeLine(line, { quantity: 2 }).question).toBeNull();
+  expect(
+    changeLine(line, { unit: "to_taste", quantity: null }).question,
+  ).toBeNull();
+});
+
+test("what is only there to compare is not saved", () => {
+  const empty = emptyRecipe(crypto.randomUUID(), "Rice");
+  const line = formIngredient({
+    food: food("Rice"),
+    quantity: 200,
+    unit: "g",
+    question: "Which one?",
+    source: "200 g rice",
+    similar: [food("Brown rice")],
+  });
+  const components = empty.components.map((part) => ({
+    ...part,
+    ingredients: [line],
+  }));
+  const saved = toRecipe({ ...empty, components }).recipe.components[0]
+    ?.ingredients[0];
+  expect(Object.keys(saved ?? {}).sort()).toEqual([
+    "grams",
+    "gramsSource",
+    "optional",
+    "preparation",
+    "productId",
+    "quantity",
+    "unit",
+  ]);
+});
+
 test("new words leave the weight of an imported line alone", () => {
   const line = {
     ...formIngredient({ food: food("Rice"), quantity: 1, unit: "cup" }),
