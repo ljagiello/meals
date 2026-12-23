@@ -34,7 +34,12 @@ export const isFinal = (error: Error) =>
 export function createQueryClient() {
   return new QueryClient({
     defaultOptions: {
-      queries: { staleTime: 30_000, refetchOnWindowFocus: "always" },
+      queries: {
+        staleTime: 30_000,
+        refetchOnWindowFocus: "always",
+        // The Supabase client repeats a failed read itself, for about 7 seconds. Both together left a page blank for 35.
+        retry: false,
+      },
       mutations: {
         retry: (failures, error) => failures < 3 && !isFinal(error),
       },
