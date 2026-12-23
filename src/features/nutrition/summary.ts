@@ -28,8 +28,8 @@ const PAST_DAYS_NEEDED = 14;
 export const USUAL_DAYS = 56;
 const MACRO_DAYS_NEEDED = 4;
 
-/** Less food without nutrition than this, for one person on one day, cannot matter: a few leaves of basil. */
-const SMALL_G = 15;
+/** Less food without nutrition than this, for one person on one day or in one serving, cannot matter: a few leaves of basil. */
+export const SMALL_G = 15;
 
 /**
  * The days on which food without nutrition can matter, all of it added up. Rows of one person from missing_food().

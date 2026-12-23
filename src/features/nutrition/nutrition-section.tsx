@@ -9,6 +9,7 @@ import { ClosedSection } from "@/ui/closed-section";
 import { Row } from "@/ui/row";
 import { calories, exactCalories, exactGrams, grams } from "./format";
 import { LabelPhoto } from "./label-photo";
+import { SMALL_G } from "./summary";
 import { TypeNumbers } from "./type-numbers";
 
 const Small = ({ children }: { children: ReactNode }) => (
@@ -49,21 +50,27 @@ export function RecipeNutrition({ recipeId }: { recipeId: string }) {
           .throwOnError(),
         supabase
           .from("recipes")
-          .select("stated_nutrition, source_site")
+          .select("servings, stated_nutrition, source_site")
           .eq("id", recipeId)
           .maybeSingle()
           .throwOnError(),
         supabase
           .from("recipe_ingredients")
           .select(
-            "products!inner(id, name), recipe_components!inner(recipe_id)",
+            "grams, products!inner(id, name), recipe_components!inner(recipe_id)",
           )
           .eq("recipe_components.recipe_id", recipeId)
           .eq("products.nutrition_source", "missing")
           .throwOnError(),
       ]);
+      // Without grams it is "to taste": next to nothing.
+      const missingG = missing.data.reduce(
+        (sum, row) => sum + (row.grams ?? 0),
+        0,
+      );
       return {
         sums: sums.data,
+        atLeast: missingG / (recipe.data?.servings ?? 1) >= SMALL_G,
         site: recipe.data?.source_site ?? null,
         // Written by save_recipe() from RecipeInput, so it has this shape.
         stated: (recipe.data?.stated_nutrition ?? []) as PrintedNutrient[],
@@ -84,6 +91,7 @@ export function RecipeNutrition({ recipeId }: { recipeId: string }) {
 
 function RecipeNumbers({
   sums,
+  atLeast,
   site,
   stated,
   missing,
@@ -96,11 +104,11 @@ function RecipeNumbers({
     fiber_g: number | null;
     fiber_partial: boolean | null;
   };
+  atLeast: boolean;
   site: string | null;
   stated: PrintedNutrient[];
   missing: string[];
 }) {
-  const atLeast = missing.length > 0;
   const says = statedText(stated);
   return (
     <>
@@ -114,8 +122,10 @@ function RecipeNumbers({
         Carbs
       </Row>
       <Row left={grams(sums.fat_g ?? 0, atLeast)}>Fat</Row>
-      {atLeast ? (
-        <Small>+ At least. No nutrition yet: {missing.join(", ")}</Small>
+      {missing.length > 0 ? (
+        <Small>
+          {atLeast ? "+ At least. " : ""}No nutrition yet: {missing.join(", ")}
+        </Small>
       ) : null}
       <Small>Added up from the ingredients</Small>
       {says ? (

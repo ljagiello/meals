@@ -400,7 +400,16 @@ test("an adult has a goal and, from 14 past days on, a usual range", async ({
   // The weeks before can be opened, until the first known day.
   for (let week = 1; week <= 3; week++) {
     await page.getByRole("link", { name: "Earlier" }).click();
-    await page.waitForURL(new RegExp(`from=${addDays(WEEK, -7 * week)}`));
+    const from = addDays(WEEK, -7 * week);
+    await page.waitForURL(new RegExp(`from=${from}`));
+    // Days with only a dinner pull the average down, so the sentence says "at least".
+    const proteins = [
+      ...days.map(({ date, sum }) => ({ date, protein: sum.protein })),
+      ...added.map((protein, i) => ({ date: addDays(first, -1 - i), protein })),
+    ].filter(({ date }) => date >= from && date <= addDays(from, 6));
+    await expect(page.getByRole("heading", { level: 2 }).first()).toHaveText(
+      `At least ${Math.round(mean(proteins.map((day) => day.protein)))} g of protein a day`,
+    );
   }
   await expect(page.getByRole("link", { name: "Later" })).toBeVisible();
   // The first known day. Only its dinner is known, so it is "at least".
@@ -851,7 +860,7 @@ test("a recipe says what one serving has", async ({ page }) => {
     .from("recipes")
     .select("id, title")
     .throwOnError();
-  // One where everything is known, and one with basil, which has no numbers.
+  // One where everything is known, and one with a few leaves of basil, which has no numbers.
   for (const sampleRecipe of [RECIPES.chickenRice, withBasil]) {
     const id = recipes.find(({ title }) => title === sampleRecipe.title)?.id;
     const list = sampleRecipe.components.flatMap(
@@ -860,21 +869,72 @@ test("a recipe says what one serving has", async ({ page }) => {
     const sum = list
       .map(([key, grams]) => food(key, grams / sampleRecipe.servings))
       .reduce(plus, ZERO);
-    const more = list.some(([key]) => key === "basil") ? "+" : "";
+    const hasBasil = list.some(([key]) => key === "basil");
     await page.goto(`/recipes/${id}`);
     await openSection(page);
-    await expect(left(page, "Calories")).toHaveText(`${tens(sum.kcal)}${more}`);
+    await expect(left(page, "Calories")).toHaveText(tens(sum.kcal));
     for (const [name, grams] of [
       ["Protein", sum.protein],
       ["Carbs", sum.carbs],
       ["Fat", sum.fat],
     ] as const)
-      await expect(left(page, name)).toHaveText(
-        `${Math.round(grams)}${more} g`,
-      );
+      await expect(left(page, name)).toHaveText(`${Math.round(grams)} g`);
     await expect(
-      page.getByText("+ At least. No nutrition yet: Fresh basil"),
-    ).toHaveCount(more ? 1 : 0);
+      page.getByText("No nutrition yet: Fresh basil", { exact: true }),
+    ).toHaveCount(hasBasil ? 1 : 0);
+    await checkLook(page, { nutrition: true });
+  }
+});
+
+test("a recipe says at least from 15 g a serving without nutrition", async ({
+  page,
+}) => {
+  const { data: foods } = await db
+    .from("products")
+    .select("id, name")
+    .in("name", [PRODUCTS.egg.name, PRODUCTS.basil.name])
+    .throwOnError();
+  const idOf = (key: "egg" | "basil") =>
+    foods.find(({ name }) => name === PRODUCTS[key].name)?.id;
+  const extra = await extraFood();
+  // For two: 100 g of eggs each, and basil and another food without nutrition, together just under and exactly 15 g each.
+  for (const [basilG, plusSign] of [
+    [19.9, ""],
+    [20, "+"],
+  ] as const) {
+    const id = randomUUID();
+    await db
+      .rpc("save_recipe", {
+        p: {
+          id,
+          title: "Extra recipe",
+          servings: 2,
+          slots: ["dinner"],
+          steps: [],
+          components: [
+            {
+              id: randomUUID(),
+              name: "Eggs",
+              role: "protein",
+              ingredients: [
+                { product_id: idOf("egg"), grams: 200, unit: "g" },
+                { product_id: idOf("basil"), grams: basilG, unit: "g" },
+                { product_id: extra, grams: 10, unit: "g" },
+              ],
+            },
+          ],
+        },
+      })
+      .throwOnError();
+    await page.goto(`/recipes/${id}`);
+    await openSection(page);
+    await expect(left(page, "Protein")).toHaveText(`13${plusSign} g`);
+    await expect(
+      page.getByText(
+        `${plusSign ? "+ At least. " : ""}No nutrition yet: ${PRODUCTS.basil.name}, Extra food`,
+        { exact: true },
+      ),
+    ).toBeVisible();
     await checkLook(page, { nutrition: true });
   }
 });
