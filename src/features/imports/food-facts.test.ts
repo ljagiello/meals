@@ -29,25 +29,6 @@ test("a new food is something the database accepts, with or without numbers", ()
     nutritionSource: "missing",
     per100g: null,
   });
-  const per100g = {
-    kcal: 120,
-    proteinG: 22.5,
-    carbsG: 0,
-    fatG: 2.6,
-    fiberG: 0,
-    satFatG: null,
-    sugarsG: null,
-    sodiumMg: null,
-  };
-  const known = newFood({
-    id,
-    name: "chicken breast",
-    generic: { fdcId: 1, per100g, measures: [] },
-  });
-  expect(ProductInput.parse(known)).toMatchObject({
-    nutritionSource: "generic",
-    nutritionRef: "fdc:1",
-  });
   for (const name of ["Water", "kosher salt", "smoked paprika"])
     expect(ProductInput.parse(newFood({ id, name })).nutritionSource).toBe(
       "negligible",

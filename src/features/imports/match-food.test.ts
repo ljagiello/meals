@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { expect, test } from "vitest";
 import {
+  everydayFood,
   type FoodIndex,
   findKnown,
   findSimilar,
@@ -23,7 +24,7 @@ const food = (name: string, over: Partial<SavedFood> = {}): SavedFood => ({
 const index = (
   foods: SavedFood[],
   aliases: [string, string][] = [],
-): FoodIndex => ({ foods, aliases: new Map(aliases) });
+): FoodIndex => ({ foods, aliases: new Map(aliases), usedBarcodes: new Set() });
 const names = (name: string, ...saved: string[]) =>
   findSimilar({ name }, index(saved.map((n) => food(n)))).map((f) => f.name);
 
@@ -98,4 +99,16 @@ test("similar foods are offered, other foods with a common word are not", () => 
   expect(names("extra virgin olive oil", "Olive oil", "Sesame oil")).toEqual([
     "Olive oil",
   ]);
+});
+
+test("everyday foods are known under their other names", () => {
+  expect(everydayFood("yellow onion")).toBe("onions");
+  expect(everydayFood("Boneless skinless chicken breasts")).toBe(
+    "chickenBreast",
+  );
+  expect(everydayFood("Kosher salt")).toBe("salt");
+  expect(everydayFood("dragon fruit dip")).toBeNull();
+  const own = index([food("Onions"), food("Red onion")]);
+  expect(findKnown({ name: "yellow onion" }, own)?.food.name).toBe("Onions");
+  expect(findKnown({ name: "red onions" }, own)?.food.name).toBe("Red onion");
 });

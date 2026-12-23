@@ -1,0 +1,97 @@
+// The everyday foods of the starting list under the other names that recipes use. A short list written by hand, never a loose search.
+import { FOOD_KEYS, FOODS, type FoodKey } from "../../content/foods.ts";
+
+const ALSO: Partial<Record<FoodKey, string[]>> = {
+  onions: ["yellow onion", "white onion", "brown onion", "sweet onion"],
+  greenOnions: ["scallion", "spring onion"],
+  garlic: ["garlic clove"],
+  redPeppers: ["red pepper", "sweet red pepper"],
+  greenPeppers: ["green pepper"],
+  mushrooms: ["white mushroom", "button mushroom", "cremini mushroom"],
+  spinach: ["spinach", "spinach leaves", "baby spinach leaves"],
+  romaine: ["romaine", "romaine lettuce", "romaine heart"],
+  cabbage: ["cabbage", "white cabbage"],
+  tomatoes: ["roma tomato", "vine tomato"],
+  cherryTomatoes: ["grape tomato"],
+  potatoes: ["yukon gold potato", "russet potato", "gold potato"],
+  parsley: ["flat leaf parsley", "parsley leaves", "italian parsley"],
+  cilantro: ["cilantro leaves", "coriander leaves"],
+  basil: ["basil leaves"],
+  ginger: ["ginger root"],
+  chickenBreast: ["chicken breast fillet", "chicken breast half"],
+  chickenThighs: ["chicken thigh fillet"],
+  groundTurkey: ["lean ground turkey", "turkey mince"],
+  groundBeef: ["lean ground beef", "beef mince", "minced beef"],
+  stewBeef: ["stew beef", "beef chuck", "stewing beef"],
+  porkChops: ["pork chop"],
+  salmon: ["salmon"],
+  cod: ["cod"],
+  tilapia: ["tilapia"],
+  shrimp: ["prawn"],
+  eggs: ["egg", "large egg", "whole egg"],
+  milk: ["milk"],
+  greekYogurt: ["plain greek yogurt", "greek yoghurt"],
+  yogurt: ["yogurt", "natural yogurt", "plain yoghurt"],
+  cheddar: ["cheddar cheese", "sharp cheddar", "sharp cheddar cheese"],
+  mozzarella: ["mozzarella cheese"],
+  parmesan: ["parmesan cheese", "parmigiano reggiano"],
+  feta: ["feta cheese"],
+  butter: ["unsalted butter", "salted butter"],
+  cream: ["heavy whipping cream", "whipping cream"],
+  burgerBuns: ["hamburger bun"],
+  flourTortillas: ["flour tortilla wrap"],
+  pasta: ["dry pasta", "dried pasta"],
+  rice: ["white rice", "long grain rice", "long grain white rice"],
+  oats: ["oat", "old fashioned oat"],
+  flour: ["all purpose flour", "plain flour", "wheat flour"],
+  breadcrumbs: ["bread crumb", "panko", "panko breadcrumb"],
+  cornstarch: ["corn starch"],
+  redLentils: ["split red lentil"],
+  brownLentils: ["lentil", "green lentil"],
+  sugar: ["granulated sugar", "white sugar"],
+  vanilla: ["vanilla"],
+  blackBeans: ["black bean"],
+  kidneyBeans: ["kidney bean", "red kidney bean"],
+  whiteBeans: ["white bean", "cannellini bean", "great northern bean"],
+  chickpeas: ["chickpea", "garbanzo bean"],
+  crushedTomatoes: ["crushed tomato"],
+  dicedTomatoes: ["canned tomato"],
+  olives: ["kalamata olive"],
+  tuna: ["tuna", "tuna in water"],
+  coconutMilk: ["canned coconut milk", "full fat coconut milk"],
+  chickenBroth: ["chicken stock", "low sodium chicken broth"],
+  vegetableBroth: ["vegetable stock", "low sodium vegetable broth"],
+  marinara: ["marinara"],
+  frozenPeas: ["pea", "green pea"],
+  frozenCorn: ["corn", "corn kernel", "sweet corn"],
+  edamame: ["edamame"],
+  tofu: ["tofu", "firm tofu"],
+  oliveOil: ["extra virgin olive oil"],
+  canolaOil: ["vegetable oil", "neutral oil"],
+  sesameOil: ["toasted sesame oil"],
+  soySauce: ["low sodium soy sauce", "reduced sodium soy sauce"],
+  ciderVinegar: ["apple cider vinegar"],
+  salt: ["kosher salt", "sea salt", "table salt"],
+  blackPepper: ["pepper", "ground black pepper", "cracked black pepper"],
+  paprika: ["sweet paprika", "smoked paprika"],
+  cumin: ["ground cumin"],
+  cinnamon: ["ground cinnamon"],
+  oregano: ["dried oregano"],
+  thyme: ["thyme"],
+  bayLeaves: ["bay leaf"],
+  mustard: ["dijon mustard", "yellow mustard"],
+};
+
+export function everydayNames(
+  keyOf: (name: string) => string,
+): Map<string, FoodKey> {
+  const names = new Map<string, FoodKey>();
+  for (const food of FOOD_KEYS) names.set(keyOf(FOODS[food].name), food);
+  for (const food of FOOD_KEYS)
+    for (const name of ALSO[food] ?? []) {
+      const key = keyOf(name);
+      // A name of the list itself always means that food.
+      if (!names.has(key)) names.set(key, food);
+    }
+  return names;
+}

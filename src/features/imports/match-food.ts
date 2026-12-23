@@ -1,6 +1,12 @@
 // Finds the saved food behind a name. Plain code over the household's own foods; similar names are only ever offered, never chosen.
+
+import type { FoodKey } from "../../content/foods.ts";
 import type { Measure } from "../../domain/drafts.ts";
 import { lookupCodes } from "./ai/barcodes.ts";
+import { aliasKey, nameKey, nameWords, scannedName } from "./alias.ts";
+import { everydayNames } from "./everyday.ts";
+
+export { aliasKey, nameKey, nameWords, scannedName };
 
 export type SavedFood = {
   id: string;
@@ -17,6 +23,8 @@ export type FoodIndex = {
   foods: SavedFood[];
   /** Names that led to a food before, in lower case. */
   aliases: Map<string, string>;
+  /** Barcodes of foods that were put away for good. The database keeps a code to one food. */
+  usedBarcodes: Set<string>;
 };
 export type Wanted = {
   name: string;
@@ -24,64 +32,22 @@ export type Wanted = {
   barcode?: string | null;
 };
 
-/** Words that say how a food looks or is cut, not what it is. "ground", "whole" or "low" do change the food, so they stay. */
-const EMPTY_WORDS = new Set([
-  "a",
-  "an",
-  "of",
-  "the",
-  "and",
-  "or",
-  "fresh",
-  "freshly",
-  "large",
-  "medium",
-  "small",
-  "big",
-  "ripe",
-  "raw",
-  "boneless",
-  "skinless",
-  "organic",
-  "chopped",
-  "diced",
-  "sliced",
-  "minced",
-  "grated",
-  "shredded",
-  "peeled",
-]);
 /** "Cheddar cheese" is cheddar, but "garlic bread" is not garlic: good enough to offer, not to choose. */
-const LOOSE_ENDINGS = new Set(["cheese", "fillet", "pasta", "leave", "loaf"]);
+const LOOSE_ENDINGS = new Set([
+  "cheese",
+  "fish",
+  "fillet",
+  "pasta",
+  "leave",
+  "loaf",
+]);
 
-const singular = (word: string) =>
-  word.length <= 3 || /(?:ss|us|is)$/.test(word)
-    ? word
-    : word
-        .replace(/ies$/, "y")
-        .replace(/(o|sh|ch|x)es$/, "$1")
-        .replace(/s$/, "");
-
-export const nameWords = (name: string): string[] =>
-  name
-    .toLowerCase()
-    .replace(/ł/g, "l")
-    .normalize("NFD")
-    .replace(/\p{M}|['’]/gu, "")
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim()
-    .split(" ")
-    .filter((word) => word !== "" && !EMPTY_WORDS.has(word))
-    .map(singular);
-
-/** Same key, same food name: word order, plural and cutting words do not matter. */
-export const nameKey = (name: string) => nameWords(name).sort().join(" ");
-
-export const aliasKey = (name: string) =>
-  name.trim().toLowerCase().slice(0, 120).trim();
-/** What a scan calls an item: brand and name, because two brands are two foods. */
-export const scannedName = (item: { name: string; brand: string | null }) =>
-  item.brand ? `${item.brand} ${item.name}` : item.name;
+const EVERYDAY = everydayNames(nameKey);
+/** The food of the starting list that this name means, such as "Onions" for "yellow onion". null = not on the list. */
+export const everydayFood = (name: string): FoodKey | null =>
+  EVERYDAY.get(nameKey(name)) ?? null;
+/** Two names with the same key are one food. */
+const foodKey = (name: string) => EVERYDAY.get(nameKey(name)) ?? nameKey(name);
 
 /** Barcode, then a name that led to this food before, then the same brand and name. */
 export function findKnown(
@@ -100,16 +66,30 @@ export function findKnown(
   const learned = id && foods.find((f) => f.id === id);
   if (learned) return { food: learned, how: "alias" };
 
-  const key = nameKey(wanted.name);
+  const key = foodKey(wanted.name);
   if (key === "") return null;
   const same = foods.filter(
     (f) =>
-      nameKey(f.name) === key &&
+      foodKey(f.name) === key &&
       // A scan of another brand is another food. A recipe names no brand and takes what is there.
       (wanted.brand === undefined ||
         nameKey(f.brand ?? "") === nameKey(brand ?? "")),
   );
   return same.length === 1 && same[0] ? { food: same[0], how: "name" } : null;
+}
+
+/** A photo often shows only "cheese" or "fish": then every saved one is offered. */
+const KINDS: Record<string, RegExp> = {
+  cheese:
+    /\b(cheddar|mozzarella|parmesan|feta|gouda|ricotta|brie|swiss|provolone|gruyere|havarti)\b/,
+  fish: /\b(salmon|cod|tilapia|trout|tuna|halibut)\b/,
+};
+function withKind(name: string): string[] {
+  const words = nameWords(name);
+  for (const [kind, names] of Object.entries(KINDS))
+    if (!words.includes(kind) && names.test(name.toLowerCase()))
+      words.push(kind);
+  return words;
 }
 
 /** Saved foods it could be, best first. "rice" offers "Jasmine rice", never "rice vinegar". */
@@ -118,12 +98,12 @@ export function findSimilar(
   { foods }: FoodIndex,
   limit = 4,
 ): SavedFood[] {
-  const words = nameWords(wanted.name);
+  const words = withKind(wanted.name);
   if (words.length === 0) return [];
   const contains = (all: string[], some: string[]) =>
     some.every((word) => all.includes(word));
   const score = (food: SavedFood) => {
-    const other = nameWords(food.name);
+    const other = withKind(food.name);
     if (other.length === 0) return 0;
     if (!contains(other, words) && !contains(words, other)) return 0;
     const [short, long] =

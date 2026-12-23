@@ -3,7 +3,6 @@ import type {
   Aisle,
   FoodGroup,
   Location,
-  Measure,
   Per100g,
   ProductInput,
 } from "../../domain/drafts.ts";
@@ -101,13 +100,6 @@ export function placeOf(name: string, aisle: Aisle): Location {
   return "cupboard";
 }
 
-/** A generic food of reference_foods. */
-export type GenericFood = {
-  fdcId: number;
-  per100g: Per100g;
-  measures: Measure[];
-};
-
 /** Water, salt and dried spices: so little of it, or so little in it, that zero is the honest number. */
 const NOTHING_IN_IT =
   /^(?:(?:tap|hot|cold|warm|boiling|sea|kosher|table|flaky|ground|dried|black|white|smoked|sweet|hot) )*(?:water|salt|pepper|peppercorns?|salt and pepper|cumin|paprika|cinnamon|oregano|thyme|turmeric|nutmeg|bay lea(?:f|ves)|chil[il] (?:powder|flakes)|garlic powder|onion powder|italian seasoning)$/;
@@ -124,14 +116,13 @@ const ZERO: Per100g = {
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
-/** A food that Save will create. Without `generic` or `nutrition` it simply has no numbers yet. */
+/** A food that Save will create. Without `nutrition` it simply has no numbers yet. */
 export function newFood(food: {
   id: string;
   name: string;
   brand?: string | null;
   aisle?: Aisle;
   location?: Location;
-  generic?: GenericFood | null;
   nutrition?: {
     source: "label" | "database" | "manual" | "negligible";
     ref: string | null;
@@ -145,17 +136,11 @@ export function newFood(food: {
   const name = capital(food.name.trim()).slice(0, 120) || "Food";
   const guessed = aisleOf(name);
   const aisle = food.aisle && food.aisle !== "other" ? food.aisle : guessed;
-  const generic = food.generic ?? null;
   const from =
     food.nutrition ??
     (NOTHING_IN_IT.test(name.toLowerCase())
       ? { source: "negligible" as const, ref: null, per100g: ZERO }
-      : generic && {
-          source: "generic" as const,
-          ref: `fdc:${generic.fdcId}`,
-          per100g: generic.per100g,
-        });
-  const measures = generic?.measures ?? [];
+      : null);
   return {
     id: food.id,
     name,
@@ -174,7 +159,7 @@ export function newFood(food: {
     boosterG: null,
     isSupplement: false,
     importId: null,
-    measures,
+    measures: [],
     isStaple: false,
     neverBuy: /^(tap |hot |cold |warm |boiling )*water$/i.test(name),
     location: food.location ?? placeOf(name, aisle),

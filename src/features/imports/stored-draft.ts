@@ -91,13 +91,19 @@ export const LabelReview = z.object({
 });
 export type LabelReview = z.infer<typeof LabelReview>;
 
+/** `seenCounts`: the count in each photo that shows this food. More than one = the review asks whether it is the same pack. */
+export const FoundItem = StockReviewItem.extend({
+  seenCounts: z.array(z.number().nullable()),
+});
+export type FoundItem = z.infer<typeof FoundItem>;
+
 export const StoredDraft = z.discriminatedUnion("type", [
   z.object({ type: z.literal("recipe"), recipes: z.array(RecipeReview) }),
   z.object({ type: z.literal("product"), labels: z.array(LabelReview) }),
   z.object({
     type: z.literal("stock"),
     /** Unsure first, then new, then known. */
-    items: z.array(StockReviewItem),
+    items: z.array(FoundItem),
     unusablePhotos: z.array(z.number()),
   }),
 ]);

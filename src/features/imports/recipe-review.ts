@@ -1,7 +1,10 @@
 // Turns what was read into the recipe that people review: every ingredient points to a food, and doubtful lines carry one question. Pure.
+
+import { starterProduct } from "../../content/starter.ts";
 import type {
   Aisle,
   ComponentRole,
+  ProductInput,
   RecipeDraft,
   RecipeStep,
   Unit,
@@ -10,8 +13,9 @@ import type { Raise } from "./ai/generate-recipe.ts";
 import { parseIngredientLine } from "./ai/ingredient-line.ts";
 import type { PageRecipe } from "./ai/page-recipe.ts";
 import { checkLines, type LinesDraft } from "./ai/recipe-lines.ts";
-import { aisleOf, type GenericFood, newFood } from "./food-facts.ts";
+import { aisleOf, newFood } from "./food-facts.ts";
 import {
+  everydayFood,
   type FoodIndex,
   findKnown,
   findSimilar,
@@ -24,12 +28,6 @@ import type {
   ReviewFood,
   ReviewLine,
 } from "./stored-draft.ts";
-
-/** What the matching may look at: the household's foods, and the short list of everyday foods. */
-export type Foods = {
-  index: FoodIndex;
-  generic: (name: string) => GenericFood | null;
-};
 
 type Row = {
   text: string;
@@ -62,29 +60,30 @@ function questionFor(
   if (row.unclear) return "line";
   const noAmount = row.quantity === null || row.quantity <= 0;
   const isSeasoning =
-    (row.aisle ?? aisleOf(row.name)) === "spices_sauces" ||
+    row.aisle === "spices_sauces" ||
+    aisleOf(row.name) === "spices_sauces" ||
     NO_AMOUNT_NEEDED.test(row.text);
   if (noAmount && !isSeasoning && !row.optional) return "amount";
   return !isKnown && similar > 0 ? "which" : "none";
 }
 
+/** An everyday food comes with its nutrition and measures; any other one is only a name and an aisle. */
+export function foodToMake(name: string, aisle?: Aisle): ProductInput {
+  const id = crypto.randomUUID();
+  const everyday = everydayFood(name);
+  return everyday ? starterProduct(everyday, id) : newFood({ id, name, aisle });
+}
+
 /** Matches the lines of one recipe. A food that appears twice in it is created once. */
-function lineReviewer(foods: Foods) {
+function lineReviewer(foods: FoodIndex) {
   const created = new Map<string, NonNullable<ReviewLine["newFood"]>>();
   return (row: Row): ReviewLine => {
-    const known = findKnown({ name: row.name }, foods.index)?.food ?? null;
-    const similar = known ? [] : findSimilar({ name: row.name }, foods.index);
+    const known = findKnown({ name: row.name }, foods)?.food ?? null;
+    const similar = known ? [] : findSimilar({ name: row.name }, foods);
     let made: ReviewLine["newFood"] = null;
     if (!known) {
-      const key = nameKey(row.name) || row.name;
-      made =
-        created.get(key) ??
-        newFood({
-          id: crypto.randomUUID(),
-          name: row.name,
-          aisle: row.aisle,
-          generic: foods.generic(row.name),
-        });
+      const key = everydayFood(row.name) ?? (nameKey(row.name) || row.name);
+      made = created.get(key) ?? foodToMake(row.name, row.aisle);
       created.set(key, made);
     }
     const food = known ? reviewFood(known) : made;
@@ -162,7 +161,7 @@ const servings = (n: number | null) =>
 /** From photos, pasted text or the recipe-writing step. */
 export function reviewDraft(
   draft: RecipeDraft,
-  foods: Foods,
+  foods: FoodIndex,
   written?: { proteinPerServingG: number | null; raise: Raise[] } | null,
 ): RecipeReview {
   const review = lineReviewer(foods);
@@ -230,7 +229,7 @@ const unread = (text: string): Row => ({
 export function reviewPage(
   page: PageRecipe,
   sorted: LinesDraft | null,
-  foods: Foods,
+  foods: FoodIndex,
 ): RecipeReview {
   const review = lineReviewer(foods);
   const title = page.title.trim().slice(0, 160) || "Recipe";
