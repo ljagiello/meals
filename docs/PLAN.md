@@ -175,10 +175,10 @@ This is the state of the first version, on one Mac with a local Supabase and sam
 | Logic and components | 1,407 tests pass |
 | Database functions and access rules, on Postgres 17 and 19 | 186 tests pass. For the changes of a meal, every rule was broken on purpose once, and the tests noticed each |
 | Screens on a phone-sized Chrome, two phones at once, who gets in; against the production build | All 267 tests pass in one run |
-| Attacks on access, live updates and changes of a meal, in three rounds | Nobody gets in without an invited account, and another household can read or change nothing. The mistakes found are fixed, except for the limits in the README |
-| One whole day through all areas, calculated again from the raw recipes: buy, cook, serve, look at the numbers | Everything the planned days need is at home after shopping, a past day takes exactly its 25 foods out of the kitchen, and the calories match to the rounding |
+| Attacks on access, live updates and changes of a meal, in three rounds | Nobody gets in without an invited account, and another household can read or change nothing. The mistakes found are fixed, except for the limits in the README. Two later changes of the database (Undo of "Freeze", one name for one or many) passed the access tests, but nobody has attacked them |
+| One whole day through all areas, calculated again from the raw recipes: buy, cook, serve, look at the numbers | After shopping, 68 of the 71 foods of four days are at home in the full amount, peel and core included (one 10 oz pack for 285 g counts as full), and three are only known to be there. A past day takes exactly its 25 foods out of the kitchen, and the calories on the page match to the rounding |
 | Portions, with the starter recipes and made-up targets, 300 random weeks | Calories in range on every day. Protein within 5 g on 97.7, 99.6 and 100 % of the days (adult 1, adult 2, teen) |
-| Look and wording, by a reviewer who had not built it | Three rounds with 15, 14 and 1 findings, all fixed |
+| Look and wording, by a reviewer who had not built it | Three rounds with 15, 14 and 1 findings. All fixed except two small things left on purpose ([`DECISIONS.md`](plan/DECISIONS.md), point 53) |
 
 **Only tested with fixed sample answers:** everything the AI does, that is reading photos of food, labels and recipes, searching recipes online, writing one, and typed meals. A pasted recipe link is read for real. How well a real model reads your labels and your fridge, nobody knows yet.
 
