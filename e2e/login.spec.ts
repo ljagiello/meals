@@ -1,5 +1,5 @@
 // The gate, on the real login server: who sees what, in every state between "signed out" and "member".
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import {
   type APIRequestContext,
   type BrowserContext,
@@ -85,6 +85,37 @@ test.describe("signed out", () => {
   test("photos and the API answer 401", async ({ request }) => {
     expect(await answers(request)).toEqual(all(401));
     expect((await request.get("/api/anything")).status()).toBe(401);
+  });
+
+  test("the files that exist are open; an address that only looks like a file is not", async ({
+    request,
+  }) => {
+    const files = [
+      ...routes.filter((file) => /^(apple-)?icon\.|^favicon\./.test(file)),
+      ...(existsSync("public") ? readdirSync("public") : []), // git keeps no empty folder
+    ];
+    expect(files.sort()).toEqual(["apple-icon.png", "icon.svg"]);
+    for (const file of files) {
+      const answer = await request.get(`/${file}`, { maxRedirects: 0 });
+      expect(answer.status(), file).toBe(200);
+      expect(answer.headers()["content-type"], file).toContain("image/");
+    }
+    for (const address of [
+      "/recipes/x.png",
+      `/recipes/${ID}.svg`,
+      "/recipes/icon.svg",
+      "/icon.svg/x",
+      "/shopping.png",
+      "/x.webmanifest",
+      "/favicon.ico",
+      "/robots.txt",
+    ]) {
+      const answer = await request.get(address, { maxRedirects: 0 });
+      expect(answer.status(), address).toBe(307);
+      expect(answer.headers().location, address).toMatch(/\/login$/);
+    }
+    expect((await request.get("/api/x.png")).status()).toBe(401);
+    expect((await request.get(`/photos/${ID}/full.png`)).status()).toBe(401);
   });
 
   test("a session with a changed signature counts as signed out", async ({

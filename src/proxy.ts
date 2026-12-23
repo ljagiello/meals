@@ -36,7 +36,8 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
+  // Everything but Next's own files and the two icons in src/app. A new public file gets its exact name here, never an ending.
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|robots.txt|.*\\.(?:svg|png|webmanifest)$).*)",
+    "/((?!_next/static/|_next/image$|icon\\.svg$|apple-icon\\.png$).*)",
   ],
 };
