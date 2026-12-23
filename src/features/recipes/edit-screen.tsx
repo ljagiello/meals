@@ -15,8 +15,14 @@ import { useToast } from "@/ui/toast";
 import { asideOf, type Draft, isOutdated, setDraft, useDraft } from "./draft";
 import { NotLoaded } from "./not-loaded";
 import { RecipeEditor } from "./recipe-editor";
-import { emptyRecipe, missingIn, toRecipe } from "./recipe-form";
-import { recipeQuery } from "./recipe-query";
+import {
+  emptyRecipe,
+  forEditing,
+  missingIn,
+  takeTyped,
+  toRecipe,
+} from "./recipe-form";
+import { foodsQuery, recipeQuery } from "./recipe-query";
 import { SetAside } from "./set-aside";
 
 /** Change a saved recipe, or type in a new one: an id that is not saved yet opens an empty recipe. */
@@ -31,11 +37,13 @@ export function EditScreen({
   asked?: string;
 }) {
   const recipe = useQuery(recipeQuery(id));
+  const { data: foods = [] } = useQuery(foodsQuery);
   const [empty] = useState(() => emptyRecipe(id, title));
   const draft = useDraft(id);
   const aside = useDraft(asideOf(id));
   const saved = recipe.data;
-  const form = draft ?? (saved === null ? empty : saved);
+  const form = draft ?? (saved ? forEditing(saved) : saved === null && empty);
+  const missing = form ? missingIn(form) : null;
   const isOld = isOutdated(draft, saved);
   const isNew = saved === null;
   const back = (isNew ? "/recipes" : `/recipes/${id}`) as Route;
@@ -105,9 +113,13 @@ export function EditScreen({
               <button
                 type="button"
                 className="main"
-                disabled={missingIn(form) !== null || save.isPending}
+                disabled={
+                  save.isPending ||
+                  (missing !== null && missing !== "Which food?")
+                }
                 onClick={() => {
-                  const next = edited(form);
+                  if (missing) return toast({ text: missing });
+                  const next = edited(takeTyped(form, foods));
                   setDraft(id, next); // a second try is the same save
                   save.mutate(next);
                 }}

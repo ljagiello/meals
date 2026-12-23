@@ -3,7 +3,6 @@
 import { type ReactNode, useState } from "react";
 import type { Slot, Unit } from "@/domain/drafts";
 import { unitLabel } from "@/domain/step-text";
-import { AddField } from "@/ui/field";
 import { CheckRow, Choices, Row } from "@/ui/row";
 import { NumberInput } from "./number-input";
 import {
@@ -13,10 +12,12 @@ import {
   type FormIngredient,
   type FormPart,
   type FormStep,
-  foodNamed,
   foodsLike,
+  otherFood,
   type RecipeForm,
+  takeFood,
 } from "./recipe-form";
+import { TypedField } from "./typed-field";
 
 /** One line of text in a sheet, with its name in the left column. */
 function TextLine({
@@ -156,14 +157,14 @@ export function Part({
   return (
     <>
       <TextLine
-        label="Name of this part"
+        label="Name"
         left="Name"
         placeholder="Rice"
         value={part.name}
         maxLength={80}
         onChange={onName}
       />
-      {onRemove ? <Remove onClick={onRemove}>Remove this part</Remove> : null}
+      {onRemove ? <Remove onClick={onRemove}>Remove</Remove> : null}
     </>
   );
 }
@@ -211,15 +212,9 @@ export function Ingredient({
 }) {
   // While the sheet is open its first rows stay, also when a number is typed: nothing moves under the finger.
   const [asked] = useState(asksAmount(item) ? item.question : null);
-  const [text, setText] = useState("");
-  const [turn, setTurn] = useState(0);
   const change = (next: Parameters<typeof changeLine>[1]) =>
     onChange(changeLine(item, next));
-  const setFood = (food: FormFood) => {
-    change({ food });
-    setText("");
-    setTurn(turn + 1);
-  };
+  const setFood = (food: FormFood) => onChange(otherFood(item, food));
   const isUnanswered = asksAmount(item) && item.unit === "to_taste";
   /** Peppers are counted, flour is weighed. */
   const usualUnit = asked === "How much?" ? "g" : "piece";
@@ -237,7 +232,8 @@ export function Ingredient({
               role="radio"
               checked={item.quantity === number && item.unit === "piece"}
               onToggle={() => {
-                change({ quantity: number, unit: "piece" });
+                const next = { quantity: number, unit: "piece" } as const;
+                onChange(takeFood(changeLine(item, next), foods));
                 onAnswer?.();
               }}
             >
@@ -322,18 +318,14 @@ export function Ingredient({
         maxLength={120}
         onChange={(preparation) => change({ preparation: preparation || null })}
       />
-      <AddField
-        key={turn}
+      <TypedField
         label="Another food"
         placeholder="Another food instead"
-        onText={setText}
-        onSubmit={(typed) =>
-          setFood(
-            foodNamed(typed.charAt(0).toUpperCase() + typed.slice(1), foods),
-          )
-        }
+        text={item.typed}
+        onText={(typed) => onChange({ ...item, typed })}
+        onSubmit={(typed) => onChange(takeFood({ ...item, typed }, foods))}
       />
-      {foodsLike(foods, text).map((food) => (
+      {foodsLike(foods, item.typed ?? "").map((food) => (
         <Row key={food.id} action="Use" onClick={() => setFood(food)}>
           {food.name}
         </Row>

@@ -5,17 +5,20 @@ import {
   amountQuestion,
   changeLine,
   changePart,
+  closeLine,
   emptyRecipe,
   type FormFood,
   type FormIngredient,
   foodsFor,
   foodsLike,
+  forEditing,
   formIngredient,
   gramsOf,
   missingIn,
   type RecipeForm,
   roleOf,
   stepsFollow,
+  takeTyped,
   toRecipe,
 } from "./recipe-form";
 
@@ -426,4 +429,133 @@ test.each([
   ["Chop the onions", null],
 ])("the timer of %s", (text, minutes) => {
   expect(minutesIn(text)).toBe(minutes);
+});
+
+test("what still stands in a field is taken in as the return key would", () => {
+  const rice = food("Rice");
+  const form = withLines("Rice with onions");
+  const [main] = form.components;
+  if (!main) throw new Error("no part");
+  const side = { ...main, id: crypto.randomUUID(), name: "", ingredients: [] };
+  const typed: RecipeForm = {
+    ...form,
+    typed: " Boil for 20 minutes. ",
+    components: [
+      { ...main, typed: "1 tbsp sesame oil" },
+      { ...side, typed: "2 tbsp sesame oil, toasted" },
+      { ...side, id: crypto.randomUUID(), typed: "200 g" },
+    ],
+  };
+  const taken = takeTyped(typed, [rice]);
+  const [first, second, third] = taken.components;
+  expect(first?.ingredients.map((line) => line.food.name)).toEqual([
+    "Rice",
+    "Onions",
+    "Sesame oil",
+  ]);
+  expect(second?.ingredients).toMatchObject([
+    { quantity: 2, unit: "tbsp", preparation: "toasted" },
+  ]);
+  // A new food typed twice is one food.
+  expect(second?.ingredients[0]?.food.id).toBe(first?.ingredients[2]?.food.id);
+  expect(taken.steps).toMatchObject([
+    { text: "Boil for 20 minutes.", minutes: 20 },
+  ]);
+  // Of what? It stays in its field, and Save asks.
+  expect(third?.typed).toBe("200 g");
+  expect(missingIn(taken)).toBe("Which food?");
+  expect([taken.typed, first?.typed, second?.typed]).toEqual([
+    undefined,
+    undefined,
+    undefined,
+  ]);
+  // A second tap takes in nothing twice.
+  const again = takeTyped(taken, [rice]);
+  expect(again.steps).toHaveLength(1);
+  expect(again.components.map((part) => part.ingredients.length)).toEqual([
+    3, 1, 0,
+  ]);
+});
+
+test("a first ingredient that is still in its field is enough for Save", () => {
+  const form = emptyRecipe(crypto.randomUUID(), "Rice");
+  const typing = (typed: string) =>
+    missingIn({
+      ...form,
+      components: form.components.map((part) => ({ ...part, typed })),
+    });
+  expect(typing("200 g rice")).toBeNull();
+  expect(typing("200 g")).toBe("Add an ingredient");
+  expect(typing(" ")).toBe("Add an ingredient");
+});
+
+test("closing the sheet of a line takes the other food, with the amount and the open question", () => {
+  const form = withLines("Rice with onions");
+  const [part] = form.components;
+  const before = part?.ingredients[0];
+  if (!part || !before) throw new Error("no line");
+  const barley = food("Barley");
+  const close = (change: Partial<FormIngredient>) =>
+    closeLine(
+      changePart(form, part.id, (old) => ({
+        ...old,
+        ingredients: old.ingredients.map((line) =>
+          line.key === before.key ? { ...line, ...change } : line,
+        ),
+      })),
+      before,
+      [barley],
+    ).components[0]?.ingredients[0];
+  expect(close({ quantity: 300, typed: "barley" })).toMatchObject({
+    food: barley,
+    quantity: 300,
+    grams: 300,
+    typed: undefined,
+  });
+  const open = { quantity: null, unit: "to_taste", grams: null } as const;
+  expect(
+    close({ ...open, question: "How many?", typed: "barley" }),
+  ).toMatchObject({ food: barley, question: "How many?" });
+  // Only looking changes nothing.
+  expect(closeLine(form, before, [])).toBe(form);
+});
+
+test("a side without a name is saved as Side, and has none again in the editor", () => {
+  const form = withLines("Rice with onions");
+  const [main] = form.components;
+  if (!main) throw new Error("no part");
+  const side = { ...main, id: crypto.randomUUID() };
+  const names = (one: RecipeForm) =>
+    toRecipe(one).recipe.components.map(({ name }) => name);
+  const both = { ...form, components: [main, side] };
+  expect(names(both)).toEqual(["Rice with onions", "Side"]);
+  // The empty first part is not saved: what is left is the dish.
+  const empty = { ...main, id: crypto.randomUUID(), ingredients: [] };
+  expect(names({ ...form, components: [empty, side] })).toEqual([
+    "Rice with onions",
+  ]);
+  const saved = {
+    ...both,
+    components: [
+      { ...main, name: "Rice with onions", isAdded: false },
+      { ...side, name: "Side", isAdded: false },
+    ],
+  };
+  const opened = forEditing(saved);
+  expect(opened.components.map(({ name }) => name)).toEqual(["", ""]);
+  // The pot goes on being called like the dish, and a side that gets its name gets its role.
+  const [pot, rest] = opened.components;
+  if (!pot || !rest) throw new Error("no parts");
+  const renamed = {
+    ...opened,
+    title: "Fried rice",
+    components: [pot, { ...rest, name: "Toast" }],
+  };
+  expect(toRecipe(renamed).recipe.components).toMatchObject([
+    { name: "Fried rice", role: "mixed" },
+    { name: "Toast", role: "carb" },
+  ]);
+  // A name of its own stays.
+  const own = { ...saved, components: [{ ...main, name: "Rice" }, side] };
+  expect(forEditing(own).components[0]?.name).toBe("Rice");
 });

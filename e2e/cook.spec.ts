@@ -1041,7 +1041,10 @@ recipesTest(
     await page.getByRole("checkbox", { name: "Lunch" }).click();
     await done(page);
     await page.getByRole("button", { name: "Add a side" }).click();
-    await page.getByLabel("Name of this part").fill("Toast");
+    await expect(
+      page.getByRole("dialog").getByRole("heading", { name: "Side" }),
+    ).toBeVisible();
+    await page.getByLabel("Name", { exact: true }).fill("Toast");
     await checkLook(page);
     await done(page);
     await page
@@ -1050,7 +1053,6 @@ recipesTest(
       .fill("3 slices spelt crackers");
     await page.getByLabel("Add an ingredient").nth(1).press("Enter");
     await expect(rows(page, "Ingredients")).toHaveText([
-      "One partChange",
       "0.25 kgBeluga lentils",
       "3Salsify, sliced",
       "Salt",
@@ -1109,6 +1111,136 @@ recipesTest(
     await expect(page.getByLabel("Title")).toHaveValue("Another title");
   },
 );
+
+recipesTest(
+  "Save takes in what is still typed, once, and asks about what it does not understand",
+  async ({ page }) => {
+    const { client } = await signIn("recipes");
+    const title = "Half typed soup";
+    const NEW = ["Adzuki beans", "Teff crackers"];
+    await client.from("recipes").delete().eq("title", title).throwOnError();
+    await client.from("products").delete().in("name", NEW).throwOnError();
+    const id = randomUUID();
+    await page.goto(`/recipes/${id}/edit?title=Half%20typed%20soup`);
+    const ingredient = page.getByLabel("Add an ingredient");
+    const step = page.getByLabel("Add a step");
+    await expect(saveButton(page)).toBeDisabled();
+    // The only ingredient, and nobody pressed return.
+    await ingredient.fill("250 g adzuki beans");
+    await expect(saveButton(page)).toBeEnabled();
+    await step.fill("Boil everything for 20 minutes.");
+
+    // Cancel drops it, Undo puts it back into the fields.
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect(ingredient).toHaveValue("250 g adzuki beans");
+    await expect(step).toHaveValue("Boil everything for 20 minutes.");
+
+    // A side has no name yet, and neither has the pot above it.
+    await page.getByRole("button", { name: "Add a side" }).click();
+    await expect(
+      page.getByRole("dialog").getByRole("heading", { name: "Side" }),
+    ).toBeVisible();
+    await checkLook(page);
+    await done(page);
+    await expect(rows(page, "Ingredients")).toHaveText(["SideChange"]);
+
+    // An amount of what? Neither return nor Save loses it.
+    const side = ingredient.nth(1);
+    await side.fill("200 g");
+    await side.press("Enter");
+    await expect(page.locator(".toast")).toHaveText("Which food?");
+    await expect(side).toHaveValue("200 g");
+    await saveButton(page).click();
+    await expect(page.locator(".toast")).toHaveText("Which food?");
+    await expect(side).toHaveValue("200 g");
+    await expect(page).toHaveURL(/\/edit/);
+    await checkLook(page);
+    await side.fill("200 g teff crackers");
+
+    // A save that fails has taken it in all the same: the fields are empty, and the second try adds nothing twice.
+    await page.route("**/rpc/save_recipe", (route) =>
+      route.fulfill({ status: 403, json: { code: "42501", message: "no" } }),
+    );
+    await saveButton(page).click();
+    await expect(rows(page, "Ingredients")).toHaveText([
+      "250 gAdzuki beans",
+      "SideChange",
+      "200 gTeff crackers",
+    ]);
+    await expect(rows(page, "Steps")).toHaveText([
+      "1Boil everything for 20 minutes.",
+    ]);
+    for (const field of [ingredient.first(), side, step])
+      await expect(field).toHaveValue("");
+    await page.unroute("**/rpc/save_recipe");
+    await saveButton(page).click();
+    await expect(page).toHaveURL(new RegExp(`/recipes/${id}$`));
+    const { data: saved } = await client
+      .from("recipes")
+      .select(
+        "steps, recipe_components (name, recipe_ingredients (quantity, products (name)))",
+      )
+      .eq("id", id)
+      .order("position", { referencedTable: "recipe_components" })
+      .single()
+      .throwOnError();
+    expect(saved).toEqual({
+      steps: [
+        { title: null, text: "Boil everything for 20 minutes.", minutes: 20 },
+      ],
+      recipe_components: [
+        {
+          name: title,
+          recipe_ingredients: [
+            { quantity: 250, products: { name: "Adzuki beans" } },
+          ],
+        },
+        {
+          name: "Side",
+          recipe_ingredients: [
+            { quantity: 200, products: { name: "Teff crackers" } },
+          ],
+        },
+      ],
+    });
+
+    // Opened again it looks the same: the title does not stand there twice.
+    await page.getByRole("link", { name: "Edit" }).click();
+    await expect(rows(page, "Ingredients")).toHaveText([
+      "250 gAdzuki beans",
+      "SideChange",
+      "200 gTeff crackers",
+    ]);
+  },
+);
+
+for (const [how, close] of [
+  ["Done", done],
+  [
+    "a tap beside the sheet",
+    (page: Page) => page.locator(".scrim").click({ position: { x: 20, y: 5 } }),
+  ],
+  ["Escape", (page: Page) => page.keyboard.press("Escape")],
+] as const)
+  recipesTest(`another food is taken with ${how}`, async ({ page }) => {
+    const id = randomUUID();
+    await page.goto(`/recipes/${id}/edit?title=Never%20saved`);
+    await add(page, "Add an ingredient", "250 g beluga lentils");
+    const list = rows(page, "Ingredients");
+    await list.first().click();
+    const sheet = page.getByRole("dialog");
+    // The amount too: one does not overwrite the other.
+    await sheet.getByLabel("How much").fill("300");
+    await sheet.getByLabel("Another food").fill("salsify");
+    await close(page);
+    await expect(sheet).toBeHidden();
+    await expect(list).toHaveText(["300 gSalsify"]);
+    // Only once: the field is empty the next time.
+    await list.first().click();
+    await expect(sheet.getByLabel("Another food")).toHaveValue("");
+    await checkLook(page);
+  });
 
 recipesTest(
   "an import asks: saved foods first, and only a number answers how many",
@@ -1462,6 +1594,11 @@ test("How many? is answered with one tap, or with any other number", async ({
   await expect(choices.getByRole("radio")).toHaveText(["1", "2", "3", "4"]);
   await expect(sheet.getByLabel("Unit")).toHaveValue("piece");
   await checkLook(page);
+  // Another food does not say how many, so it is still asked. The tap on a number takes a typed food as well.
+  await sheet.getByLabel("Another food").fill("purple rice");
+  await done(page);
+  await page.getByRole("button", { name: /Purple rice.*How many/ }).click();
+  await sheet.getByLabel("Another food").fill("sugar snaps");
   await choices.getByRole("radio", { name: "3" }).click();
   await expect(sheet).toBeHidden();
   const line = rows(page, "Ingredients").filter({ hasText: "Sugar snaps" });

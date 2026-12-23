@@ -2,30 +2,27 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useState } from "react";
-import { AddField } from "@/ui/field";
 import { Row } from "@/ui/row";
 import { Sheet } from "@/ui/sheet";
 import { Amount } from "./amount";
-import {
-  lineAmount,
-  lineText,
-  minutesIn,
-  parseLine,
-  startOfName,
-} from "./amounts";
+import { lineAmount, lineText, parseLine, startOfName } from "./amounts";
 import { About, Ingredient, Part, Step } from "./recipe-editor-sheets";
 import {
   addLine,
+  addStep,
   changePart,
+  closeLine,
   type FormFood,
   type FormIngredient,
   type FormPart,
   foodsFor,
   foodsLike,
+  givenName,
+  questionIn,
   type RecipeForm,
-  stepsFollow,
 } from "./recipe-form";
 import { foodsQuery } from "./recipe-query";
+import { TypedField } from "./typed-field";
 import { useWhileShown } from "./use-while-shown";
 
 type Open =
@@ -36,7 +33,7 @@ type Open =
 
 /**
  * The finished recipe, where a tap on a line changes it. It saves nothing: the page around it has the way back and the Save
- * button, and turns the form into the arguments of a save with toRecipe().
+ * button. Both take in what still stands in a field with takeTyped(); toRecipe() makes the arguments of a save.
  */
 export function RecipeEditor({
   value: form,
@@ -70,8 +67,7 @@ export function RecipeEditor({
   const close = () => {
     setIsOpen(false);
     if (open?.what !== "line") return;
-    // Not while typing: "6" on the way to "600" is no amount.
-    const next = stepsFollow(form, open.before);
+    const next = closeLine(form, open.before, foods);
     // Only looking at a line changes nothing.
     if (next !== form) onChange(next);
   };
@@ -97,19 +93,8 @@ export function RecipeEditor({
     });
     setOpen({ what: "part", id });
   };
-  const addStep = (text: string) =>
-    onChange({
-      ...form,
-      steps: [
-        ...form.steps,
-        {
-          key: crypto.randomUUID(),
-          title: null,
-          text: text.slice(0, 2000),
-          minutes: minutesIn(text),
-        },
-      ],
-    });
+  const nameOf = (one: FormPart) =>
+    one.name.trim() || givenName(form, form.components.indexOf(one));
 
   const part = form.components.find(
     ({ id }) =>
@@ -127,7 +112,7 @@ export function RecipeEditor({
   const step = form.steps[stepAt];
   const title =
     open?.what === "part"
-      ? "One part"
+      ? part && nameOf(part)
       : open?.what === "about"
         ? "This recipe"
         : (line?.food.name ?? (step ? `Step ${stepAt + 1}` : ""));
@@ -163,15 +148,15 @@ export function RecipeEditor({
           ].join(", ")}
         </button>
       </div>
-      {form.components.map((one) => (
+      {form.components.map((one, i) => (
         <section key={one.id} className="section" aria-label="Ingredients">
-          {hasParts ? (
+          {hasParts && (i > 0 || one.name.trim()) ? (
             <Row
               strong
               action="Change"
               onClick={() => setOpen({ what: "part", id: one.id })}
             >
-              {one.name || "One part"}
+              {nameOf(one)}
             </Row>
           ) : null}
           {one.ingredients.map((item) => (
@@ -190,6 +175,8 @@ export function RecipeEditor({
           ))}
           <AddIngredient
             foods={foods}
+            text={one.typed}
+            onText={(typed) => setPart(one.id, (old) => ({ ...old, typed }))}
             onAdd={(text) =>
               setPart(one.id, (old) => addLine(old, parseLine(text), foods))
             }
@@ -213,10 +200,11 @@ export function RecipeEditor({
             {text}
           </Row>
         ))}
-        <AddField
+        <TypedField
           label="Add a step"
-          placeholder="Add a step"
-          onSubmit={addStep}
+          text={form.typed}
+          onText={(typed) => onChange({ ...form, typed })}
+          onSubmit={(text) => onChange(addStep(form, text))}
         />
       </section>
 
@@ -312,23 +300,24 @@ function IngredientRow({
 /** "200 g rice" in one go. Saved foods that fit stand below while typing; a tap takes one with the amount typed so far. */
 function AddIngredient({
   foods,
+  text = "",
+  onText,
   onAdd,
 }: {
   foods: FormFood[];
+  text?: string;
+  onText: (text: string) => void;
   onAdd: (text: string) => void;
 }) {
-  const [text, setText] = useState("");
-  // A new field after a tap on a suggestion: the shared field empties itself only when it is sent.
-  const [turn, setTurn] = useState(0);
   const typed = parseLine(text);
   const amount = lineAmount({ ...typed, grams: null, factor: 1 });
   return (
     <>
-      <AddField
-        key={turn}
+      <TypedField
         label="Add an ingredient"
-        placeholder="Add an ingredient"
-        onText={setText}
+        text={text}
+        question={questionIn}
+        onText={onText}
         onSubmit={onAdd}
       />
       {foodsLike(foods, typed.name).map((food) => (
@@ -336,11 +325,9 @@ function AddIngredient({
           key={food.id}
           left={<Amount>{amount}</Amount>}
           action="Add"
-          onClick={() => {
-            onAdd(`${text.slice(0, startOfName(text))}${food.name}`);
-            setText("");
-            setTurn(turn + 1);
-          }}
+          onClick={() =>
+            onAdd(`${text.slice(0, startOfName(text))}${food.name}`)
+          }
         >
           {food.name}
         </Row>

@@ -12,7 +12,7 @@ import {
 import { toGrams } from "@/domain/normalize";
 import { stepWithNewAmount } from "@/domain/step-text";
 import { newFood } from "@/features/imports/food-facts";
-import type { parseLine } from "./amounts";
+import { minutesIn, parseLine } from "./amounts";
 
 /** What the editor has to know about a food: its name, and what one cup or one piece of it weighs. */
 export type FormFood = {
@@ -34,6 +34,8 @@ export type FormIngredient = Omit<RecipeIngredientInput, "productId"> & {
   source?: string | null;
   /** Saved foods it could be instead, best first. Offered while the line has a question. */
   similar?: FormFood[];
+  /** Still in the field "Another food instead". */
+  typed?: string;
 };
 export type FormPart = {
   /** Keep the id of a saved part: planned meals point to it. */
@@ -44,11 +46,15 @@ export type FormPart = {
   ingredients: FormIngredient[];
   /** Added in the editor and not saved yet: its role follows its name. A saved or imported part keeps its role. */
   isAdded?: boolean;
+  /** Still in the field "Add an ingredient" of this part. */
+  typed?: string;
 };
 export type FormStep = RecipeStep & { key: string };
 export type RecipeForm = Omit<RecipeInput, "components" | "steps"> & {
   components: FormPart[];
   steps: FormStep[];
+  /** Still in the field "Add a step". */
+  typed?: string;
 };
 
 /** Rough weight of one unit when nobody has said better. Always saved as an estimate. */
@@ -296,6 +302,44 @@ export const foodNamed = (name: string, foods: FormFood[]): FormFood =>
     isNew: true,
   };
 
+/** Another food on the same line, with the same amount. */
+export const otherFood = (line: FormIngredient, food: FormFood) =>
+  changeLine({ ...line, typed: undefined }, { food });
+
+/** What still stands in "Another food instead" is taken, as the return key would. */
+export function takeFood(
+  line: FormIngredient,
+  foods: FormFood[],
+): FormIngredient {
+  const name = line.typed?.trim();
+  if (!name) return line;
+  return otherFood(
+    line,
+    foodNamed(name.charAt(0).toUpperCase() + name.slice(1), foods),
+  );
+}
+
+/** The sheet of a line was closed, with its button or beside it. The same form = nothing was changed. */
+export function closeLine(
+  form: RecipeForm,
+  before: FormIngredient,
+  foods: FormFood[],
+): RecipeForm {
+  const part = form.components.find(({ ingredients }) =>
+    ingredients.some(({ key, typed }) => key === before.key && typed?.trim()),
+  );
+  const next = part
+    ? changePart(form, part.id, (old) => ({
+        ...old,
+        ingredients: old.ingredients.map((line) =>
+          line.key === before.key ? takeFood(line, foods) : line,
+        ),
+      }))
+    : form;
+  // Not while typing: "6" on the way to "600" is no amount.
+  return stepsFollow(next, before);
+}
+
 /** Adds what was typed into the field below a part. "200 g" without a food adds nothing. */
 export function addLine(
   part: FormPart,
@@ -305,11 +349,51 @@ export function addLine(
   if (!typed.name) return part;
   return {
     ...part,
+    typed: undefined,
     ingredients: [
       ...part.ingredients,
       formIngredient({ ...typed, food: foodNamed(typed.name, foods) }),
     ],
   };
+}
+
+/** "200 g" stands in the field for an ingredient: of what? */
+export const questionIn = (typed: string) =>
+  typed.trim() && !parseLine(typed).name ? "Which food?" : null;
+
+export const addStep = (form: RecipeForm, text: string): RecipeForm => ({
+  ...form,
+  typed: undefined,
+  steps: [
+    ...form.steps,
+    {
+      key: crypto.randomUUID(),
+      title: null,
+      text: text.slice(0, 2000),
+      minutes: minutesIn(text),
+    },
+  ],
+});
+
+/**
+ * Before the form is saved or closed: whatever still stands in a field is taken in, as the return key would. Only what
+ * questionIn() asks about stays where it is.
+ */
+export function takeTyped(form: RecipeForm, saved: FormFood[]): RecipeForm {
+  let next = form;
+  // One after the other: a new food typed twice is one food.
+  const foods = () => foodsFor(saved, next);
+  for (const { id, typed = "" } of form.components) {
+    next = changePart(next, id, (part) => ({
+      ...part,
+      ingredients: part.ingredients.map((line) => takeFood(line, foods())),
+    }));
+    next = changePart(next, id, (part) =>
+      addLine(part, parseLine(typed), foods()),
+    );
+  }
+  const step = form.typed?.trim();
+  return step ? addStep(next, step) : next;
 }
 
 /** Saved foods for the words typed so far: those that start with them first. */
@@ -336,13 +420,35 @@ const newProduct = (food: FormFood): ProductInput => ({
   measures: food.measures,
 });
 
-/** What is still missing, in the words of the button that cannot be tapped yet; null = ready to save. */
-export function missingIn(form: RecipeForm): string | null {
+/** What is still missing, in the words of the button that cannot be tapped yet; null = ready to save. What stands in a field counts. */
+export function missingIn(form: RecipeForm) {
   if (!form.title.trim()) return "Add a title";
-  if (!form.components.some((part) => part.ingredients.length > 0))
+  if (
+    !form.components.some(
+      ({ ingredients, typed = "" }) =>
+        ingredients.length > 0 || parseLine(typed).name,
+    )
+  )
     return "Add an ingredient";
-  return null;
+  const isUnclear = form.components.some(({ typed = "" }) => questionIn(typed));
+  return isUnclear ? "Which food?" : null;
 }
+
+/** What a part is called while nobody has named it: the pot like the dish, everything else "Side". The plates need a name. */
+export const givenName = (form: RecipeForm, at: number) =>
+  at === 0
+    ? (form.shortTitle?.trim() || form.title.trim()).slice(0, 80).trim()
+    : "Side";
+
+/** A saved recipe in the editor. A name that nobody typed is none: it goes on following the title, and the role a side's name. */
+export const forEditing = (recipe: RecipeForm): RecipeForm => ({
+  ...recipe,
+  components: recipe.components.map((part, i) =>
+    part.name === givenName(recipe, i)
+      ? { ...part, name: "", isAdded: i > 0 }
+      : part,
+  ),
+});
 
 /** What save_recipe() or save_import() gets. Call it only when missingIn() says null. */
 export function toRecipe(form: RecipeForm): {
@@ -353,14 +459,11 @@ export function toRecipe(form: RecipeForm): {
   const recipe = RecipeInput.parse({
     ...form,
     shortTitle: form.shortTitle?.trim() || null,
-    components: parts.map((part) => {
-      // One pot needs no name of its own on the screen, but the plates do.
+    components: parts.map((part, i) => {
       const ownName = part.name.trim();
-      const name =
-        ownName || (form.shortTitle?.trim() || form.title.trim()).slice(0, 80);
       return {
         ...part,
-        name,
+        name: ownName || givenName(form, i),
         role: part.isAdded && ownName ? roleOf(ownName) : part.role,
         ingredients: part.ingredients.map((one) => {
           const {
