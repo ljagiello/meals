@@ -32,7 +32,7 @@ const start = (...foods: SavedFood[]) => {
     aliases: new Map(),
     usedBarcodes: new Set(),
   };
-  const review = reviewDraft(read.recipe, index);
+  const review = reviewDraft(read.recipe, index, { from: "photo" });
   return { review, form: formOf(review, source) };
 };
 

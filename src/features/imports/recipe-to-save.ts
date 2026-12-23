@@ -59,7 +59,7 @@ export function formOf(
             preparation: line.preparation,
             optional: line.optional,
             question: questionText(line),
-            source: line.question === "none" ? null : line.text,
+            source: line.question === "none" ? null : line.text || null,
             similar: line.similar.map((food) => ({ ...food, isNew: false })),
           }),
           key: keyOf(part, i),

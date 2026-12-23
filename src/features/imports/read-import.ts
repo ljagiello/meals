@@ -3,6 +3,7 @@ import type { ProductDraft, RecipeDraft } from "../../domain/drafts.ts";
 import { toGrams } from "../../domain/normalize.ts";
 import type { Database } from "../../lib/supabase/database.types.ts";
 import type { AiOptions, Photo, TaskId } from "./ai/ai-task.ts";
+import { saneWeight } from "./ai/check-lines.ts";
 import {
   generateRecipe,
   type MatchedLine,
@@ -114,7 +115,10 @@ export async function readImport(
       draft: {
         type: "recipe",
         recipes: [
-          reviewDraft(written.draft, foods, row.high_protein ? written : null),
+          reviewDraft(written.draft, foods, {
+            from: "ai",
+            written: row.high_protein ? written : null,
+          }),
         ],
       },
     };
@@ -163,7 +167,13 @@ export async function readImport(
     used: read,
     draft: {
       type: "recipe",
-      recipes: recipes.map(({ recipe }) => reviewDraft(recipe, foods)),
+      recipes: recipes.map(({ recipe }) =>
+        reviewDraft(
+          recipe,
+          foods,
+          text === null ? { from: "photo" } : { from: "text", text },
+        ),
+      ),
     },
   };
 }
@@ -206,7 +216,12 @@ export function proteinLines(
       const grams =
         line.quantity === null
           ? null
-          : toGrams(line.quantity, line.unit, food, line.gramsPerUnitEstimate);
+          : toGrams(
+              line.quantity,
+              line.unit,
+              food,
+              saneWeight(line.unit, line.gramsPerUnitEstimate),
+            );
       return {
         line: i,
         name: line.name,

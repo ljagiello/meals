@@ -1,6 +1,7 @@
 // Code-only reading of ingredient lines from a page with recipe data. Used when the AI call is not available.
 // A line it is not sure about is null: then a person is asked. A wrong food without a question is the worst it could do.
-import type { Unit } from "../../../domain/drafts.ts";
+import { Unit } from "../../../domain/drafts.ts";
+import { toGrams } from "../../../domain/normalize.ts";
 
 const UNIT_WORDS: Record<string, Unit> = {
   g: "g",
@@ -46,9 +47,24 @@ const UNIT_WORDS: Record<string, Unit> = {
   bottle: "pack",
   carton: "pack",
   container: "pack",
-  szklanka: "glass",
-  szklanki: "glass",
 };
+/** Polish recipes count in the same units, but every word has three forms. */
+const POLISH: Partial<Record<Unit, string>> = {
+  glass: "szklanka szklanki szklanek",
+  tbsp: "łyżka łyżki łyżek łyż",
+  tsp: "łyżeczka łyżeczki łyżeczek łyżecz",
+  clove: "ząbek ząbki ząbków",
+  can: "puszka puszki puszek",
+  pack: "opakowanie opakowania opakowań opak słoik słoiki słoików",
+  slice:
+    "plaster plastry plastrów plasterek plasterki plasterków kromka kromki kromek",
+  bunch: "pęczek pęczki pęczków",
+  handful: "garść garście garści",
+  pinch: "szczypta szczypty szczypt",
+  piece: "sztuka sztuki sztuk szt",
+};
+for (const [unit, words] of Object.entries(POLISH))
+  for (const word of words.split(" ")) UNIT_WORDS[word] = Unit.parse(unit);
 /** Words that count pieces of the food behind them: "3 stalks celery" is three pieces of celery. */
 const PIECE_WORDS =
   /^(?:pieces?|stalks?|ribs?|heads?|ears?|fillets?|filets?)\s+(?:of\s+)?(?=[a-z])/i;
@@ -79,6 +95,7 @@ const NUMBER_WORDS: Record<string, string> = {
   ten: "10",
   twelve: "12",
   half: "½",
+  pół: "½",
 };
 /** For "1 cup plus 2 tablespoons": how many teaspoons. */
 const TEASPOONS: Partial<Record<Unit, number>> = { tsp: 1, tbsp: 3, cup: 48 };
@@ -86,7 +103,8 @@ const TEASPOONS: Partial<Record<Unit, number>> = { tsp: 1, tbsp: 3, cup: 48 };
 const USUAL_CAN_OZ = { from: 13.5, to: 16 };
 const G_PER_OZ = 28.35;
 
-function amount(text: string): { value: number; rest: string } | null {
+function amount(line: string): { value: number; rest: string } | null {
+  const text = line.replace(/^(\s*[1-9]\d{0,2}),(?=\d{3}(?!\d))/, "$1"); // "1,000 g"
   // "1/2" would be caught as "1", so a plain fraction comes first.
   const plain = /^\s*(\d+)\s*[/⁄]\s*(\d+)/.exec(text);
   if (plain)
@@ -123,6 +141,22 @@ function unitOf(text: string): { unit: Unit; rest: string } | null {
   return unit ? { unit, rest } : null;
 }
 
+/** Measures that the app does not know, as so many of one that it knows. A "dag" is 10 g. */
+const OTHER_MEASURES: [RegExp, number, Unit][] = [
+  [/^(?:quarts?|qts?)\b\.?\s*/i, 4, "cup"],
+  [/^(?:pints?|pts?)\b\.?\s*/i, 2, "cup"],
+  [/^(?:gallons?|gals?)\b\.?\s*/i, 16, "cup"],
+  [/^(?:dag|dkg|deka)\b\.?\s*/i, 10, "g"],
+  [/^dozen\b\s*/i, 12, "piece"],
+];
+function otherMeasure(text: string) {
+  for (const [word, quantity, unit] of OTHER_MEASURES) {
+    const length = word.exec(text)?.[0].length;
+    if (length) return { quantity, unit, rest: text.slice(length) };
+  }
+  return null;
+}
+
 /** "boneless, skinless chicken thighs, trimmed": the name ends at the first comma after a word that names something. */
 const DESCRIBES =
   /^(?:(?:bone|skin)(?:less|[- ]?(?:in|on|off))|fresh(?:ly)?|large|medium|small|ripe|raw|organic|frozen|dried|cooked|uncooked|canned|unsalted|salted|unsweetened|plain|full[- ]fat|low[- ]fat|non[- ]?fat|reduced[- ]fat|low[- ]sodium|whole|firm|soft|lean|thick|thin|cold|warm|and|or|\s)+$/i;
@@ -135,14 +169,14 @@ function nameIn(text: string): string {
     .join(" ")
     .replace(/^(?:(?:tightly|loosely|lightly|firmly)\s+)?packed\s+/i, "")
     .replace(
-      /\s+(?:for (?:serving|garnish|dusting|frying|greasing|drizzling|sprinkling|the pan)|to (?:taste|serve|garnish)|as needed|optional)\b.*$/i,
+      /\s+(?:for (?:serving|garnish|dusting|frying|greasing|drizzling|sprinkling|the pan)|to (?:taste|serve|garnish)|do smaku|as needed|optional)\b.*$/i,
       "",
     )
     .trim();
 }
 
 const NO_AMOUNT =
-  /\b(to taste|to serve|to garnish|for (?:serving|garnish|dusting|frying|greasing|drizzling|sprinkling|the pan)|as needed|optional|pinch)\b|^(salt|pepper|kosher salt|freshly ground|sea salt|cooking spray|nonstick)/i;
+  /\b(to taste|do smaku|to serve|to garnish|for (?:serving|garnish|dusting|frying|greasing|drizzling|sprinkling|the pan)|as needed|optional|pinch)\b|^(salt|sól|pepper|pieprz|kosher salt|freshly ground|sea salt|cooking spray|nonstick)/i;
 
 /** Without prices and without what stands in brackets. */
 export const withoutBrackets = (line: string) => {
@@ -184,9 +218,9 @@ export function parseIngredientLine(line: string): ParsedLine | null {
       /^(?:the\s+)?(?:juice|(?:finely grated\s+)?zest)(?:\s+and\s+(?:juice|zest))?\s+(?:of|from)\s+/i,
       "",
     )
-    .replace(/^(?=(?:pinch|dash|handful)\b)/i, "1 ")
+    .replace(/^(?=(?:pinch|dash|handful|szczypta|garść)\s)/i, "1 ")
     .replace(
-      /^(one half|half an?|an?|one|two|three|four|five|six|eight|ten|twelve|half)\s+/i,
+      /^(one half|half an?|an?|one|two|three|four|five|six|eight|ten|twelve|half|pół)\s+/i,
       (_, word: string) =>
         `${NUMBER_WORDS[/half/i.test(word) ? "half" : word.toLowerCase()]} `,
     );
@@ -232,14 +266,8 @@ export function parseIngredientLine(line: string): ParsedLine | null {
   const sized = after.replace(SIZE, "");
   const read = unitOf(after) ?? unitOf(sized);
   if (!read) {
-    // The two US measures that the app does not know.
-    const big = /^(quart|qt|pint|pt)s?\.?\s+/i.exec(after);
-    if (big)
-      return found(
-        first.value * (/^q/i.test(big[0]) ? 4 : 2),
-        "cup",
-        after.slice(big[0].length),
-      );
+    const big = otherMeasure(after);
+    if (big) return found(first.value * big.quantity, big.unit, big.rest);
     const stick = /^sticks?\s+(?:of\s+)?(?=.*\b(?:butter|margarine)\b)/i.exec(
       after,
     );
@@ -278,4 +306,134 @@ export function parseIngredientLine(line: string): ParsedLine | null {
     name = other.rest;
   }
   return found(quantity, unit, name);
+}
+
+export type Amount = { quantity: number; unit: Unit };
+const COUNTED = new Set<Unit>(["piece", "can", "pack"]);
+const MEASURED = new Set<Unit>([
+  "g",
+  "kg",
+  "oz",
+  "lb",
+  "ml",
+  "l",
+  "tsp",
+  "tbsp",
+  "fl_oz",
+  "cup",
+  "glass",
+]);
+
+/** In g or in ml, whichever the unit is. null = the unit counts something. */
+export function measureOf({ quantity, unit }: Amount) {
+  const known = toGrams(quantity, unit, { measures: [], densityGPerMl: 1 });
+  return (
+    known && {
+      size: known.grams,
+      in: known.source === "exact" ? ("g" as const) : ("ml" as const),
+    }
+  );
+}
+function added(a: Amount, b: Amount): Amount | null {
+  const [one, two] = [measureOf(a), measureOf(b)];
+  return one && two && one.in === two.in
+    ? { quantity: one.size + two.size, unit: one.in }
+    : null;
+}
+
+/** The units that are written out in a line. "3 plump cloves" is about cloves, whatever stands between. */
+export function unitsIn(line: string): Set<Unit> {
+  const units = new Set<Unit>();
+  for (const word of line.match(/[a-ząćęłńóśźż]+/gi) ?? []) {
+    const unit = unitOf(word)?.unit;
+    if (unit) units.add(unit);
+  }
+  if (/\b(?:block|loaf|loaves|tube?|envelope|sachet)s?\b/i.test(line))
+    units.add("pack");
+  return units;
+}
+
+/**
+ * Every amount that a line states, also those that parseIngredientLine() leaves out: "1 cup (240 ml)" states two, "2 to 3 cloves" too,
+ * and "4 breasts (6 oz each)" states 4 pieces and 24 oz. Only to compare an answer with the line, never to choose an amount.
+ */
+export function amountsIn(line: string): Amount[] {
+  const text = line
+    .replace(/\$\d+(?:\.\d+)?\*?/g, " ")
+    .replaceAll(")", " ")
+    .replace(/\bhalf an?\b/gi, "½")
+    .replace(
+      /(^|[\s(])(an?|one|two|three|four|five|six|eight|ten|twelve|half|pół)(?=\s)/gi,
+      (_, before: string, word: string) =>
+        before + NUMBER_WORDS[word.toLowerCase()],
+    );
+  const groups: { from: number; to: number; isBare: boolean; is: Amount[] }[] =
+    [];
+  const next = /[\d½⅓⅔¼¾⅛⅜⅝⅞]/g;
+  for (let at = next.exec(text); at; at = next.exec(text)) {
+    const first = amount(text.slice(at.index));
+    if (!first) continue;
+    let rest = first.rest;
+    const numbers = [first.value];
+    const range = /^\s*(?:-|–|to|or|do)\s*(?=[\d½⅓⅔¼¾⅛⅜⅝⅞])/i.exec(rest);
+    const last = range && amount(rest.slice(range[0].length));
+    if (last) {
+      numbers.push(last.value);
+      rest = last.rest;
+    }
+    const after = rest.replace(/^[\s-]+/, "");
+    const known = unitOf(after) ?? unitOf(after.replace(SIZE, ""));
+    const read = known ? { ...known, quantity: 1 } : otherMeasure(after);
+    const units: Amount[] = [
+      { quantity: read?.quantity ?? 1, unit: read?.unit ?? "piece" },
+    ];
+    // "8 oz milk" is a volume, and a stick of butter is 8 tablespoons or 113 g.
+    if (read?.unit === "oz") units.push({ quantity: 1, unit: "fl_oz" });
+    if (/^sticks?\b/i.test(after))
+      units.push({ quantity: 8, unit: "tbsp" }, { quantity: 113, unit: "g" });
+    const to = text.length - (read ?? { rest }).rest.length;
+    groups.push({
+      from: at.index,
+      to,
+      isBare: !read,
+      is: numbers.flatMap((n) =>
+        units.map(({ quantity, unit }) => ({ quantity: n * quantity, unit })),
+      ),
+    });
+    next.lastIndex = to;
+  }
+
+  const isEach = /\b(?:each|apiece)\b/i.test(line);
+  const stated: Amount[] = [];
+  groups.forEach((group, i) => {
+    const before = groups[i - 1];
+    const between = before && text.slice(before.to, group.from);
+    const counted = before?.is.filter(({ unit }) => COUNTED.has(unit)) ?? [];
+    const isWeight = group.is.every(({ unit }) => MEASURED.has(unit));
+    /** The weight of one: "2 (6 oz) fillets", "2 cans (15 oz)", "4 breasts (6 oz each)". */
+    const isOfOne =
+      isWeight &&
+      counted.some(({ quantity }) => quantity > 1) &&
+      (isEach ||
+        (/^[\s(-]*(?:about\s+)?$/i.test(between ?? "x") &&
+          (before?.isBare || counted.some(({ unit }) => unit !== "piece"))));
+    if (!isOfOne) stated.push(...group.is);
+    if (isWeight)
+      for (const count of counted)
+        for (const one of group.is)
+          stated.push({ ...one, quantity: one.quantity * count.quantity });
+    // "2 (28 oz) cans": the word for what is counted stands behind the weight.
+    const pack =
+      isWeight && unitOf(text.slice(group.to).replace(/^[\s-]+/, ""));
+    if (pack && COUNTED.has(pack.unit))
+      stated.push(...counted.map((count) => ({ ...count, unit: pack.unit })));
+    // "1 pound 4 ounces", "1 cup plus 2 tablespoons"
+    if (before && /^\s*(?:\+|plus|and|&)?\s*$/i.test(between ?? "x"))
+      for (const a of before.is)
+        for (const b of group.is) {
+          const sum = added(a, b);
+          if (sum) stated.push(sum);
+        }
+  });
+  return stated;
 }

@@ -10,6 +10,7 @@ import type {
   Unit,
 } from "../../domain/drafts.ts";
 import { toGrams } from "../../domain/normalize.ts";
+import { checkAgainst, checkAmount, saneWeight } from "./ai/check-lines.ts";
 import type { Raise } from "./ai/generate-recipe.ts";
 import { parseIngredientLine, withoutBrackets } from "./ai/ingredient-line.ts";
 import type { PageRecipe } from "./ai/page-recipe.ts";
@@ -104,12 +105,17 @@ function lineReviewer(foods: FoodIndex) {
     if (row.printed && printedG && canG * (row.quantity ?? 0) > printedG * 1.1)
       row = { ...row, ...row.printed };
     const quantity = row.quantity && row.quantity > 0 ? row.quantity : null;
+    const guessed = row.gramsPerUnitEstimate || null;
+    const weight = saneWeight(row.unit, guessed);
+    // Only a food that nobody knows more about needs the guess.
+    if (guessed && !weight && quantity && !toGrams(quantity, row.unit, food))
+      row = { ...row, unclear: true };
     return {
       text: row.text,
       name: row.name,
       quantity,
       unit: row.unit,
-      gramsPerUnitEstimate: row.gramsPerUnitEstimate || null,
+      gramsPerUnitEstimate: weight,
       preparation: row.preparation?.trim().slice(0, 120) || null,
       optional: row.optional ?? false,
       food: {
@@ -173,13 +179,43 @@ const minutes = (n: number | null) =>
 const servings = (n: number | null) =>
   n !== null && n > 0 && n <= 50 ? n : null;
 
+/** Where a draft comes from. Photos and texts have lines to compare with; a recipe that AI wrote has none. */
+export type Origin =
+  | { from: "photo" }
+  | { from: "text"; text: string }
+  | {
+      from: "ai";
+      /** Only with "High protein". */
+      written: { proteinPerServingG: number | null; raise: Raise[] } | null;
+    };
+
+/** Amounts that the source does not say are not taken over. */
+function checkedParts(
+  { components }: RecipeDraft,
+  origin: Origin,
+): RecipeDraft["components"] {
+  if (origin.from === "ai") return components;
+  const rows = components.flatMap((part) => part.ingredients);
+  const checked =
+    origin.from === "text"
+      ? checkAgainst(origin.text, rows)
+      : rows.map(checkAmount);
+  let at = 0;
+  return components.map((part) => {
+    const from = at;
+    at += part.ingredients.length;
+    return { ...part, ingredients: checked.slice(from, at) };
+  });
+}
+
 /** From photos, pasted text or the recipe-writing step. */
 export function reviewDraft(
   draft: RecipeDraft,
   foods: FoodIndex,
-  written?: { proteinPerServingG: number | null; raise: Raise[] } | null,
+  origin: Origin,
 ): RecipeReview {
   const review = lineReviewer(foods);
+  const written = origin.from === "ai" ? origin.written : null;
   const title = draft.title.trim().slice(0, 160) || "Recipe";
   return {
     id: crypto.randomUUID(),
@@ -193,7 +229,7 @@ export function reviewDraft(
       .filter(Boolean)
       .slice(0, 5),
     parts: fewParts(
-      draft.components.map((part) => ({
+      checkedParts(draft, origin).map((part) => ({
         name: part.name,
         role: part.role,
         rows: part.ingredients.map(({ originalText, ...row }) => ({

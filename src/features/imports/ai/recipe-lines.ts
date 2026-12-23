@@ -6,6 +6,7 @@ import {
   Slot,
 } from "../../../domain/drafts.ts";
 import { type AiOptions, runTask, type TaskResult } from "./ai-task.ts";
+import { checkAmount, checkShared } from "./check-lines.ts";
 
 export const LinesDraft = z.object({
   shortTitle: z
@@ -70,20 +71,32 @@ export const readLines = (
     options,
   );
 
-/** Lines the model lost: the review asks about them. Rows that point to no line are left out: every real line has a number. */
+/**
+ * Lines the model lost: the review asks about them. Rows that point to no line are left out: every real line has a number.
+ * Amounts must be those of the line, and a line counts once.
+ */
 export function checkLines(draft: LinesDraft, lines: string[]) {
-  const used = new Set(
-    draft.components.flatMap((part) => part.ingredients.map((row) => row.line)),
+  type Line = LinesDraft["components"][number]["ingredients"][number];
+  const rows = Map.groupBy(
+    draft.components.flatMap((part) => part.ingredients),
+    (row) => row.line,
   );
+  const checked = new Map<Line, Line>();
+  for (const [number, same] of rows) {
+    const text = lines[number - 1];
+    if (text === undefined) continue;
+    const copied = same.map((row) => ({ ...row, originalText: text }));
+    checkShared(copied, text).forEach((row, i) => {
+      const from = same[i];
+      if (from) checked.set(from, row === copied[i] ? checkAmount(row) : row);
+    });
+  }
   return {
-    lost: lines.filter((_, i) => !used.has(i + 1)),
+    lost: lines.filter((_, i) => !rows.has(i + 1)),
     components: draft.components
       .map((part) => ({
         ...part,
-        ingredients: part.ingredients.flatMap((row) => {
-          const text = lines[row.line - 1];
-          return text === undefined ? [] : [{ ...row, originalText: text }];
-        }),
+        ingredients: part.ingredients.flatMap((row) => checked.get(row) ?? []),
       }))
       .filter((part) => part.ingredients.length > 0),
   };

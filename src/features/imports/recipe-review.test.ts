@@ -70,6 +70,7 @@ describe("questions", () => {
         row("flank steak"),
       ]),
       own("Jasmine rice", "Steak"),
+      { from: "ai", written: null },
     );
     expect(lines(review).map((l) => [l.name, l.question])).toEqual([
       ["jasmine rice", "none"],
@@ -85,6 +86,110 @@ describe("questions", () => {
   });
 });
 
+describe("amounts that the source does not say", () => {
+  const page: PageRecipe = {
+    title: "Chicken with rice",
+    servings: 4,
+    totalMinutes: null,
+    lines: [
+      "1/4 tsp salt",
+      "1 dragon bulb",
+      "1 lb chicken breast",
+      "1 cup rice",
+    ],
+    steps: ["Cook."],
+    statedPerServing: [],
+  };
+  const answer = (...ingredients: [number, RecipeIngredientDraft][]) => ({
+    shortTitle: "Chicken",
+    slots: ["dinner" as const],
+    stepTitles: [],
+    components: [
+      {
+        name: "Dish",
+        role: "mixed" as const,
+        ingredients: ingredients.map(([line, one]) => ({ ...one, line })),
+      },
+    ],
+  });
+  const shown = (review: RecipeReview) =>
+    lines(review).map((l) => [l.name, l.quantity, l.unit, l.question, l.text]);
+
+  test("a page: another amount, a second food on one line, a bulb of 19 kg", () => {
+    const review = reviewPage(
+      page,
+      answer(
+        [1, row("salt", { quantity: 500 })],
+        [
+          2,
+          row("dragon bulb", {
+            quantity: 1,
+            unit: "piece",
+            gramsPerUnitEstimate: 19_000,
+          }),
+        ],
+        [3, row("chicken breast", { quantity: 1, unit: "lb" })],
+        [4, row("rice", { quantity: 1, unit: "cup" })],
+        [4, row("peanuts", { quantity: 200 })],
+      ),
+      own(),
+    );
+    expect(shown(review)).toEqual([
+      ["salt", 0.25, "tsp", "line", "1/4 tsp salt"],
+      ["dragon bulb", 1, "piece", "line", "1 dragon bulb"],
+      ["chicken breast", 1, "lb", "none", "1 lb chicken breast"],
+      ["rice", 1, "cup", "none", "1 cup rice"],
+      ["peanuts", null, "to_taste", "line", "1 cup rice"],
+    ]);
+    expect(lines(review)[1]?.gramsPerUnitEstimate).toBeNull();
+  });
+  test("a text: the model cannot make up the line it says it copied", () => {
+    const review = reviewDraft(
+      draft([
+        row("salt", { originalText: "500 g salt", quantity: 500 }),
+        row("rice", { originalText: "1 cup rice", quantity: 1, unit: "cup" }),
+      ]),
+      own(),
+      { from: "text", text: page.lines.join("\n") },
+    );
+    expect(shown(review)).toEqual([
+      ["salt", 0.25, "tsp", "line", "1/4 tsp salt"],
+      ["rice", 1, "cup", "none", "1 cup rice"],
+    ]);
+  });
+  test("a photo: the amount and the copied line must agree", () => {
+    const review = reviewDraft(
+      draft([row("salt", { originalText: "1/4 tsp salt", quantity: 500 })]),
+      own(),
+      { from: "photo" },
+    );
+    expect(shown(review)).toEqual([
+      ["salt", 0.25, "tsp", "line", "1/4 tsp salt"],
+    ]);
+  });
+  test("a guessed weight does not matter for a food that is known", () => {
+    const onion = {
+      ...saved("Onions"),
+      measures: [
+        { unit: "piece" as const, grams: 110, source: "label" as const },
+      ],
+    };
+    const review = reviewDraft(
+      draft([
+        row("onions", {
+          originalText: "2 onions",
+          quantity: 2,
+          unit: "piece",
+          gramsPerUnitEstimate: 19_000,
+        }),
+      ]),
+      { ...own(), foods: [onion] },
+      { from: "photo" },
+    );
+    expect(shown(review)).toEqual([["onions", 2, "piece", "none", "2 onions"]]);
+  });
+});
+
 describe("foods", () => {
   test("a saved food is used, an everyday one comes with numbers, any other is only a name", () => {
     const review = reviewDraft(
@@ -95,6 +200,7 @@ describe("foods", () => {
         row("Harissa"),
       ]),
       own("Olive oil"),
+      { from: "ai", written: null },
     );
     const [oil, onion, harissa, again] = lines(review);
     expect(oil?.newFood).toBeNull();
@@ -213,7 +319,7 @@ describe("a page with recipe data", () => {
         ingredients: i === 2 ? [] : [row(`food ${"abcdefgh"[i]}`)],
       })),
     });
-    const review = reviewDraft(many, own());
+    const review = reviewDraft(many, own(), { from: "photo" });
     expect(review.parts.map((p) => p.lines.length)).toEqual([1, 1, 1, 1, 3]);
   });
 });
