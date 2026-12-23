@@ -155,7 +155,13 @@ export const withoutBrackets = (line: string) => {
 const EACH =
   /^\s*\(?\s*(?:about\s+)?(\d+(?:\.\d+)?)(?:\s*(?:-|–|to)\s*\d+(?:\.\d+)?)?[\s-]*(oz|ounces?|g|grams?|lbs?|pounds?)\.?(?:\s+each)?\s*(?:\)|(?=[\s-]+(?:cans?|tins?|packages?|pkgs?|packs?|packets?|bags?|box(?:es)?|jars?|bottles?|cartons?|containers?)\b))[\s-]*/i;
 
-export type ParsedLine = { quantity: number | null; unit: Unit; name: string };
+export type ParsedLine = {
+  quantity: number | null;
+  unit: Unit;
+  name: string;
+  /** The weight printed for these cans. The food may know another size of can. */
+  printed?: { quantity: number; unit: Unit };
+};
 
 const found = (quantity: number, unit: Unit, text: string) => {
   const name = nameIn(text);
@@ -206,8 +212,11 @@ export function parseIngredientLine(line: string): ParsedLine | null {
       pack?.unit === "can" &&
       ounces >= USUAL_CAN_OZ.from &&
       ounces <= USUAL_CAN_OZ.to
-    )
-      return found(first.value, "can", pack.rest);
+    ) {
+      const cans = found(first.value, "can", pack.rest);
+      const printed = { quantity: first.value * size, unit };
+      return cans && { ...cans, printed };
+    }
     return found(
       first.value * size,
       unit,
@@ -239,7 +248,8 @@ export function parseIngredientLine(line: string): ParsedLine | null {
     const sprigs = /^sprigs?\s+(?:of\s+)?/i.exec(sized);
     if (sprigs) {
       const herb = found(1, "piece", sized.slice(sprigs[0].length));
-      return herb && { quantity: null, unit: "to_taste", name: herb.name };
+      const name = herb?.name.replace(/^(?!fresh)/i, "fresh ");
+      return name ? { quantity: null, unit: "to_taste", name } : null;
     }
     const cloves = /^(?:fresh )?garlic cloves?\b/i.exec(sized);
     if (cloves) return found(first.value, "clove", "garlic");

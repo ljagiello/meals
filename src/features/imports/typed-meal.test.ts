@@ -72,6 +72,11 @@ describe("which dish is meant", () => {
     ["chiken quesadila", "Chicken quesadilla"],
     ["burrito bowl w chicken no beans", "Chicken burrito bowl with rice"],
     ["pho w/ brisket", "Pho with meat"],
+    ["2 hot dogs", "Hot dog in a bun"],
+    ["grilled cheese", "Grilled cheese sandwich"],
+    ["dbl cheeseburger", "Double cheeseburger, fast food"],
+    ["nachos w cheese", "Nachos"],
+    ["veggie omlette", "Omelet or scrambled eggs with vegetables"],
   ])("%s", (typed, expected) => {
     expect(findDish(dishes, typed)?.name ?? null).toBe(expected);
   });
@@ -83,6 +88,9 @@ describe("which dish is meant", () => {
     "fried chicken",
     "cobb salad", // the table has it without dressing only
     "poppers", // not peppers
+    "scrapple egg",
+    "toast",
+    "salad",
     "fast food",
     "flumpkin", // no such dish: the table grows
     "flumpkin pie",
@@ -148,9 +156,21 @@ describe("words -> foods", () => {
       food("hot dogs", 2),
       food("coleslaw"),
     ]);
+    // A length or a weight is no count.
+    expect(
+      splitMeal("6 in turkey sub, 12 oz steak, french toast 3 pc"),
+    ).toEqual([food("turkey sub"), food("steak"), food("french toast", 3)]);
+    expect(splitMeal("beef n brocoli, bacon egg n cheese biscuit")).toEqual([
+      food("beef and brocoli"),
+      food("bacon egg and cheese biscuit"),
+    ]);
     expect(splitMeal("taco x2, pierogi like 6")).toEqual([
       food("taco", 2),
       food("pierogi", 6),
+    ]);
+    expect(splitMeal("kung pao chicken w white rice")).toEqual([
+      food("kung pao chicken"),
+      food("white rice"),
     ]);
     expect(splitMeal(" , and ")).toEqual([]);
   });

@@ -114,6 +114,7 @@ describe("with the switch on", () => {
     "https://10.0.0.1/",
     "http://example.com/",
     "file:///etc/passwd",
+    "no address at all",
   ])("never opened: %s", async (url) => {
     expect(await read(url)).toEqual({ ok: false, code: "blocked" });
   });

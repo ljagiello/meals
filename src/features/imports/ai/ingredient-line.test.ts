@@ -52,6 +52,10 @@ describe("ingredient lines read by code alone", () => {
       "2 (425 g) cans beans",
     ])
       expect(read(line), line).toEqual([2, "can", "beans"]);
+    expect(parseIngredientLine("2 15-oz. cans beans")?.printed).toEqual({
+      quantity: 30,
+      unit: "oz",
+    });
     expect(read("1 (28 ounce) can tomatoes")).toEqual([28, "oz", "tomatoes"]);
     expect(read("2 (6 oz) salmon fillets")).toEqual([
       12,
@@ -79,7 +83,7 @@ describe("ingredient lines read by code alone", () => {
       ["Lime wedges, for serving", "Lime wedges"],
     ] as const)
       expect(read(line), line).toEqual([null, "to_taste", name]);
-    expect(read("2 sprigs thyme")).toEqual([null, "to_taste", "thyme"]);
+    expect(read("2 sprigs thyme")).toEqual([null, "to_taste", "fresh thyme"]);
   });
 
   test.each([

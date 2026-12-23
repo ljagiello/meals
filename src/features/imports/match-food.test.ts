@@ -108,6 +108,17 @@ test("everyday foods are known under their other names", () => {
   );
   expect(everydayFood("Kosher salt")).toBe("salt");
   expect(everydayFood("dragon fruit dip")).toBeNull();
+  // A word that several foods share finds none of them, and another kind of milk is not milk.
+  for (const name of ["cream", "chicken", "oat milk", "beans", "fresh thyme"])
+    expect(everydayFood(name), name).toBeNull();
+  for (const [name, food] of [
+    ["thyme", "thyme"],
+    ["chicken thighs", "chickenThighs"],
+    ["canned black beans", "blackBeans"],
+    ["milk", "milk"],
+    ["fresh basil", "basil"],
+  ] as const)
+    expect(everydayFood(name), name).toBe(food);
   const own = index([food("Onions"), food("Red onion")]);
   expect(findKnown({ name: "yellow onion" }, own)?.food.name).toBe("Onions");
   expect(findKnown({ name: "red onions" }, own)?.food.name).toBe("Red onion");

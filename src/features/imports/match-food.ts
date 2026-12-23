@@ -1,6 +1,6 @@
 // Finds the saved food behind a name. Plain code over the household's own foods; similar names are only ever offered, never chosen.
 
-import type { FoodKey } from "../../content/foods.ts";
+import { FOODS, type FoodKey } from "../../content/foods.ts";
 import type { Measure } from "../../domain/drafts.ts";
 import { lookupCodes } from "./ai/barcodes.ts";
 import { aliasKey, nameKey, nameWords, scannedName } from "./alias.ts";
@@ -44,10 +44,19 @@ const LOOSE_ENDINGS = new Set([
 
 const EVERYDAY = everydayNames(nameKey);
 /** The food of the starting list that this name means, such as "Onions" for "yellow onion". null = not on the list. */
-export const everydayFood = (name: string): FoodKey | null =>
-  EVERYDAY.get(nameKey(name)) ?? null;
+export function everydayFood(name: string): FoodKey | null {
+  const key = EVERYDAY.get(nameKey(name));
+  if (!key) return null;
+  // Fresh thyme is not dried thyme.
+  return isFresh(name) && /^(dried|canned|frozen)\b/i.test(FOODS[key].name)
+    ? null
+    : key;
+}
+const isFresh = (name: string) => /\bfresh\b/i.test(name);
 /** Two names with the same key are one food. */
-const foodKey = (name: string) => EVERYDAY.get(nameKey(name)) ?? nameKey(name);
+const foodKey = (name: string) =>
+  everydayFood(name) ??
+  (EVERYDAY.has(nameKey(name)) ? `fresh ${nameKey(name)}` : nameKey(name));
 
 /** Barcode, then a name that led to this food before, then the same brand and name. */
 export function findKnown(

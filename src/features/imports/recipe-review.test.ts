@@ -164,6 +164,47 @@ describe("a page with recipe data", () => {
     ]);
     expect(RecipeReview.parse(review)).toEqual(review);
   });
+  test("a can is the canned food, and the printed weight counts when the usual can is bigger", () => {
+    const [beans, diced, crushed, thyme] = lines(
+      reviewPage(
+        {
+          ...page,
+          lines: [
+            "1 (15-ounce) can black beans, drained",
+            "1 can diced tomatoes",
+            "1 (15-ounce) can crushed tomatoes",
+            "2 sprigs thyme",
+          ],
+        },
+        null,
+        own(),
+      ),
+    );
+    expect([beans?.quantity, beans?.unit]).toEqual([1, "can"]);
+    expect(diced?.food.name).toMatch(/^Canned/);
+    expect([crushed?.quantity, crushed?.unit]).toEqual([15, "oz"]);
+    expect(thyme?.food.name).not.toMatch(/dried/i);
+  });
+  test("salt and pepper are two foods, and a heading is the name of a part", () => {
+    const review = reviewPage(
+      {
+        ...page,
+        lines: [
+          "1 cup rice",
+          "Salt and freshly ground black pepper",
+          "For the sauce:",
+          "1 tbsp soy sauce",
+        ],
+      },
+      null,
+      own(),
+    );
+    expect(review.parts.map((p) => p.lines.map((l) => l.name))).toEqual([
+      ["rice", "Salt", "Black pepper"],
+      ["soy sauce"],
+    ]);
+    expect(review.parts[1]?.name).toBe("Sauce");
+  });
   test("more than five parts become five and nothing is lost", () => {
     const many = draft([], {
       components: Array.from({ length: 8 }, (_, i) => ({

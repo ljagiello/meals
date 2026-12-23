@@ -9,6 +9,7 @@ import type {
   RecipeStep,
   Unit,
 } from "../../domain/drafts.ts";
+import { toGrams } from "../../domain/normalize.ts";
 import type { Raise } from "./ai/generate-recipe.ts";
 import { parseIngredientLine, withoutBrackets } from "./ai/ingredient-line.ts";
 import type { PageRecipe } from "./ai/page-recipe.ts";
@@ -39,6 +40,7 @@ type Row = {
   preparation?: string | null;
   optional?: boolean;
   unclear?: boolean;
+  printed?: { quantity: number; unit: Unit };
 };
 type Part = { name: string; role: ComponentRole; rows: Row[] };
 
@@ -77,7 +79,13 @@ export function foodToMake(name: string, aisle?: Aisle): ProductInput {
 /** Matches the lines of one recipe. A food that appears twice in it is created once. */
 function lineReviewer(foods: FoodIndex) {
   const created = new Map<string, NonNullable<ReviewLine["newFood"]>>();
-  return (row: Row): ReviewLine => {
+  return (read: Row): ReviewLine => {
+    // "1 can diced tomatoes" are not the fresh ones.
+    const canned = `canned ${read.name}`;
+    let row =
+      read.unit === "can" && everydayFood(canned)
+        ? { ...read, name: canned }
+        : read;
     const known = findKnown({ name: row.name }, foods)?.food ?? null;
     const similar = known ? [] : findSimilar({ name: row.name }, foods);
     let made: ReviewLine["newFood"] = null;
@@ -88,6 +96,13 @@ function lineReviewer(foods: FoodIndex) {
     }
     const food = known ? reviewFood(known) : made;
     if (!food) throw new Error("Every line has a food");
+    // A can of 28 oz is usual for this food, but the recipe says 15 oz: then the weight counts.
+    const canG = food.measures.find((m) => m.unit === "can")?.grams ?? 0;
+    const printedG = row.printed
+      ? toGrams(row.printed.quantity, row.printed.unit, food)?.grams
+      : undefined;
+    if (row.printed && printedG && canG * (row.quantity ?? 0) > printedG * 1.1)
+      row = { ...row, ...row.printed };
     const quantity = row.quantity && row.quantity > 0 ? row.quantity : null;
     return {
       text: row.text,

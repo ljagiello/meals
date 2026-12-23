@@ -325,7 +325,7 @@ export const sampleModel = (task: TaskId, waitMs = 1200): SampleModel => ({
 /** Nobody can own a name that ends in .test (RFC 2606), so no real recipe is ever hidden behind the sample. */
 const SAMPLE_HOST = "recipe.test";
 export const isSampleAddress = (url: string) =>
-  `.${new URL(url).hostname}`.endsWith(`.${SAMPLE_HOST}`);
+  URL.canParse(url) && `.${new URL(url).hostname}`.endsWith(`.${SAMPLE_HOST}`);
 
 /** Every sample address shows the same recipe. "blocked." at the front = the site refuses us, "plain." = a page without recipe data. */
 export async function samplePage(url: string): Promise<LoadedPage> {

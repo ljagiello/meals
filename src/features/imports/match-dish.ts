@@ -41,15 +41,15 @@ export const KINDS: Record<string, string> = {
   pho: "Pho with meat",
   donut: "Yeast donut (doughnut)",
   doughnut: "Yeast donut (doughnut)",
-  egg: "Fried egg, restaurant",
   meatloaf: "Meat loaf",
+  omelet: "Omelet or scrambled eggs",
   pancake: "Pancakes, restaurant",
   waffle: "Waffle, restaurant",
 };
 
 /** How it is served, not what it is. */
 const SERVED = new Set(
-  "with without on in from at my some for plate order side serving portion slice piece pc cup scoop handful stack short fast food restaurant takeout homemade style hot spicy crispy loaded classic house special over easy sunny up".split(
+  "with without on in from at my some for plate order side serving portion slice piece pc cup scoop handful stack short fast food restaurant takeout homemade style hot spicy crispy loaded classic house special".split(
     " ",
   ),
 );
@@ -63,8 +63,14 @@ const spelledOut = (name: string) =>
     .replace(/\bw(?:\/|\b)\s*/gi, "with ")
     .replace(/\s(?:n|'n'|’n’)\s/gi, " and ")
     .replace(/\bchoc\b/gi, "chocolate")
+    .replace(/\bdbl\b/gi, "double")
     .replace(/\bparm\b/gi, "parmesan")
+    .replace(/\bhot dog/gi, "hotdog")
+    .replace(/\bgrilled cheese\b(?! \w)/gi, "grilled cheese sandwich")
+    .replace(/\bom[ea]?l[ea]?t+e?(s?)\b/gi, "omelet$1")
+    .replace(/\bveg(?:gie)?\b(?! burger)/gi, "vegetable")
     .replace(/\bguac\b/gi, "guacamole")
+    .replace(/\beggs? (?:over|sunny)\b.*/gi, "fried egg")
     .replace(/\s+(?:no|without|hold the|minus)\s+\w+/gi, "");
 
 /** A letter forgotten, doubled or two of them swapped: "chiken", "ceasar". Another letter can be another food: popper, pepper. */
@@ -93,12 +99,23 @@ function isAbout(dish: string, typed: Set<string>): boolean {
     const last = words.at(-1);
     if (last === undefined || !typed.has(last)) return false;
     // "Beef or pork fajita": beef alone is no fajita.
-    if (words.length === 1 && i < alternatives.length - 1) return false;
+    if (words.length === 1 && i < alternatives.length - 1)
+      return Object.hasOwn(KINDS, last);
     const pair = /^(.+) and \w+$/.exec(part)?.[1];
     return pair === undefined || nameWords(pair).every((w) => typed.has(w));
   });
 }
 
+/** Alone they say too little: "toast" is no French toast, "salad" no potato salad. */
+const NOT_ALONE = new Set(
+  "toast dog roll wrap bread rice salad soup bowl bar pasta".split(" "),
+);
+/** The same dish from another place: "Mac and cheese (macaroni), restaurant". */
+const startOf = (dish: Dish) => dish.name.split(/,| \(/)[0];
+/** kcal of what one person usually gets. */
+const helping = (dish: Dish) =>
+  (dish.kcal * (dish.measures.find((m) => m.unit === "medium")?.grams ?? 100)) /
+  100;
 const isSecondChoice = (name: string) =>
   /school lunch|frozen|small|Manhattan/.test(name) ? 1 : 0;
 
@@ -123,12 +140,13 @@ export function findDish(all: Dish[], typedName: string): Dish | null {
         kind
           ? dish.name === kind
           : // "garlic naan" is a naan.
-            word !== undefined && dish.name.toLowerCase() === word,
+            word !== undefined && nameWords(dish.name).join(" ") === word,
       ) ?? null
     );
   };
   const [only] = words;
   if (words.length === 1 && kindOf(only)) return kindOf(only);
+  if (words.length === 1 && NOT_ALONE.has(only ?? "")) return null;
   const best = dishes
     .filter((dish) => {
       const has = new Set(nameWords(dish.name));
@@ -143,8 +161,20 @@ export function findDish(all: Dish[], typedName: string): Dish | null {
         isSecondChoice(a.dish.name) - isSecondChoice(b.dish.name) ||
         a.more - b.more ||
         a.dish.name.localeCompare(b.dish.name),
-    )[0];
-  if (best) return best.dish;
+    );
+  const [first, second] = best;
+  // "chips" can be two foods. That matters only when one helping of them is not much the same.
+  if (
+    first &&
+    second?.more === first.more &&
+    startOf(first.dish) !== startOf(second.dish)
+  ) {
+    const [low = 0, high = 0] = [first.dish, second.dish]
+      .map(helping)
+      .toSorted((a, b) => a - b);
+    if (high > low * 1.4) return null;
+  }
+  if (first) return first.dish;
   // "ice cream sandwich" is none.
   if (typed.has("cream")) return null;
   const [start = ""] = name.split(/,| \(| with | on | in | from /i);
@@ -186,33 +216,45 @@ const COUNTS: Record<string, number> = {
 };
 /** Dishes with "and" in their name. */
 const PAIRS =
-  /\b(mac|macaroni|ham|turkey|beans?|sweet|beef|chicken|rice|peanut butter) and (cheese|rice|beans?|sour|broccoli|dumplings|jelly)\b/gi;
+  /\b(mac|macaroni|ham|turkey|beans?|sweet|beef|chicken|rice|peanut butter|eggs?|fish) and (cheese|rice|beans?|sour|broc+oli|dumplings|jelly|chips)\b/gi;
 
 /** Typed words -> foods without AI: "2 tacos, large fries and a coke". */
 export function splitMeal(text: string): TypedFood[] {
   return text
     .replace(/\bw\/(?!o\b)\s*|\bw\s+/gi, "with ")
     .replace(/\s(?:n|'n'|’n’)\s/gi, " and ")
+    .replace(/\bmed\b\.?/gi, "medium")
     .replace(/\blg\b\.?/gi, "large")
     .replace(/\bsm\b\.?/gi, "small")
     .replace(PAIRS, "$1~$2")
     .split(
-      /[,;+&\n]| and | with (?=(?:a |an |some |small |large )*(?:fries|chips|salad|soup|coleslaw)\b)/i,
+      /[,;+&\n]| and | with (?=(?:a |an |some |small |large )*(?:fries|chips|salad|soup|coleslaw|(?:\w+ )?rice|naan|pita|(?:mashed |baked )?potato(?:e?s)?|carrots|broccoli|vegetables|veggies)\b)/i,
     )
     .flatMap((part): TypedFood[] => {
-      let name = part.replaceAll("~", " and ").trim();
+      // "6 in turkey sub", "12 oz steak": a length or a weight is no count.
+      let name = part
+        .replaceAll("~", " and ")
+        .trim()
+        .replace(
+          /^[\d./½¼¾]+[\s-]*(?:in|inch|oz|ounces?|lbs?|pounds?|g)\b\.?\s*/i,
+          "",
+        )
+        .replace(/^\d{1,2}\s*["″”]\s*/, "");
       let count = 1;
       const number =
         /^(\d{1,2}(?:[.,]\d)?|half|one|two|three|four|five|six)(?:\s*x)?\s+(?:an? )?/i.exec(
           name,
         );
-      const behind = /\s+(?:x\s?|like |about |~)(\d{1,2})$/i.exec(name); // "walking taco x2"
+      const behind =
+        /\s+(?:(?:x\s?|like |about |~)(\d{1,2})|(\d{1,2})\s?(?:pcs?|pieces?))$/i.exec(
+          name,
+        ); // "walking taco x2"
       if (number?.[1]) {
         const word = number[1].toLowerCase();
         count = COUNTS[word] ?? Number(word.replace(",", "."));
         name = name.slice(number[0].length);
       } else if (behind) {
-        count = Number(behind[1]);
+        count = Number(behind[1] ?? behind[2]);
         name = name.slice(0, behind.index);
       }
       const said = /\b(small|medium|large|big)\b/i.exec(name)?.[1];
