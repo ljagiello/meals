@@ -427,19 +427,27 @@
     display: contents;
   }
   @media (width >= 960px) {
+    /* Every page starts where the first word of the line at the top starts, also a form without that line: from a dish to "Edit" the
+       title stays in its place. */
     .page {
       width: 100%;
       max-width: calc(var(--column) + 2 * var(--side));
-      margin: 0 auto;
+      padding-top: calc(var(--tabs) + 24px);
     }
     .page[data-wide] {
       max-width: none;
     }
-    /* Under the line at the top everything starts where its first word starts. */
     body:has(.tabs) .page {
-      margin-left: 0;
-      padding-top: calc(var(--tabs) + 24px);
       padding-bottom: 48px;
+    }
+    /* Cooking uses the whole height. */
+    .page:has(> .cooking) {
+      padding-top: 0;
+    }
+    /* Before somebody is signed in there is nothing it could line up with. */
+    .page.justify-center {
+      margin: 0 auto;
+      padding-top: 0;
     }
     .main {
       max-width: var(--column);

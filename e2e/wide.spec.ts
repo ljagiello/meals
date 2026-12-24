@@ -201,3 +201,23 @@ test("photos of food are files here, chosen all at once", async ({ page }) => {
   await expect(page.getByText("Choose from your photos")).toBeHidden();
   await checkLook(page);
 });
+
+test("from a dish to its form the title stays in its place", async ({
+  page,
+}) => {
+  await openDish(page);
+  const main = page.locator("main:visible");
+  const title = main.locator("h1").first();
+  const before = await place(title);
+  const words = await title.innerText();
+  await page.getByRole("link", { name: "Edit" }).click();
+  await expect(main.getByText("Cancel")).toBeVisible();
+  // A field to type in here, a heading there.
+  const field = main.getByRole("textbox", { name: "Title" });
+  await expect(field).toHaveValue(words);
+  const after = await place(field);
+  expect(after.x).toBe(before.x);
+  expect(Math.abs(after.y - before.y)).toBeLessThan(6);
+  await expect(nav(page)).toBeHidden();
+  await checkLook(page);
+});

@@ -45,10 +45,11 @@ Three tabs: Meals, Shopping, At home. Tonight and the next days share the Meals 
 | **Recipe** | What goes in on the left, the steps and what each person gets on the right. The main button stands below the title |
 | **Cook** | The amounts stay beside the step |
 | **Shopping, At home, Earlier meals, Household** | One group is one column: a shop, a place, a day. Beside a bought item, "Ewa" or "not sent" stands below the check |
+| **At home**, a long cupboard | Takes two columns when only the fridge and the freezer stand beside it. There a row can change its column when food is added or used up; nothing is ticked there |
 | **Recipes** | Two or three columns, read from left to right |
 | **Photograph food** | "Choose photos", all at once, instead of the camera |
 | Sheets | A panel from the right, so that the plan or the list stays in sight. A message with Undo stands at the bottom left, beside it |
-| Forms | One narrow column in the middle |
+| Forms | One narrow column on the left, without the line at the top. From a dish to "Edit" the title stays in its place |
 
 ## 3. Meals
 
