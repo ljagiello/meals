@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Locator, Page } from "@playwright/test";
+import { SLOTS } from "../src/domain/drafts";
 import { nameOfOne } from "../src/domain/step-text";
 import { addDays, todayIn } from "../src/lib/dates";
 import { type Client, signIn } from "../tests/support/local";
@@ -606,15 +607,22 @@ test("a double tap does nothing to what moves under the finger", async ({
   await expect(page.getByRole("checkbox", { checked: true })).toHaveCount(2);
 });
 
-/** Which meals take which food, as the database says it. */
-const usesOn = async (dates: string[]) =>
-  (
-    await a
-      .from("planned_uses")
-      .select("planned_meal_id, date, product_id, dish, recipe_id")
-      .in("date", dates)
-      .throwOnError()
-  ).data;
+/** Which meals take which food, as the database says it, in order. */
+const usesOn = async (dates: string[]) => {
+  const { data } = await a
+    .from("planned_uses")
+    .select("date, slot, product_id, dish")
+    .in("date", dates)
+    .throwOnError();
+  const place = new Map<string | null, number>(
+    SLOTS.map((slot, i) => [slot, i]),
+  );
+  return data.toSorted(
+    (x, y) =>
+      (x.date ?? "").localeCompare(y.date ?? "") ||
+      (place.get(x.slot) ?? 0) - (place.get(y.slot) ?? 0),
+  );
+};
 
 test("every item says what it is for, the same before and after the tick and without a signal", async ({
   page,
@@ -622,16 +630,28 @@ test("every item says what it is for, the same before and after the tick and wit
 }) => {
   await knownShops();
   await makeList();
-  const [day = "", ...others] = (await plannedDates()).toReversed();
-  const dates = [...others, day];
-  const uses = await usesOn(dates);
-  /** The dishes that take a food, and nothing of it is at home. */
-  const dishesOf = (food: Food) =>
-    uses.filter(({ product_id }) => product_id === food.id);
+  const uses = await usesOn(await plannedDates());
+  const { data: lines } = await a
+    .from("shopping_lines")
+    .select("id, label, product_id")
+    .is("closed_at", null)
+    .eq("state", "buy")
+    .order("label")
+    .throwOnError();
+  /** Items to buy with the dishes that take them, in order. Nothing of them is at home. */
+  const items = lines.map((line) => ({
+    ...line,
+    dishes: uses
+      .filter(({ product_id }) => product_id === line.product_id)
+      .map(({ dish }) => dish ?? "?"),
+  }));
+  const forOne = items.find(({ dishes }) => dishes.length === 1);
+  const forTwo = items.find(({ dishes }) => dishes.length === 2);
+  const forMore = items.find(({ dishes }) => dishes.length > 2);
+  if (!forOne || !forTwo || !forMore)
+    throw new Error("No food for one, for two and for more dishes");
   await open(page);
   await open(secondPhone);
-  const below = (phone: Page, food: Food) =>
-    box(phone, food).locator(".under").innerText();
   const all = (phone: Page) =>
     phone
       .locator(".row:has(.what)")
@@ -644,37 +664,39 @@ test("every item says what it is for, the same before and after the tick and wit
   expect(before.filter((text) => !text)).toEqual([]);
   expect(await all(secondPhone)).toEqual(before);
 
-  const { once, dairy } = foods;
-  const bought = [once, ...foods.veg, dairy].filter(
-    ({ id }, i, all) => all.findIndex((food) => food.id === id) === i,
-  );
-  for (const food of bought) {
-    const text = await below(page, food);
-    const dishes = dishesOf(food);
-    expect(dishes.length).toBeGreaterThan(0);
-    const named = dishes.filter(({ dish }) => text.includes(dish ?? "?"));
-    expect(new Set(named.map(({ dish }) => dish)).size).toBe(
-      Math.min(2, new Set(dishes.map(({ dish }) => dish)).size),
+  const bought = [forOne, forTwo, forMore];
+  for (const { label, dishes } of bought) {
+    const [first = "", second] = dishes;
+    const more = dishes.length - 2;
+    const text = await box(page, label).locator(".under").innerText();
+    // "Tacos Thu, Chili Sat and 2 more"
+    const said = [first, second]
+      .flatMap((dish) => (dish ? [`${RegExp.escape(dish)} \\S+`] : []))
+      .join(", ");
+    expect(text.replaceAll("\u00a0", " ")).toMatch(
+      new RegExp(
+        `^${said}${more > 0 ? ` and ${more} more` : ""}(, fine without it)?$`,
+      ),
     );
-    if (dishes.length > 2) expect(text).toContain(`${dishes.length - 2} more`);
   }
 
-  for (const food of bought) await box(page, food).click();
+  for (const { label } of bought) await box(page, label).click();
   for (const phone of [page, secondPhone]) {
-    for (const food of bought) await expect(box(phone, food)).toBeChecked();
+    for (const { label } of bought)
+      await expect(box(phone, label)).toBeChecked();
     expect(await all(phone)).toEqual(before);
   }
   await expect
-    .poll(async () => (await lineOf(bought.at(-1) ?? once))?.checked_at)
+    .poll(async () => (await lineOf(forMore.label))?.checked_at)
     .toBeTruthy();
   await page.reload();
-  await expect(box(page, once)).toBeChecked();
+  await expect(box(page, forMore.label)).toBeChecked();
   expect(await all(page)).toEqual(before);
 
   // In the basement of the shop: the list that the phone has kept.
   await page.route("**/rest/v1/**", (route) => route.abort());
   await page.reload();
-  await expect(box(page, once)).toBeChecked();
+  await expect(box(page, forMore.label)).toBeChecked();
   expect(await all(page)).toEqual(before);
 
   // What somebody types is for whatever they want it for.
@@ -1480,8 +1502,10 @@ test("every change whose answer got lost is sent again and happens once", async 
   await open(page);
   const homeAtFirst = await stockOf(home.id);
   const seen = new Map<string, number>();
-  await page.route("**/rest/v1/rpc/*", async (route) => {
-    if (route.request().url().endsWith("/day_slots")) return route.fallback(); // only read
+  // The changes of the list, and not what the page calls to read or when it is opened.
+  const changesOfTheList =
+    /\/rpc\/(\w+_item|undo_answer|answer_check|\w+_shopping_list)$/;
+  await page.route(changesOfTheList, async (route) => {
     const key = `${route.request().url()} ${route.request().postData()}`;
     const times = (seen.get(key) ?? 0) + 1;
     seen.set(key, times);
