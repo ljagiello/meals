@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import type { Locator, Page } from "@playwright/test";
 import { readHousehold } from "../src/features/household/read-household";
 import { resizePlannedMeals } from "../src/features/meals/resize-meals";
+import { loadDayOfPlates } from "../src/features/nutrition/load-plates";
+import { plateOf } from "../src/features/nutrition/plates";
 import { addDays, todayIn } from "../src/lib/dates";
 import {
   DAY,
@@ -11,7 +13,7 @@ import {
   type SeedProduct,
 } from "../tests/database/sample";
 import { type Client, signIn } from "../tests/support/local";
-import { checkLook } from "./look";
+import { checkLook, textOutsideNutrition } from "./look";
 import { expect, signedInTest } from "./test";
 
 const test = signedInTest("nutrition");
@@ -251,6 +253,11 @@ async function checkNumbers(
   await expect(page.getByRole("heading", { level: 2 }).first()).toHaveText(
     `${plusSign ? "At least " : ""}${Math.round(mean(days.map((d) => d.sum.protein)))} g of protein a day`,
   );
+  await expect(
+    page.getByText("On average. Each bar is one day’s protein in grams.", {
+      exact: true,
+    }),
+  ).toBeVisible();
   await expect(fact(page, "Calories a day")).toHaveText(
     `${tens(mean(days.map((d) => d.sum.kcal)))}${plusSign}`,
   );
@@ -1045,7 +1052,7 @@ async function openSection(page: Page) {
   const title = shown(page).locator("summary", { hasText: "Nutrition" });
   await expect(title).toBeVisible();
   await page.waitForLoadState("networkidle");
-  expect(await page.locator("body").innerText()).not.toMatch(
+  expect(await textOutsideNutrition(page)).not.toMatch(
     /protein|kcal|calories|carbs|label/i,
   );
   await title.click();
@@ -1073,6 +1080,11 @@ test("a recipe says what one serving has", async ({ page }) => {
     const hasBasil = list.some(([key]) => key === "basil");
     await page.goto(`/recipes/${id}`);
     await openSection(page);
+    await expect(
+      page.getByText(
+        `Per serving: the whole recipe divided by ${sampleRecipe.servings}`,
+      ),
+    ).toBeVisible();
     await expect(left(page, "Calories")).toHaveText(tens(sum.kcal));
     for (const [name, grams] of [
       ["Protein", sum.protein],
@@ -1188,6 +1200,255 @@ test("the numbers of a website stand beside ours, only to compare", async ({
     page.getByText("example.com says 540 kcal, 30 g protein"),
   ).toBeVisible();
   await checkLook(page, { nutrition: true });
+});
+
+// ---- what each of you gets, at the end of a dish -----------------------------------------------------------------------
+
+const plates = (page: Page) =>
+  shown(page).locator('section[aria-label="What each of you gets"]');
+/** "Adult 1: 840 kcal, 70 g protein, 88 g carbs, 26 g fat" */
+const platesText = (page: Page) =>
+  plates(page)
+    .locator(".row")
+    .evaluateAll((rows) =>
+      rows.map((row) => {
+        const text = (part: string) =>
+          row.querySelector(part)?.textContent?.replace(/\s+/g, " ").trim();
+        const name = row.querySelector(".what")?.firstChild?.textContent;
+        return `${name}: ${text(".left")}, ${text(".under")}`;
+      }),
+    );
+const saveExtraRecipe = async (
+  foods: [ProductKey, number][],
+  servings = 2,
+): Promise<string> => {
+  const { data: products } = await db
+    .from("products")
+    .select("id, name")
+    .throwOnError();
+  const id = randomUUID();
+  await db
+    .rpc("save_recipe", {
+      p: {
+        id,
+        title: "Extra recipe",
+        servings,
+        slots: ["dinner"],
+        steps: [],
+        components: [
+          {
+            id: randomUUID(),
+            name: "Pot",
+            role: "mixed",
+            ingredients: foods.map(([key, grams]) => ({
+              product_id: products.find(
+                ({ name }) => name === PRODUCTS[key].name,
+              )?.id,
+              grams,
+              unit: "g",
+            })),
+          },
+        ],
+      },
+    })
+    .throwOnError();
+  return id;
+};
+
+test("a plate is added up as the Nutrition page does it, for every meal of the plan", async () => {
+  const from = addDays(today, -7);
+  const to = addDays(today, 2);
+  const { data: slots } = await db
+    .rpc("day_slots", { p_from: from, p_to: to })
+    .throwOnError();
+  const { data: missing } = await db
+    .rpc("missing_food", { p_from: from, p_to: to })
+    .throwOnError();
+  const seen = { past: 0, coming: 0, sides: 0, basil: 0 };
+  for (let date = from; date <= to; date = addDays(date, 1)) {
+    const day = await loadDayOfPlates(db, date);
+    // As if the database had said nothing: only the sums of the page of a dish.
+    const planOnly = { meals: day.meals, known: [], missing: [] };
+    for (const meal of day.meals)
+      for (const who of WHO) {
+        const row = slots.find(
+          (one) =>
+            one.date === date &&
+            one.slot === meal.slot &&
+            one.eater_id === ids[who],
+        );
+        const label = `${NAMES[who]}, ${date} ${meal.slot}`;
+        const plate = plateOf(ids[who], meal, planOnly, day.foods);
+        const shownPlate = plateOf(ids[who], meal, day, day.foods);
+        if (row?.state === "away") {
+          expect(plate, label).toBeNull();
+          expect(shownPlate, label).toBeNull();
+          continue;
+        }
+        if (!plate || !row) throw new Error(`No plate for ${label}`);
+        expect(shownPlate, label).toMatchObject({
+          atLeast: plate.atLeast,
+          sides: plate.sides,
+        });
+        const isPast = date < today;
+        for (const one of [plate, shownPlate]) {
+          const near = (n: number | null | undefined, expected: number) =>
+            expect(n, label).toBeCloseTo(expected, 4);
+          near(one?.kcal, isPast ? row.kcal : row.planned_kcal);
+          near(one?.proteinG, isPast ? row.protein_g : row.planned_protein_g);
+          if (!isPast) continue;
+          near(one?.carbsG, row.total_carbs_g);
+          near(one?.fatG, row.fat_g);
+        }
+        if (isPast) {
+          const grams = missing
+            .filter((m) => m.date === date && m.eater_id === ids[who])
+            .reduce((sum, m) => sum + m.grams, 0);
+          expect(plate.atLeast, label).toBe(
+            grams >= 15 && row.missing_count > 0,
+          );
+          if (row.missing_count > 0) seen.basil++;
+        }
+        seen[isPast ? "past" : "coming"]++;
+        seen.sides += plate.sides.length;
+      }
+  }
+  for (const [what, count] of Object.entries(seen))
+    expect(count, what).toBeGreaterThan(0);
+});
+
+test("the page of a planned dish says what is on each plate, and nothing of who is out", async ({
+  page,
+}) => {
+  const { data: coming } = await db
+    .from("planned_meals")
+    .select("id, date, slot, recipe_id, planned_meal_eaters(eater_id, status)")
+    .gt("date", today)
+    .order("date")
+    .throwOnError();
+  const isOut = (meal: (typeof coming)[number], who: Who) =>
+    meal.planned_meal_eaters.some(
+      (one) => one.eater_id === ids[who] && one.status === "away",
+    );
+  const together = coming.find(
+    (meal) => meal.slot === "dinner" && !WHO.some((who) => isOut(meal, who)),
+  );
+  const without = coming.find((meal) => isOut(meal, "teen"));
+  for (const meal of [together, without]) {
+    if (!meal) throw new Error("The sample has both kinds of meals");
+    const at = `${meal.date} ${meal.slot}`;
+    const expected: string[] = [];
+    for (const who of WHO) {
+      if (isOut(meal, who)) continue;
+      const sum = (await mealsOf(who, meal.date, meal.date)).get(at)?.sum;
+      if (!sum) throw new Error(`No meal of ${who}`);
+      expected.push(
+        `${NAMES[who]}: ${tens(sum.kcal)} kcal, ${Math.round(sum.protein)} g protein, ${Math.round(sum.carbs)} g carbs, ${Math.round(sum.fat)} g fat`,
+      );
+    }
+    expect(expected).toHaveLength(meal === together ? 3 : 2);
+    await page.goto(`/recipes/${meal.recipe_id}?meal=${meal.id}`);
+    await expect(plates(page).locator("p").first()).toHaveText(
+      `${longDay(meal.date).split(",")[0]} ${meal.slot}`,
+    );
+    // A side beside the dish is named after the numbers.
+    expect(
+      (await platesText(page)).map((line) => line.replace(/, with .*/, "")),
+    ).toEqual(expected);
+    await checkLook(page);
+  }
+});
+
+test("a dish that is not planned says what the planner would put on the plates", async ({
+  page,
+}) => {
+  // Little protein, so that the planner puts something beside it, bread with its fiber too.
+  const id = await saveExtraRecipe([
+    ["rice", 150],
+    ["tomatoes", 300],
+  ]);
+  await page.goto(`/recipes/${id}`);
+  const about = plates(page).locator("p").first();
+  await expect(about).toHaveText("If planned for tonight");
+  const before = await platesText(page);
+  expect(before).toHaveLength(3);
+  expect(before.join()).toContain("with ");
+  await checkLook(page);
+
+  await page.getByRole("button", { name: "Plan it" }).click();
+  await page.getByRole("radio", { name: /^Tonight/ }).click();
+  await expect(about).toHaveText("Dinner tonight");
+  const after = await platesText(page);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(about).toHaveText("If planned for tonight");
+  expect(after).toEqual(before);
+});
+
+test("food without nutrition makes a plate at least", async ({ page }) => {
+  // 100 g of eggs and 20 g of basil a serving: too much without numbers to size a plate by, so everybody gets a serving.
+  const id = await saveExtraRecipe([
+    ["egg", 200],
+    ["basil", 40],
+  ]);
+  const eggs = food("egg", 100);
+  await page.goto(`/recipes/${id}`);
+  await expect(plates(page)).toBeVisible();
+  expect(await platesText(page)).toEqual(
+    WHO.map(
+      (who) =>
+        `${NAMES[who]}: ${tens(eggs.kcal)}+ kcal, At least ${Math.round(eggs.protein)} g protein, ${Math.round(eggs.carbs)} g carbs, ${Math.round(eggs.fat)} g fat`,
+    ),
+  );
+});
+
+test("the plates keep their place while they are read, and are not there without a signal", async ({
+  page,
+}) => {
+  const { data: coming } = await db
+    .from("planned_meals")
+    .select(
+      "id, recipe_id, planned_meal_eaters(status, planned_boosters(grams))",
+    )
+    .gte("date", today)
+    .throwOnError();
+  // Every person has two lines: nobody is out, and nothing beside the dish needs a third.
+  const meal = coming.find(({ planned_meal_eaters: people }) =>
+    people.every(
+      ({ status, planned_boosters: sides }) =>
+        status === "eating" && sides.length === 0,
+    ),
+  );
+  if (!meal) throw new Error("No such meal in the sample");
+  const link = `/recipes/${meal.recipe_id}?meal=${meal.id}`;
+  const below = shown(page).locator("summary", { hasText: "Nutrition" });
+  const reads = "**/rest/v1/rpc/missing_food*";
+
+  let go = () => {};
+  const held = new Promise<void>((done) => {
+    go = done;
+  });
+  await page.route(reads, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto(link);
+  await expect(below).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(plates(page)).toHaveCount(0);
+  const place = await below.boundingBox();
+  go();
+  await expect(plates(page).locator(".row")).toHaveCount(3);
+  expect(await below.boundingBox()).toEqual(place);
+
+  await page.unroute(reads);
+  await page.route(reads, (route) => route.abort());
+  await page.goto(link);
+  await expect(shown(page).locator("section.invisible")).toHaveCount(1);
+  await expect(shown(page).locator("section.invisible")).toHaveCount(0, {
+    timeout: 15_000,
+  });
+  await expect(plates(page)).toHaveCount(0);
+  await expect(below).toBeVisible();
 });
 
 /** A food that only these tests use. */

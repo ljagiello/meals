@@ -86,6 +86,10 @@ export async function Nutrition({
               {atLeast ? "At least " : ""}
               {grams(average.proteinG)} of protein a day
             </h2>
+            <p className="small">
+              {average.days > 1 ? "On average. " : ""}Each bar is one day’s
+              protein in grams.
+            </p>
             {comparison ? <p className="small">{comparison}</p> : null}
             {isChosen ? null : <div>{planner}</div>}
             {period.range === "week" ? (

@@ -68,9 +68,11 @@ export function RecipeNutrition({ recipeId }: { recipeId: string }) {
         (sum, row) => sum + (row.grams ?? 0),
         0,
       );
+      const servings = recipe.data?.servings ?? 1;
       return {
         sums: sums.data,
-        atLeast: missingG / (recipe.data?.servings ?? 1) >= SMALL_G,
+        servings,
+        atLeast: missingG / servings >= SMALL_G,
         site: recipe.data?.source_site ?? null,
         // Written by save_recipe() from RecipeInput, so it has this shape.
         stated: (recipe.data?.stated_nutrition ?? []) as PrintedNutrient[],
@@ -91,6 +93,7 @@ export function RecipeNutrition({ recipeId }: { recipeId: string }) {
 
 function RecipeNumbers({
   sums,
+  servings,
   atLeast,
   site,
   stated,
@@ -104,6 +107,7 @@ function RecipeNumbers({
     fiber_g: number | null;
     fiber_partial: boolean | null;
   };
+  servings: number;
   atLeast: boolean;
   site: string | null;
   stated: PrintedNutrient[];
@@ -112,7 +116,12 @@ function RecipeNumbers({
   const says = statedText(stated);
   return (
     <>
-      <Small>Per serving</Small>
+      {/* Not a plate of this household: those are above, under "What each of you gets". */}
+      <Small>
+        {servings === 1
+          ? "The whole recipe"
+          : `Per serving: the whole recipe divided by ${servings}`}
+      </Small>
       <Row left={calories(sums.kcal ?? 0, atLeast)}>Calories</Row>
       <Row left={grams(sums.protein_g ?? 0, atLeast)}>Protein</Row>
       <Row

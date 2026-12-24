@@ -13,6 +13,21 @@ const COLORS = [
 const NUTRITION_WORDS =
   /\b(protein|kcal|calories|carbs|macros?|targets?|enough|short of)\b/i;
 
+/** What can be read on the page, without the one section at the end of a dish that is about nutrition and always open. */
+export const textOutsideNutrition = (page: Page) =>
+  page.evaluate(() => {
+    const [section, ...others] = document.querySelectorAll<HTMLElement>(
+      'main > section[aria-label="What each of you gets"]',
+    );
+    if (others.length > 0) throw new Error("Two sections about nutrition");
+    const before = section?.style.display ?? "";
+    if (section) section.style.display = "none";
+    // biome-ignore lint/performance/useDomNodeTextContent: only what can be seen, not the text of hidden parts
+    const text = document.body.innerText;
+    if (section) section.style.display = before;
+    return text;
+  });
+
 /**
  * The owner's rules for every screen, measured on the page: three text sizes, six colors, tap areas of 44 px, no sideways
  * scrolling, nothing cut off without need, and no nutrition words outside the places that are about nutrition.
@@ -72,8 +87,6 @@ export async function checkLook(
         })
         .map((e) => e.textContent?.trim() || e.getAttribute("aria-label")),
       sideways: document.documentElement.scrollWidth - window.innerWidth,
-      // biome-ignore lint/performance/useDomNodeTextContent: only what can be seen, not the text of hidden parts
-      text: document.body.innerText,
     };
   });
   expect(
@@ -87,7 +100,7 @@ export async function checkLook(
   expect(seen.small, "tap areas under 44 px").toEqual([]);
   expect(seen.sideways, "sideways scrolling").toBeLessThanOrEqual(0);
   if (!nutrition)
-    expect(seen.text.replace(/high protein/gi, "")).not.toMatch(
-      NUTRITION_WORDS,
-    );
+    expect(
+      (await textOutsideNutrition(page)).replace(/high protein/gi, ""),
+    ).not.toMatch(NUTRITION_WORDS);
 }

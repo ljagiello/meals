@@ -144,12 +144,14 @@ Three tabs: Meals, Shopping, At home. Tonight and the next days share the Meals 
 One plain link opens it. No badge, count or notification.
 
 1. **One person at a time,** by week or month.
-2. **One sentence about that person,** then its evidence.
+2. **One sentence about that person,** then its evidence. A small line says what the bars are: "On average. Each bar is one day's protein in grams."
 3. **Lukasz and Ewa:** each day against that person's own usual range, with their own goal as a small detail. Then calories, carbs, fat, and where the protein came from.
 4. **Filip:** plain numbers. No goal, range, comparison or verdict.
 5. **A day opens into its meals,** with their short names, and a meal opens "Something was different". The left of a meal stays empty; its small line begins with "44 g protein", so that nobody reads grams of food.
 6. **One line of coverage:** "63 meals: 52 as planned, 6 changed, 5 estimated", or "21 meals, all as planned".
 7. **At the end:** foods without nutrition, each with "Photo of the label", and "What the planner uses". The second holds all targets; until somebody has numbers of their own, it stands near the top instead. Without a past day the page says "No past days yet", with "Plan some days", or "Plan more days" once a day is planned. Filip's are lowest amounts, with a date to look at them again and no reminder.
+
+**At the end of a dish: "What each of you gets."** Open, for one meal, and it says which: "Dinner tonight", "Saturday dinner", or "If planned for tonight". One row per person at the table: calories on the left, the name, and below it "59 g protein, 88 g carbs, 34 g fat, with Greek yogurt". Whoever is out has no row. The same numbers as on the Nutrition page, no comparison. The closed Nutrition section below it is about the recipe: "Per serving: the whole recipe divided by 4."
 
 **Rules**
 - Today is left out of averages until it is over.
