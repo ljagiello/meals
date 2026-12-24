@@ -111,6 +111,10 @@ export function WhatEachGets({
   const ifPlanned = useIfPlannedToday(recipeId);
   const isFetching = useIsFetching({ queryKey: ["meals"] }) > 0;
 
+  // A meal that gets another dish stays the same meal: until it is read again, its plates are those of the dish before.
+  const saved = data?.meals.find(
+    (one) => one.id === meal?.id && one.recipeId === recipeId,
+  );
   const table = useMemo(() => {
     if (!data) return null;
     const at = (plates: PlannedPlates, of: Day) =>
@@ -118,15 +122,13 @@ export function WhatEachGets({
         const plate = plateOf(id, plates, of, data.foods);
         return plate ? [{ id, name, plate }] : [];
       });
-    if (meal) {
-      const saved = data.meals.find(({ id }) => id === meal.id);
+    if (meal)
       return saved
         ? {
             about: mealTitle(today, meal.date, saved.slot),
             people: at(saved, data),
           }
         : null;
-    }
     if (!ifPlanned) return null;
     const { plan, sides } = ifPlanned;
     const plates = platesOf(plan, sides, data.sideFiber);
@@ -134,7 +136,7 @@ export function WhatEachGets({
       about: `If planned for ${when(today, today, plan.slot)}`,
       people: at(plates, withMeal(data, plates)),
     };
-  }, [data, meal, ifPlanned, eaters, today]);
+  }, [data, meal, saved, ifPlanned, eaters, today]);
 
   if (table) {
     // Nobody knows anything about any of its food: no numbers are better than zeros.
@@ -156,7 +158,9 @@ export function WhatEachGets({
     );
   }
   // Without a signal there is nothing here. While it is read, its place is kept, so that nothing below it jumps.
-  if (!(isPending ? fetchStatus === "fetching" : isFetching)) return null;
+  const isBehind = data !== undefined && meal !== null && !saved;
+  if (!(isPending ? fetchStatus === "fetching" : isFetching || isBehind))
+    return null;
   return (
     <section className="section invisible" aria-hidden>
       <h2>{TITLE}</h2>

@@ -1392,12 +1392,33 @@ test("a dish that is not planned says what the planner would put on the plates",
   expect(before.join()).toContain("with ");
   await checkLook(page);
 
+  // The plates are read again after the change. Until then nothing stands there, not the numbers of the dinner it replaces.
+  let go = () => {};
+  const held = new Promise<void>((done) => {
+    go = done;
+  });
+  const reads = "**/rest/v1/rpc/missing_food*";
+  await page.route(reads, async (route) => {
+    await held;
+    await route.continue();
+  });
   await page.getByRole("button", { name: "Plan it" }).click();
   await page.getByRole("radio", { name: /^Tonight/ }).click();
-  await expect(about).toHaveText("Dinner tonight");
-  const after = await platesText(page);
-  await page.getByRole("button", { name: "Undo" }).click();
-  await expect(about).toHaveText("If planned for tonight");
+  const undo = page.getByRole("button", { name: "Undo" });
+  await expect(undo).toBeVisible();
+  let after: string[] = [];
+  try {
+    await expect(plates(page)).toHaveCount(0);
+    await page.waitForTimeout(500);
+    await expect(plates(page)).toHaveCount(0);
+    go();
+    await expect(about).toHaveText("Dinner tonight");
+    after = await platesText(page);
+  } finally {
+    go();
+    await undo.click(); // whatever went wrong: the next tests need the old dinner
+    await expect(about).toHaveText("If planned for tonight");
+  }
   expect(after).toEqual(before);
 });
 

@@ -6,7 +6,7 @@ import type { Day, MissingFoods, PlannedPlates } from "./plates";
 type Client = ReturnType<typeof createClient>;
 /** What plateOf() needs to know about one day. */
 export type DayOfPlates = Omit<Day, "meals"> & {
-  meals: (PlannedPlates & { id: string })[];
+  meals: (PlannedPlates & { id: string; recipeId: string | null })[];
   foods: MissingFoods;
   /** Of the foods the planner can put beside a dish. It does not know their fiber itself. */
   sideFiber: Map<string, number | null>;
@@ -34,7 +34,7 @@ export async function loadDayOfPlates(
     supabase
       .from("planned_meals")
       .select(
-        `id, slot,
+        `id, slot, recipe_id,
          planned_meal_eaters (eater_id,
            planned_boosters (grams, kcal, protein_g, carbs_g, fat_g, fiber_g, products (name, kcal))),
          planned_components (recipe_component_id, position, batch_factor, cooked_g,
@@ -65,6 +65,7 @@ export async function loadDayOfPlates(
   return {
     meals: meals.data.map((meal) => ({
       id: meal.id,
+      recipeId: meal.recipe_id,
       slot: Slot.parse(meal.slot),
       components: meal.planned_components.map((part) => ({
         position: part.position,
