@@ -385,6 +385,10 @@ test("a tick stays in place, reaches the other phone, and says who is where", as
   await open(secondPhone);
   const before = await names(page);
   const amount = await box(page, veg).locator(".left").innerText();
+  // Away from the tabs at the bottom: Playwright would scroll before it taps a row behind them.
+  await box(page, veg).evaluate((row) =>
+    row.scrollIntoView({ block: "center" }),
+  );
   const place = await box(page, veg).boundingBox();
 
   await box(page, veg).click();

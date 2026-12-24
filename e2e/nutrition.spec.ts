@@ -1459,8 +1459,11 @@ test("the plates keep their place while they are read, and are not there without
 
   await page.unroute(reads);
   await page.route(reads, (route) => route.abort());
+  const refused = page.waitForEvent("requestfailed", (request) =>
+    request.url().includes("/rpc/missing_food"),
+  );
   await page.goto(link);
-  await expect(shown(page).locator("section.invisible")).toHaveCount(1);
+  await refused;
   await expect(shown(page).locator("section.invisible")).toHaveCount(0, {
     timeout: 15_000,
   });

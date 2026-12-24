@@ -22,6 +22,7 @@ export default defineConfig({
   },
   webServer: {
     command: "pnpm start",
+    env: { MEALS_SAMPLE_AI: "1" }, // fixed sample answers; only works with a local Supabase
     // A file, not a page: while somebody edits code, the dev server is up even if a page does not compile.
     url: "http://127.0.0.1:3000/icon.svg",
     reuseExistingServer: !process.env.CI,
