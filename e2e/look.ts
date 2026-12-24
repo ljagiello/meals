@@ -16,15 +16,16 @@ const NUTRITION_WORDS =
 /** What can be read on the page, without the one section at the end of a dish that is about nutrition and always open. */
 export const textOutsideNutrition = (page: Page) =>
   page.evaluate(() => {
-    const [section, ...others] = document.querySelectorAll<HTMLElement>(
-      'main > section[aria-label="What each of you gets"]',
-    );
-    if (others.length > 0) throw new Error("Two sections about nutrition");
-    const before = section?.style.display ?? "";
-    if (section) section.style.display = "none";
+    // Next keeps the pages before in the document, hidden, each with its own section.
+    const sections = [
+      ...document.querySelectorAll<HTMLElement>(
+        'main > section[aria-label="What each of you gets"]',
+      ),
+    ];
+    for (const section of sections) section.style.display = "none";
     // biome-ignore lint/performance/useDomNodeTextContent: only what can be seen, not the text of hidden parts
     const text = document.body.innerText;
-    if (section) section.style.display = before;
+    for (const section of sections) section.style.display = "";
     return text;
   });
 

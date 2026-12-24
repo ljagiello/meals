@@ -3,7 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { readHousehold } from "../src/features/household/read-household";
 import { resizePlannedMeals } from "../src/features/meals/resize-meals";
 import { loadDayOfPlates } from "../src/features/nutrition/load-plates";
-import { plateOf } from "../src/features/nutrition/plates";
+import { missingOn, plateOf } from "../src/features/nutrition/plates";
 import { addDays, todayIn } from "../src/lib/dates";
 import {
   DAY,
@@ -1307,7 +1307,15 @@ test("a plate is added up as the Nutrition page does it, for every meal of the p
           expect(plate.atLeast, label).toBe(
             grams >= 15 && row.missing_count > 0,
           );
-          if (row.missing_count > 0) seen.basil++;
+          const without = missingOn(meal, ids[who], day.foods);
+          const inDatabase = missing.find(
+            (m) =>
+              m.date === date &&
+              m.slot === meal.slot &&
+              m.eater_id === ids[who],
+          );
+          expect(without.grams, label).toBeCloseTo(inDatabase?.grams ?? 0, 4);
+          if (inDatabase) seen.basil++;
         }
         seen[isPast ? "past" : "coming"]++;
         seen.sides += plate.sides.length;
@@ -1356,6 +1364,15 @@ test("the page of a planned dish says what is on each plate, and nothing of who 
       (await platesText(page)).map((line) => line.replace(/, with .*/, "")),
     ).toEqual(expected);
     await checkLook(page);
+  }
+
+  // From dish to dish by taps: Next keeps the page before in the document, hidden, with its own section.
+  await page.goto("/recipes");
+  for (const title of [RECIPES.chickenRice.title, RECIPES.stew.title]) {
+    await shown(page).getByRole("link", { name: title }).click();
+    await expect(plates(page)).toBeVisible();
+    await checkLook(page);
+    await page.goBack();
   }
 });
 

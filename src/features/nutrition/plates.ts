@@ -98,12 +98,15 @@ function added(meal: PlannedPlates, eaterId: string) {
   };
 }
 
-/** Grams of food without nutrition on one plate, one entry per part or side. null = nobody can tell. */
-function missingOn(
+/**
+ * The food without nutrition on one plate, as missing_food() counts it. `parts` = how many parts and sides have some,
+ * `grams` = all of it together, null = nobody can tell.
+ */
+export function missingOn(
   meal: PlannedPlates,
   eaterId: string,
   foods: MissingFoods,
-): (number | null)[] {
+): { parts: number; grams: number | null } {
   const parts = meal.portions.flatMap(({ position, grams, eaterId: who }) => {
     const part = meal.components.find((c) => c.position === position);
     if (who !== eaterId || !part || part.missingCount === 0) return [];
@@ -117,14 +120,14 @@ function missingOn(
   const sides = meal.sides
     .filter((side) => side.eaterId === eaterId && !side.hasNumbers)
     .map(({ grams }) => grams);
-  return [...parts, ...sides];
+  const all = [...parts, ...sides];
+  return {
+    parts: all.length,
+    grams: all.includes(null)
+      ? null
+      : all.reduce<number>((sum, g) => sum + (g ?? 0), 0),
+  };
 }
-
-/** One meal is unknown if one of its foods is, as in missing_food(). */
-const together = (list: (number | null)[]): number =>
-  list.includes(null)
-    ? SMALL_G
-    : list.reduce<number>((sum, g) => sum + (g ?? 0), 0);
 
 /** The one who sits there got food of this dish, all of it or another amount. */
 const ATE_IT = new Set(["as_planned", "assumed", "changed"]);
@@ -157,7 +160,10 @@ export function plateOf(
       .reduce((sum, { grams }) => sum + (grams ?? SMALL_G), 0) +
     day.meals
       .filter(({ slot }) => !mine.some((row) => row.slot === slot))
-      .reduce((sum, m) => sum + together(missingOn(m, eaterId, foods)), 0);
+      .reduce(
+        (sum, m) => sum + (missingOn(m, eaterId, foods).grams ?? SMALL_G),
+        0,
+      );
   const numbers =
     eaten && eaten.kcal !== null && eaten.proteinG !== null
       ? {
@@ -170,7 +176,7 @@ export function plateOf(
   return {
     ...numbers,
     atLeast:
-      missingG >= SMALL_G && (eaten ? eaten.missingCount : here.length) > 0,
+      missingG >= SMALL_G && (eaten ? eaten.missingCount : here.parts) > 0,
     sides: meal.sides
       .filter(
         (side) =>
