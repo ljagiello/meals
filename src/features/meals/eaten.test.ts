@@ -181,12 +181,14 @@ describe("the words next to a meal", () => {
     ).toBe("Adult 1 and Adult 2 ate less");
     expect(
       note(told(meal, { [A1]: { how: "less" }, [A2]: { how: "nothing" } })),
-    ).toBe("Adult 1 and Adult 2");
+    ).toBe("Adult 1 and Adult 2 ate differently");
     expect(note(outMeal)).toBe("without Teen");
     const other: Ate = { how: "other", title: "Something typed", guess: GUESS };
-    expect(note(told(meal, { [A2]: other }))).toBe("Adult 2");
+    expect(note(told(meal, { [A2]: other }))).toBe(
+      "Adult 2 ate something else",
+    );
     expect(note(told(meal, { [A1]: other, [A2]: other }))).toBe(
-      "Adult 1 and Adult 2",
+      "Adult 1 and Adult 2 ate something else",
     );
   });
 
@@ -256,14 +258,14 @@ describe("the words next to a meal", () => {
       estimate: null,
     };
     const more = told(outMeal, { [A1]: { how: "more" } });
-    expect(note(more)).toBe("Adult 1 and Teen");
+    expect(note(more)).toBe("Adult 1 and Teen ate differently");
     expect(remarks(more, eaters, [teenIsUsuallyOut])).toBe("Adult 1 ate more");
     expect(note(told(outMeal, { [TEEN]: { how: "nothing" } }))).toBe(
       "Teen ate nothing",
     );
     expect(
       note(told(outMeal, { [A1]: { how: "more" }, [A2]: { how: "less" } })),
-    ).toBe("everyone");
+    ).toBe("everyone ate differently");
     // The row says "Eating out" itself.
     expect(note(told(home(), { [A1]: { how: "nothing" } }))).toBe(
       "Adult 1 ate nothing",
@@ -277,7 +279,9 @@ describe("the words next to a meal", () => {
       [TEEN]: { how: "less" },
     });
     expect(note(told(meal, everybody("less")))).toBe("everyone ate less");
-    expect(note(told(meal, everybody("nothing")))).toBe("everyone");
+    expect(note(told(meal, everybody("nothing")))).toBe(
+      "everyone ate differently",
+    );
   });
 
   it("somebody who ate out still did after saying how big that meal was", () => {

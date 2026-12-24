@@ -189,6 +189,17 @@ describe("the earlier days", () => {
     ]);
   });
 
+  it("a meal of today comes when it leaves the first page, or when it is eaten", () => {
+    const today = plan(0);
+    expect(list(today, TODAY, 9)).toEqual([]);
+    expect(list(today, TODAY, 10)).toEqual([[TODAY, ["breakfast"]]]);
+    expect(list(today, TODAY, 13)).toEqual([[TODAY, ["breakfast"]]]);
+    const eaten = today.map(
+      (m): Meal => (m.plan.slot === "lunch" ? { ...m, status: "cooked" } : m),
+    );
+    expect(list(eaten, TODAY, 13)).toEqual([[TODAY, ["breakfast", "lunch"]]]);
+  });
+
   it("an open meal can be filled in once its time is over, also on a day without any plan", () => {
     const meals = plan(-3, -1).filter(
       (m) => m.plan.date !== day(-1) || m.plan.slot === "dinner",

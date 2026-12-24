@@ -74,8 +74,8 @@ export const stillToday = (
     : [];
 
 /**
- * What was on the table, the newest day first, from `since` on. A past meal nobody planned is null: it can still be filled in. Today without
- * the dinner, which is on the first page until midnight.
+ * What was on the table, the newest day first, from `since` on. A past meal nobody planned is null: it can still be filled in. Breakfast and
+ * lunch of today come when they leave the first page, or when they are eaten. The dinner stays there until midnight.
  */
 export function earlierDays(
   known: Known,
@@ -90,7 +90,8 @@ export function earlierDays(
     const rows = rowsOf(known, date).filter(
       ({ slot, meal }) =>
         date !== today ||
-        (slot !== "dinner" && (meal !== null || isOver(slot, hour))),
+        (slot !== "dinner" &&
+          (isOver(slot, hour) || meal?.status === "cooked")),
     );
     if (rows.length > 0) days.push({ date, rows });
   }

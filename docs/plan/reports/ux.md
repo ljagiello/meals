@@ -59,7 +59,8 @@ Three tabs: Meals, Shopping, At home. Tonight and the next days share the Meals 
 - **One person:** the dish stays and says "without Lukasz". The other plates don't change; less is cooked.
 - **Everyone:** the row stays and says "Eating out" and never looks forgotten. Choosing a dish brings the meal back.
 - **A remark about a meal reads as part of the dish:** "Beef tacos, without Filip"; if only one person is at home, "only Ewa". "Filip out" was cryptic (owner). For the whole meal, in messages and about the past it is a sentence: "Eating out", "Filip eats out on Thursday", "Ate out". If nobody is out though somebody usually is: "Filip at home", or "everyone at home".
-- Somebody ate less: "Filip ate less". Somebody ate another dish: Earlier meals shows only the name, "Filip". The sheet says what it was. Different stories in one meal, being out included: only the names, "Lukasz and Filip".
+- Somebody ate less: "Filip ate less". Somebody ate another dish: "Filip ate something else"; the sheet says what it was. Different stories in one meal, being out included: "Lukasz and Filip ate differently".
+- Breakfast and lunch of today move from Meals to Earlier meals at 10:00 and 14:00, or are there as soon as they are eaten. Today is called "Today" on both.
 - The name of a dish on Meals and Earlier meals is never cut. Beside a long remark it goes on in a second line.
 - An absence that repeats, such as school lunch, is set once in Household under "Usually out", with a usual size (small, normal, big). Days show only exceptions (mine).
 

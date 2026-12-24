@@ -53,11 +53,16 @@ export function EarlierScreen() {
           }}
         />
       ) : null}
+      {days.length > 0 ? (
+        <p className="small pl-axis">
+          Tap a meal if somebody ate more, less or something else.
+        </p>
+      ) : null}
       {days.map(({ date, rows }) => (
         <section
           key={date}
           className="day wrap-break-word"
-          aria-label={longDay(date)}
+          aria-label={date === today ? "Today" : longDay(date)}
         >
           {rows.map(({ slot, meal }, i) => {
             const isOut = meal !== null && isEveryoneOut(meal);
@@ -67,10 +72,11 @@ export function EarlierScreen() {
                 ? EATING_OUT
                 : nameOf(meal);
             const note = meal ? remarks(meal, eaters, usual) : "";
+            const day = date === today ? "Today" : shortDay(date);
             return (
               <Row
                 key={slot}
-                left={i === 0 ? shortDay(date) : null}
+                left={i === 0 ? day : null}
                 leftStrong
                 strong={slot === "dinner" && meal !== null && !isOut}
                 dim={!meal || isOut}
@@ -80,7 +86,7 @@ export function EarlierScreen() {
                     ? eating.show(meal.plan.id)
                     : adding.show({ date, slot, mealId: null })
                 }
-                aria-label={`${shortDay(date)}, ${slot}: ${name}${note ? `, ${note}` : ""}`}
+                aria-label={`${day}, ${slot}: ${name}${note ? `, ${note}` : ""}`}
               >
                 {name}
               </Row>
@@ -90,11 +96,7 @@ export function EarlierScreen() {
       ))}
       {data && coming ? (
         <div className="day pl-axis">
-          <p className={days.length > 0 ? "small" : undefined}>
-            {days.length > 0
-              ? "Tap a meal if somebody ate more, less or something else."
-              : "Nothing here yet."}
-          </p>
+          {days.length > 0 ? null : <p>Nothing here yet.</p>}
           {data.hasMore ? (
             <button
               type="button"

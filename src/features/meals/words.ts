@@ -86,11 +86,11 @@ const WORD: Record<Ate["how"], string> = {
   more: "ate more",
   nothing: "ate nothing",
   out: "ate out",
-  other: "",
+  other: "ate something else",
 };
 /**
- * Next to an earlier meal: "Teen ate more". Another dish, or several people with different stories: only the names, also of those who were
- * out.
+ * Next to an earlier meal: "Teen ate more". What somebody had instead stands in the sheet, and so does the rest if several people have
+ * different stories, being out included: "Adult 1 and Teen ate differently".
  */
 export function remarks(
   meal: Meal,
@@ -112,9 +112,8 @@ export function remarks(
     ? "everyone"
     : listOf(said.map((s) => s.name));
   const [first] = said;
-  return first?.word && said.every((s) => s.word === first.word)
-    ? `${names} ${first.word}`
-    : names;
+  const isSame = said.every(({ word }) => word === first?.word);
+  return `${names} ${isSame ? first?.word : "ate differently"}`;
 }
 
 /** What stands next to a name when a meal is opened. */

@@ -1637,7 +1637,7 @@ test("the name of a dish is never cut: beside a long remark it goes on in a seco
   );
   await looksRight(page);
 
-  // The remark is only a name when somebody ate another dish; the sheet says all of it.
+  // The row does not say what somebody had instead; the sheet says all of it.
   const other = { how: "other", title: LONG, guess: null } as const;
   await run(recordEaten(await mealOn(day(-3)), one(second).id, other, ""));
   await page.reload();
@@ -1671,10 +1671,16 @@ test.describe("Earlier meals", () => {
       recordEaten(await mealOn(day(-2)), one(third).id, { how: "more" }, ""),
     );
     await run(leave(await mealOn(day(-3)), one(first).id, null, [], ""));
-    await page.goto("/earlier");
     const days = page.locator("section.day");
+    // What is still ahead stands on Meals, not here.
+    await page.clock.setFixedTime(todayAt(9, 30));
+    await page.goto("/earlier");
+    await expect(days).toHaveCount(PAST);
+    await page.clock.setFixedTime(todayAt(15, 0));
+    await page.reload();
     await expect(days).toHaveCount(PAST + 1);
     await expect(days.first().getByRole("button")).toHaveCount(2);
+    await expect(days.first()).toContainText("Today");
     await expect(days.nth(1)).toContainText(shortDay(day(-1)));
     await expect(days.nth(1).locator(".note")).toHaveCount(0);
     await expect(days.nth(2).locator(".note")).toHaveText(
@@ -1694,7 +1700,9 @@ test.describe("Earlier meals", () => {
     await run(leave(await mealOn(day(-3)), one(third).id, null, [], ""));
     await page.reload();
     // What it was stands in the sheet.
-    await expect(days.nth(2).locator(".note")).toHaveText(one(third).name);
+    await expect(days.nth(2).locator(".note")).toHaveText(
+      `${one(third).name} ate something else`,
+    );
     await expect(days.nth(3).locator(".note")).toHaveText(
       `only ${one(eaters[1]).name}`,
     );
@@ -1706,7 +1714,7 @@ test.describe("Earlier meals", () => {
     );
     await page.reload();
     await expect(days.nth(1).locator(".note")).toHaveText(
-      `${one(first).name} and ${one(third).name}`,
+      `${one(first).name} and ${one(third).name} ate differently`,
     );
     await looksRight(page);
   });
@@ -1914,7 +1922,9 @@ test.describe("a past meal nobody planned", () => {
       .eq("id", (await mealOn(date, slot)).plan.id)
       .throwOnError();
   const row = (page: Page, date: IsoDate, slot: Slot) =>
-    page.getByRole("button", { name: `${shortDay(date)}, ${slot}:` });
+    page.getByRole("button", {
+      name: `${date === today ? "Today" : shortDay(date)}, ${slot}:`,
+    });
 
   test("a dish from the recipes is filled in, then what one person ate, and Undo empties it again", async ({
     page,
