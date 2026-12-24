@@ -18,7 +18,7 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 
 # Meals: rules for this repo
 
-A private website where Lukasz and Ewa plan meals for themselves and Filip. What it does: `docs/PLAN.md`. Screens and wording: `docs/plan/reports/ux.md`. Clickable layout: `docs/plan/layout/index.html`. Decisions: `docs/plan/DECISIONS.md` (the newest wins).
+A private website where Lukasz and Ewa plan meals for themselves and Filip. What it does: `docs/PLAN.md`. Screens and wording: `docs/plan/reports/ux.md`. Clickable layout, as it was before Lukasz tried the app: `docs/plan/layout/index.html`. Decisions: `docs/plan/DECISIONS.md` (the newest wins).
 
 ## Look
 

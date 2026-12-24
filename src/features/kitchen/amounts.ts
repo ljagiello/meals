@@ -113,14 +113,13 @@ function textOf(row: StockRow, { kind, word }: Measured, n: number): string {
       );
 }
 
-/** The left column: "½ gal", "2 cans", "12", "low". Empty = it is there and nobody knows how much: the row asks. */
+/** The left column: "½ gal", "2 cans", "12". "low" only if somebody said "almost none". Empty = nobody knows how much: the row asks. */
 export function amountText(row: StockRow): string {
-  const { state, isLow } = row;
+  const { state } = row;
   if (!state || state.amount === 0) return "";
   if (state.level === "low" || isUsedUp(row)) return "low";
   const how = measured(row);
-  if (how.n === null) return "";
-  return isLow && how.kind !== "pieces" ? "low" : textOf(row, how, how.n);
+  return how.n === null ? "" : textOf(row, how, how.n);
 }
 
 /** One line of the list: "1" and "Lemon", "2" and "Lemons", "2 cans" and "Black beans", "2" and "bunches of cilantro". */

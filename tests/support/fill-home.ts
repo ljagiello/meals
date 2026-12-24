@@ -80,6 +80,34 @@ export const homeKitchen = (idOf: (name: string) => string): Food["atHome"] =>
     grams,
   ]);
 
+/** Where such a household buys what, so that the first list has more than one shop. */
+const SHOP_OF: Record<string, string> = {
+  produce: "Whole Foods",
+  meat_fish: "Costco",
+  dairy_eggs: "Trader Joe's",
+  bakery: "Trader Joe's",
+  frozen: "Trader Joe's",
+  dry_goods: "Safeway",
+  canned: "Safeway",
+  spices_sauces: "Safeway",
+};
+export async function usualShops(client: Client) {
+  const [stores, foods] = await Promise.all([
+    client.from("stores").select("id, name").throwOnError(),
+    client.from("products").select("id, aisle").throwOnError(),
+  ]);
+  const idOf = new Map(stores.data.map(({ id, name }) => [name, id]));
+  await client
+    .from("product_stores")
+    .insert(
+      foods.data.flatMap(({ id, aisle }) => {
+        const store_id = idOf.get(SHOP_OF[aisle] ?? "");
+        return store_id ? [{ product_id: id, store_id }] : [];
+      }),
+    )
+    .throwOnError();
+}
+
 /** DEMO_NAMES="Ann, Ben, Cleo" in .env.demo, or nothing. */
 export function demoNames(): string[] {
   if (existsSync(".env.demo")) process.loadEnvFile(".env.demo");

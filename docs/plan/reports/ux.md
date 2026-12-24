@@ -32,7 +32,7 @@ Three tabs: Meals, Shopping, At home. Tonight and the next days share the Meals 
 | **Recipe** | Deciding and cooking | Ingredients, each "at home" or "to buy", steps, source. Then what each person gets from it: calories, protein, carbs, fat. Tonight's dish has Start cooking and Serve, any other has Plan it. Last, a closed Nutrition section | "Not for a while" and "Remove from Recipes", which stand at the end of Edit |
 | **Add a recipe** | Getting a recipe in | One field for a link, a dish or a wish, with the camera beside it | Five separate choices |
 | **Shopping** | Buying what is missing | Section 4 | Prices, claims about a shop's stock |
-| **At home** | Knowing what there is | "Use soon", then fridge, freezer, cupboard. Always how much: "½ gal", "2 cans", "12", "low". "How much?" and "Still there?" only where true | Expiry countdowns |
+| **At home** | Knowing what there is | "Use soon", then fridge, freezer, cupboard. Always how much: "½ gal", "2 cans", "12"; "low" only after somebody said "Almost none". "How much?" and "Still there?" only where true | Expiry countdowns |
 | **Food** | One food | Amount if known, last seen, usual shop, "Always keep". Last, a closed Nutrition section with its source | |
 | **Household** | Rare changes | Names, who is usually out, shops in order, time zone, sign out | Targets |
 

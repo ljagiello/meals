@@ -76,7 +76,7 @@ describe("the left column", () => {
     ["½ loaf", row("Rye bread", BREAD, { level: "half" })],
     ["1.5 lb", row("Pork", PORK, g(680))],
     ["1 oz", row("Marjoram", {}, g(10))],
-    ["low", row("Rice", RICE, g(100), true)],
+    ["4 oz", row("Rice", RICE, g(100), true)],
     // A guess that the meals used up. The database leaves a little of it.
     ["low", row("Milk", MILK, g(195, { at_least_g: 0 }))],
   ])("%s", (text, food) => expect(amountText(food)).toBe(text));

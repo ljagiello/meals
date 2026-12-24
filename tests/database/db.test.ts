@@ -3247,6 +3247,10 @@ for (const [label, make] of [
         await num("select count(*) from stock_items where needs_check"),
         1,
       );
+      // Both would else happen in the same millisecond, and "seen again" is only what is later.
+      await db.exec(
+        "update stock_items set last_seen_at = now() - interval '1 minute'",
+      );
       await stock("oats", { location: "cupboard" });
       assert.equal(
         await num("select count(*) from stock_items where needs_check"),

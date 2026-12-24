@@ -25,6 +25,7 @@ import {
   LUNCH_AT_SCHOOL,
   nameThem,
   setUpSince,
+  usualShops,
 } from "./fill-home.ts";
 import { smallSample } from "./fill-sample.ts";
 import { type Client, signIn } from "./local.ts";
@@ -205,11 +206,13 @@ export async function fillAs(
       : startingFood(client, home));
     await plan(client, ids, some, home ? isOutAtHome : isOutInTests);
     await kitchen(client, some);
-    if (home)
+    if (home) {
       await setUpSince(
         client,
         addDays(todayIn("America/Los_Angeles"), -PAST_DAYS),
       );
+      await usualShops(client);
+    }
   }
   if (home) await nameThem(client, Object.values(NAMES));
 }
