@@ -281,6 +281,12 @@ describe("what a dish needs: the app says the same as the list", () => {
       "missing",
     ],
     ["half a pack", 200, null, { level: "half" }, "check"],
+    // One pack of 500 g that nobody counted: half of it is sure, and there may be more than one.
+    ["nobody counted, half of it is enough", 250, null, {}, "have"],
+    ["nobody counted, all of it is needed", 400, null, {}, "check"],
+    ["nobody counted, more than one is needed", 1200, null, {}, "check"],
+    ["nobody counted, half of it is enough for both", 120, 120, {}, "have"],
+    ["nobody counted, all of it is needed for both", 200, 200, {}, "check"],
     ["used up", 300, null, { amount: 0 }, "missing"],
     ["to taste, never written down", "to taste", null, null, "check"],
     ["nobody knows how much, none there", "open", null, null, "missing"],
@@ -303,6 +309,23 @@ describe("what a dish needs: the app says the same as the list", () => {
         [state, state],
       );
     });
+
+  test("a guess that the meals used up", async () => {
+    await plan("dinner", [[chicken, 100]]);
+    await as("select set_stock($1)", [
+      { product_id: chicken, location: "fridge" },
+    ]);
+    assert.deepEqual(
+      [await inTheDatabase(chicken), await inTheApp(chicken)],
+      ["have", "have"],
+    );
+    await as("select private.change_stock($1, 'fridge', -2000, true)", chicken);
+    assert.equal((await stock(chicken))?.amount, 50);
+    assert.deepEqual(
+      [await inTheDatabase(chicken), await inTheApp(chicken)],
+      ["check", "check"],
+    );
+  });
 
   test("a canceled meal takes nothing", async () => {
     await plan("dinner", [[chicken, 300]]);
