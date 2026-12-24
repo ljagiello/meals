@@ -563,6 +563,10 @@
       gap: 0 24px;
       padding-top: 34px;
     }
+    /* The second week stands exactly below the first. */
+    .week[data-many] {
+      grid-template-columns: 84px repeat(7, minmax(0, 1fr));
+    }
     .week > * {
       display: grid;
       grid-row: 1 / span 4;

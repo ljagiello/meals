@@ -151,8 +151,12 @@ export function MealsScreen() {
               )}
             </div>
           </section>
-          {inWeeks(sections).map((week) => (
-            <div key={week[0]?.key} className="week">
+          {inWeeks(sections).map((week, _, { length }) => (
+            <div
+              key={week[0]?.key}
+              className="week"
+              data-many={length > 1 || undefined}
+            >
               <div className="not-wide:hidden">
                 {SLOTS.map((slot) => (
                   <span
@@ -337,7 +341,8 @@ function MealRow({
       {name}
       {/* A laptop has room for what the phone says in the sheet: what is in it and what is missing. */}
       {meal ? (
-        <span className="small block font-normal not-wide:hidden">
+        // An inline block like the line below a name elsewhere: a line under the name stays under the name.
+        <span className="small inline-block w-full align-top font-normal not-wide:hidden">
           {recipe && !isOut ? madeOf(recipe.needs) : ""}
           <span className="block">
             {[isOut || isOver ? "" : remarkOf(meal, needs), note]
