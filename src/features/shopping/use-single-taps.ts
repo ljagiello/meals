@@ -9,14 +9,22 @@ const NEAR = 30;
  */
 export function useSingleTaps() {
   useEffect(() => {
-    let last = { x: 0, y: 0, at: Number.NEGATIVE_INFINITY };
+    let last: MouseEvent | undefined;
+    const isNear = (x: number, y: number) => Math.hypot(x, y) < NEAR;
+    const isAgain = (now: MouseEvent, then: MouseEvent) => {
+      if (now.timeStamp - then.timeStamp >= SOON) return false;
+      // On the page, not on the screen: after scrolling it is another place.
+      if (isNear(now.pageX - then.pageX, now.pageY - then.pageY)) return true;
+      // Unless the row that was tapped is gone: then the browser may have scrolled by itself, to keep the other rows where they were.
+      const isGone = then.target instanceof Node && !then.target.isConnected;
+      return (
+        isGone && isNear(now.clientX - then.clientX, now.clientY - then.clientY)
+      );
+    };
     const onClick = (event: MouseEvent) => {
       if (event.detail === 0) return; // the keyboard, which has no place
-      // On the page, not on the screen: after scrolling it is another place.
-      const { pageX: x, pageY: y, timeStamp: at } = event;
-      const isSame =
-        at - last.at < SOON && Math.hypot(x - last.x, y - last.y) < NEAR;
-      last = { x, y, at };
+      const isSame = last !== undefined && isAgain(event, last);
+      last = event;
       if (!isSame) return;
       event.preventDefault();
       event.stopPropagation();

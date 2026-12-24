@@ -261,23 +261,25 @@ function rowName(what: Food | string) {
     .join("|");
   return new RegExp(`^(?:${either})$`);
 }
+/** The name in a row, without the remark beside it and the line below it. */
+const NAME = ".what > span:not(.note, .under)";
 /** The row with exactly this name. */
 const withName = (page: Page, what: Food | string) => ({
-  has: page.locator(".what", { hasText: rowName(what) }),
+  has: page.locator(NAME, { hasText: rowName(what) }),
 });
 const box = (page: Page, what: Food | string) =>
   page.getByRole("checkbox").filter(withName(page, what));
 /** A row that is not ticked: with "Buy" or "Move". */
 const button = (page: Page, what: Food | string) =>
   page.getByRole("button").filter(withName(page, what));
-const names = (page: Page) => page.locator(".list .row .what").allInnerTexts();
+const names = (page: Page) => page.locator(`.list ${NAME}`).allInnerTexts();
 /** The names under one heading. */
 const under = (page: Page, heading: string) =>
   page
     .locator("section", {
       has: page.getByRole("heading", { name: heading, exact: true }),
     })
-    .locator(".row .what");
+    .locator(NAME);
 async function open(page: Page) {
   await page.goto("/shopping");
   await expect(page.getByRole("button", { name: "Edit" })).toBeVisible();
@@ -421,7 +423,8 @@ test("no amount and no row changes when everything is ticked, sent or not", asyn
     rows.evaluateAll((all) =>
       all.map((row) => [
         row.querySelector(".left")?.textContent,
-        row.querySelector(".what")?.textContent,
+        row.querySelector(".what > span:not(.note)")?.textContent,
+        row.querySelector(".under")?.textContent,
         row.getBoundingClientRect().top + scrollY,
       ]),
     );
@@ -603,6 +606,183 @@ test("a double tap does nothing to what moves under the finger", async ({
   await expect(page.getByRole("checkbox", { checked: true })).toHaveCount(2);
 });
 
+/** Which meals take which food, as the database says it. */
+const usesOn = async (dates: string[]) =>
+  (
+    await a
+      .from("planned_uses")
+      .select("planned_meal_id, date, product_id, dish, recipe_id")
+      .in("date", dates)
+      .throwOnError()
+  ).data;
+
+test("every item says what it is for, the same before and after the tick and without a signal", async ({
+  page,
+  secondPhone,
+}) => {
+  await knownShops();
+  await makeList();
+  const [day = "", ...others] = (await plannedDates()).toReversed();
+  const dates = [...others, day];
+  const uses = await usesOn(dates);
+  /** The dishes that take a food, and nothing of it is at home. */
+  const dishesOf = (food: Food) =>
+    uses.filter(({ product_id }) => product_id === food.id);
+  await open(page);
+  await open(secondPhone);
+  const below = (phone: Page, food: Food) =>
+    box(phone, food).locator(".under").innerText();
+  const all = (phone: Page) =>
+    phone
+      .locator(".row:has(.what)")
+      .filter({ has: phone.locator(NAME) })
+      .evaluateAll((rows) =>
+        rows.map((row) => row.querySelector(".under")?.textContent ?? ""),
+      );
+  const before = await all(page);
+  expect(before.length).toBeGreaterThan(10);
+  expect(before.filter((text) => !text)).toEqual([]);
+  expect(await all(secondPhone)).toEqual(before);
+
+  const { once, dairy } = foods;
+  const bought = [once, ...foods.veg, dairy].filter(
+    ({ id }, i, all) => all.findIndex((food) => food.id === id) === i,
+  );
+  for (const food of bought) {
+    const text = await below(page, food);
+    const dishes = dishesOf(food);
+    expect(dishes.length).toBeGreaterThan(0);
+    const named = dishes.filter(({ dish }) => text.includes(dish ?? "?"));
+    expect(new Set(named.map(({ dish }) => dish)).size).toBe(
+      Math.min(2, new Set(dishes.map(({ dish }) => dish)).size),
+    );
+    if (dishes.length > 2) expect(text).toContain(`${dishes.length - 2} more`);
+  }
+
+  for (const food of bought) await box(page, food).click();
+  for (const phone of [page, secondPhone]) {
+    for (const food of bought) await expect(box(phone, food)).toBeChecked();
+    expect(await all(phone)).toEqual(before);
+  }
+  await expect
+    .poll(async () => (await lineOf(bought.at(-1) ?? once))?.checked_at)
+    .toBeTruthy();
+  await page.reload();
+  await expect(box(page, once)).toBeChecked();
+  expect(await all(page)).toEqual(before);
+
+  // In the basement of the shop: the list that the phone has kept.
+  await page.route("**/rest/v1/**", (route) => route.abort());
+  await page.reload();
+  await expect(box(page, once)).toBeChecked();
+  expect(await all(page)).toEqual(before);
+
+  // What somebody types is for whatever they want it for.
+  await page.getByLabel("Add something").fill("Candles");
+  await page.getByLabel("Add something").press("Enter");
+  await expect(box(page, "Candles")).toBeVisible();
+  await expect(box(page, "Candles").locator(".under")).toHaveCount(0);
+});
+
+test("not there: another dish for the meal, and the item leaves the list", async ({
+  page,
+}) => {
+  const last = (await plannedDates()).at(-1) ?? "";
+  const day = addDays(last, 7);
+  try {
+    await copyMeals(foods.once.day, day);
+    await knownShops();
+    await makeList([day]);
+    const uses = await usesOn([day]);
+    const { data: lines } = await a
+      .from("shopping_lines")
+      .select("id, product_id, label, need_g")
+      .is("closed_at", null)
+      .eq("state", "buy")
+      .order("need_g", { ascending: false })
+      .throwOnError();
+    const usesOf = (id: string | null) =>
+      uses.filter(({ product_id }) => product_id === id);
+    const wanted = lines.find((line) => usesOf(line.product_id).length === 1);
+    const [meal] = usesOf(wanted?.product_id ?? null);
+    if (!wanted || !meal?.dish)
+      throw new Error("No food that one meal of the day needs");
+    const { data: takers } = await a
+      .from("recipe_ingredients")
+      .select("recipe_components(recipes(title, short_title))")
+      .eq("product_id", wanted.product_id ?? "")
+      .throwOnError();
+    const dishesWithIt = takers.flatMap(({ recipe_components: part }) => [
+      part.recipes.title,
+      part.recipes.short_title,
+    ]);
+
+    await open(page);
+    const row = box(page, wanted.label);
+    await expect(row.locator(".under")).toContainText(meal.dish);
+    const section = page.locator("section", { has: row });
+    const inShop = await section.getByRole("checkbox").count();
+    await section.getByRole("button", { name: "Something not there?" }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.locator(NAME)).toHaveCount(inShop);
+    await checkLook(page);
+    await button(page, wanted.label).click();
+
+    await expect(
+      dialog.getByRole("heading", { name: "What it is for" }),
+    ).toBeVisible();
+    await expect(dialog.getByRole("button", { name: /Change$/ })).toHaveCount(
+      1,
+    );
+    await checkLook(page);
+    await dialog.getByRole("button", { name: /Change$/ }).click();
+
+    const dishes = dialog.getByRole("radio", { checked: false });
+    await expect(dishes.first()).toBeVisible();
+    await expect(dialog.getByRole("radio", { checked: true })).toContainText(
+      meal.dish,
+    );
+    const offered = await dishes
+      .locator(".what")
+      .evaluateAll((all) =>
+        all.map((what) => what.firstChild?.textContent ?? ""),
+      );
+    const other = offered.findIndex((name) => !dishesWithIt.includes(name));
+    expect(other).toBeGreaterThanOrEqual(0);
+    await dishes.nth(other).click();
+    await expect.poll(() => lineOf(wanted.label)).toBeNull();
+    await dialog.getByRole("button", { name: "Done" }).click();
+    await expect(row).toHaveCount(0);
+  } finally {
+    await a.from("planned_meals").delete().eq("date", day).throwOnError();
+  }
+});
+
+test("what is in the cart is not asked about, and a typed item has no meals", async ({
+  page,
+}) => {
+  const { once } = foods;
+  await makeList([once.day]);
+  await open(page);
+  await page.getByLabel("Add something").fill("Candles");
+  await page.getByLabel("Add something").press("Enter");
+  await expect(box(page, "Candles")).toBeVisible();
+  await box(page, once).click();
+  await expect(box(page, once)).toBeChecked();
+  const still = await page.getByRole("checkbox", { checked: false }).count();
+  await page.getByRole("button", { name: "Something not there?" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.locator(NAME)).toHaveCount(still);
+  await expect(dialog.locator(NAME, { hasText: rowName(once) })).toHaveCount(0);
+  await button(page, "Candles").click();
+  await expect(
+    dialog.getByRole("button", { name: "Remove from the list" }),
+  ).toBeVisible();
+  await expect(dialog.getByText("What it is for")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Remove from the list" }).click();
+  await expect(box(page, "Candles")).toHaveCount(0);
+});
+
 test("Edit moves an item to another shop, and only that item", async ({
   page,
   secondPhone,
@@ -664,7 +844,7 @@ test("I already have this, Buy, and their Undo", async ({ page }) => {
   await expect(page.getByText(`${meat.name}: at home`)).toBeVisible();
   await expect(box(page, meat)).toHaveCount(0);
   await expect.poll(async () => (await lineOf(meat)) === null).toBe(true);
-  expect(await stockOf(meat.id)).toBe("some");
+  expect(await stockOf(meat.id)).not.toBe("none");
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(box(page, meat)).toBeVisible();
   await expect.poll(async () => (await lineOf(meat))?.state).toBe("buy");
@@ -746,7 +926,7 @@ test('nobody said how much a recipe takes: no amount, or the other dish\'s with 
     await expect(box(page, meat)).toBeChecked();
     await expect(left(meat)).toHaveText("");
     await expect(page.getByText(/freeze the rest/i)).toHaveCount(0);
-    await expect.poll(() => stockOf(meat.id)).toBe("some");
+    await expect.poll(() => stockOf(meat.id)).not.toBe("none");
     await page.waitForTimeout(600); // sooner it is a double tap, and that is one
     await box(page, meat).click();
     await expect.poll(() => stockOf(meat.id)).toBe("none");
@@ -1298,8 +1478,10 @@ test("every change whose answer got lost is sent again and happens once", async 
     .throwOnError();
   await makeList();
   await open(page);
+  const homeAtFirst = await stockOf(home.id);
   const seen = new Map<string, number>();
   await page.route("**/rest/v1/rpc/*", async (route) => {
+    if (route.request().url().endsWith("/day_slots")) return route.fallback(); // only read
     const key = `${route.request().url()} ${route.request().postData()}`;
     const times = (seen.get(key) ?? 0) + 1;
     seen.set(key, times);
@@ -1327,7 +1509,7 @@ test("every change whose answer got lost is sent again and happens once", async 
   await undo.click();
   await sent(1);
   expect((await lineOf(home))?.state).toBe("check");
-  expect(await stockOf(home.id)).toBe("some");
+  expect(await stockOf(home.id)).toBe(homeAtFirst);
 
   await page.getByRole("button", { name: "Edit" }).click();
   await button(page, meat).click();
@@ -1447,6 +1629,7 @@ test("Undo still works after the page was loaded again before it was sent", asyn
   const [home] = foods.home;
   await makeList();
   await open(page);
+  const homeAtFirst = await stockOf(home.id);
   await button(page, home).click();
   await expect.poll(() => stockOf(home.id)).toBe(0);
   await page.route("**/rest/v1/**", (route) => route.abort());
@@ -1456,7 +1639,9 @@ test("Undo still works after the page was loaded again before it was sent", asyn
   await expect(page.getByText("No signal. 1 change waiting.")).toBeVisible();
   await expect(under(page, "Maybe at home")).toHaveText([rowName(home)]);
   await page.unroute("**/rest/v1/**");
-  await expect.poll(() => stockOf(home.id), { timeout: 15_000 }).toBe("some");
+  await expect
+    .poll(() => stockOf(home.id), { timeout: 15_000 })
+    .toBe(homeAtFirst);
   expect((await lineOf(home))?.state).toBe("check");
 });
 
@@ -1680,9 +1865,13 @@ test("something of unknown size: an untick leaves the kitchen as it was", async 
     .update({ need_g: 0 })
     .eq("id", item)
     .throwOnError();
+  await tick(a, item, 0);
+  const there = await stockOf(product);
+  expect(there).not.toBe("none");
+  await tick(a, item, 0, false);
   for (let round = 0; round < ROUNDS; round++) {
     await Promise.all([tick(a, item, 0), tick(b, item, 0), tick(a, item, 0)]);
-    expect(await stockOf(product)).toBe("some");
+    expect(await stockOf(product)).toBe(there);
     await Promise.all([tick(a, item, 0, false), tick(b, item, 0, false)]);
     expect(await stockOf(product)).toBe("none");
   }

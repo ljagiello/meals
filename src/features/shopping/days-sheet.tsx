@@ -3,8 +3,8 @@
 import type { IsoDate } from "@/lib/dates";
 import { CheckRow } from "@/ui/row";
 import { Sheet } from "@/ui/sheet";
-import { dayName } from "./day-name";
 import type { PlannedDay } from "./send";
+import { dayName } from "./what-for";
 
 /** The days the list shops for. Any planned day can be left out. */
 export function DaysSheet({

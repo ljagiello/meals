@@ -17,19 +17,28 @@ import {
   tickTotal,
   whoIsHere,
 } from "@/domain/shopping";
+import { useSheet } from "@/features/kitchen/use-sheet";
+import { ChangeMealSheet, type MealAt } from "@/features/meals/change-meal";
+import {
+  useLiveMeals,
+  usePlanning,
+  useSituation,
+} from "@/features/meals/use-meals";
 import { NotLoaded } from "@/features/recipes/not-loaded";
+import { useRecipeList } from "@/features/recipes/use-recipe-list";
 import { addDays } from "@/lib/dates";
 import { useHousehold } from "@/lib/household";
 import { AddField } from "@/ui/field";
 import { Heading, Page } from "@/ui/page";
 import { CheckRow, Row } from "@/ui/row";
 import { useToast } from "@/ui/toast";
-import { dayName } from "./day-name";
 import { DaysSheet } from "./days-sheet";
 import { LineSheet } from "./line-sheet";
+import { MissingSheet } from "./missing-sheet";
 import { useLastAdded } from "./use-last-added";
 import { usePlannedDays, useShopping } from "./use-shopping";
 import { useSingleTaps } from "./use-single-taps";
+import { dayName, whatForText } from "./what-for";
 
 /** The time, for who is in which shop, which ends after two hours. Null until the page runs on the phone. */
 function useMinute() {
@@ -45,10 +54,13 @@ function useMinute() {
 
 /**
  * The remark beside a name. It has its room from the start, also while there is nothing to say: if it took it from the name only after
- * a tick, a long name would go on in a second line and move the rows below under the finger.
+ * a tick, a long name would go on in a second line and move the rows below under the finger. It floats beside the name only, so that the
+ * line below has the whole width.
  */
 const Remark = ({ children }: { children: ReactNode }) => (
-  <span className="block w-14 truncate text-right">{children}</span>
+  <span className="note float-right ml-(--gap) w-14 truncate text-right">
+    {children || "\u00a0"}
+  </span>
 );
 
 /** One list for the whole household, shop by shop. */
@@ -61,6 +73,14 @@ export function ShoppingScreen() {
   const [edit, setEdit] = useState(false);
   const [lineId, setLineId] = useState<string | null>(null);
   const [daysOpen, setDaysOpen] = useState(false);
+  /** What was still to buy in a shop when somebody tapped "Something not there?": a tick of the other phone moves no row there. */
+  const missing = useSheet<string[]>();
+  const changing = useSheet<MealAt>();
+  // So that the sheet with another dish has its dishes, and what is at home, when it opens.
+  useLiveMeals();
+  useSituation();
+  usePlanning(today);
+  useRecipeList();
   const { setAdded, refOf } = useLastAdded();
   /** The item that was asked about last: freeze the rest? */
   const asked = useRef<string>(null);
@@ -218,6 +238,7 @@ export function ShoppingScreen() {
                   <Row
                     key={line.id}
                     left={amountText(line)}
+                    under={whatForText(line, today)}
                     action="Move"
                     onClick={() => setLineId(line.id)}
                   >
@@ -227,25 +248,37 @@ export function ShoppingScreen() {
                   <CheckRow
                     key={line.id}
                     left={amountText(line)}
+                    under={whatForText(line, today)}
                     checked={lineView(line) === "done"}
                     onToggle={() => tap(line, shop?.id ?? null)}
-                    note={
-                      <Remark>
-                        {isUnsent(line)
-                          ? "not sent"
-                          : lineView(line) === "open_more"
-                            ? "more"
-                            : isAtLeast(line)
-                              ? "or more"
-                              : line.checkedBy !== userId &&
-                                nameOf(line.checkedBy, eaters)}
-                      </Remark>
-                    }
                   >
+                    <Remark>
+                      {isUnsent(line)
+                        ? "not sent"
+                        : lineView(line) === "open_more"
+                          ? "more"
+                          : isAtLeast(line)
+                            ? "or more"
+                            : line.checkedBy !== userId &&
+                              nameOf(line.checkedBy, eaters)}
+                    </Remark>
                     {name(line)}
                   </CheckRow>
                 ),
               )}
+              <button
+                type="button"
+                className="link ml-axis"
+                onClick={() =>
+                  missing.show(
+                    inShop
+                      .filter((line) => lineView(line) !== "done")
+                      .map(({ id }) => id),
+                  )
+                }
+              >
+                Something not there?
+              </button>
             </section>
           );
         })}
@@ -257,11 +290,12 @@ export function ShoppingScreen() {
             <Row
               key={line.id}
               left={amountText(line)}
+              under={whatForText(line, today)}
               note={isAtLeast(line) && "or more"}
               action={edit ? "Move" : "Buy"}
               onClick={() => (edit ? setLineId(line.id) : answer(line, false))}
             >
-              {nameText(line)}
+              {name(line)}
             </Row>
           ))}
         </section>
@@ -271,7 +305,7 @@ export function ShoppingScreen() {
           <Heading>Bought, not needed now</Heading>
           {notNeeded.map((line) => (
             <Row key={line.id} left={amountText(line)}>
-              {nameText(line)}
+              {name(line)}
             </Row>
           ))}
         </section>
@@ -287,11 +321,26 @@ export function ShoppingScreen() {
       </section>
       <Waiting unsent={unsent} />
 
+      <MissingSheet
+        open={missing.open}
+        onClose={missing.close}
+        lines={shops
+          .flatMap((shop) => shop.lines)
+          .filter(({ id }) => missing.about?.includes(id))}
+        onChoose={(line) => {
+          missing.close();
+          setLineId(line.id);
+        }}
+      />
       {chosenLine ? (
         <LineSheet
           line={chosenLine}
           open
           onClose={() => setLineId(null)}
+          onMeal={(meal) => {
+            setLineId(null);
+            changing.show(meal);
+          }}
           onMove={(storeId) =>
             change({
               kind: "move",
@@ -310,6 +359,10 @@ export function ShoppingScreen() {
           }}
         />
       ) : null}
+      <ChangeMealSheet
+        at={changing.open ? changing.about : null}
+        onClose={changing.close}
+      />
       <DaysSheet
         open={daysOpen}
         onClose={() => setDaysOpen(false)}

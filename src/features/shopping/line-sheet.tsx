@@ -1,15 +1,17 @@
 "use client";
 
-import type { ShopLine } from "@/domain/shopping";
+import type { ForMeal, ShopLine } from "@/domain/shopping";
 import { useHousehold } from "@/lib/household";
-import { CheckRow, Choices } from "@/ui/row";
+import { CheckRow, Choices, Row } from "@/ui/row";
 import { Sheet } from "@/ui/sheet";
+import { comingMeals, dayName, FINE } from "./what-for";
 
-/** One line of the list: its shop, and a way off the list. */
+/** One line of the list: the meals that miss it, its shop, and a way off the list. */
 export function LineSheet({
   line,
   open,
   onClose,
+  onMeal,
   onMove,
   onHave,
   onRemove,
@@ -17,14 +19,36 @@ export function LineSheet({
   line: ShopLine;
   open: boolean;
   onClose: () => void;
+  /** Another dish for this meal. */
+  onMeal: (meal: ForMeal) => void;
   onMove: (storeId: string) => void;
   onHave: () => void;
   onRemove: () => void;
 }) {
-  const { stores } = useHousehold();
+  const { today, stores } = useHousehold();
   const byHand = line.source === "manual";
+  const meals = comingMeals(line, today);
+  const day = ({ date, slot }: ForMeal) =>
+    date !== today ? dayName(date) : slot === "dinner" ? "Tonight" : "Today";
   return (
     <Sheet open={open} onClose={onClose} title={line.label}>
+      {meals.length > 0 ? (
+        <section className="pb-5">
+          <h2 className="pl-axis">What it is for</h2>
+          {meals.map((meal) => (
+            <Row
+              key={meal.mealId}
+              left={day(meal)}
+              under={meal.canDoWithout ? FINE : null}
+              action="Change"
+              onClick={() => onMeal(meal)}
+            >
+              {meal.dish}
+            </Row>
+          ))}
+        </section>
+      ) : null}
+      <h2 className="pl-axis">Shop</h2>
       <Choices label="Shop">
         {stores.map((store) => (
           <CheckRow

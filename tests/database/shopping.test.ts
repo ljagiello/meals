@@ -10,6 +10,7 @@ import {
   type MealUse,
   needsByMeal,
 } from "../../src/domain/needs.ts";
+import { mealsFor, tickTotal } from "../../src/domain/shopping.ts";
 import { nameOfOne } from "../../src/domain/step-text.ts";
 
 const ME = randomUUID();
@@ -214,8 +215,8 @@ test("I already have this: an amount that is enough stays, however long ago it w
   assert.deepEqual(await stock(chicken), { amount: 2000, unit: "g" });
 });
 
-/** The worst state of a food among the planned meals, as the app works it out from what the phone reads. */
-const inTheApp = async (food: string) => {
+/** What the phone reads about the plan and the kitchen. */
+const planAndStock = async () => {
   const uses = (await as(
     `select planned_meal_id as "mealId", date::text as date, slot, dish, recipe_id as "recipeId", product_id as "productId", name, aisle,
             kcal::float8 as kcal, grams::float8 as grams, is_open as "isOpen", is_staple as "isStaple", is_optional as "isOptional", is_side as "isSide"
@@ -225,6 +226,11 @@ const inTheApp = async (food: string) => {
     `select product_id as "productId", est_g::float8 as "estG", low_g::float8 as "lowG", high_g::float8 as "highG", is_low as "isLow", is_stale as "isStale"
      from stock_amounts`,
   )) as InStock[];
+  return { uses, there };
+};
+/** The worst state of a food among the planned meals, as the app works it out. */
+const inTheApp = async (food: string) => {
+  const { uses, there } = await planAndStock();
   const states = [...needsByMeal(uses, there).byMeal.values()]
     .flat()
     .flatMap(({ productId, state }) => (productId === food ? [state] : []));
@@ -300,6 +306,174 @@ describe("what a dish needs: the app says the same as the list", () => {
     await plan("dinner", [[chicken, 300]]);
     await as("update planned_meals set status = 'cancelled'");
     assert.equal(await inTheApp(chicken), undefined);
+  });
+});
+
+describe("what an item is for: the same before and after the tick", () => {
+  /** The meals of the item, and what the tick of the phone would buy. */
+  const item = async () => {
+    const [found] = await as(
+      `select id, product_id as "productId", source, state, need_g::float8 as "needG", bought_g::float8 as "boughtG", pack_g::float8 as "packG",
+              amount_open as "amountOpen", checked_at::text as "checkedAt"
+       from shopping_lines where closed_at is null and product_id = $1`,
+      chicken,
+    );
+    const line = found as ForTick | undefined;
+    if (!line) return undefined;
+    const { uses, there } = await planAndStock();
+    const own = there.filter(({ productId }) => productId === chicken);
+    const meals = mealsFor(line, [today], uses, own);
+    return {
+      line,
+      meals: meals.map(({ slot }) => slot),
+      total: tickTotal(line),
+    };
+  };
+  type ForTick = Parameters<typeof mealsFor>[0] &
+    Parameters<typeof tickTotal>[0] & { id: string };
+  type Case = {
+    lunch?: Amount;
+    dinner?: Amount;
+    /** What set_stock() gets. */
+    there?: Row;
+    /** As after months. */
+    isOld?: boolean;
+    isStaple?: boolean;
+    hasNoPack?: boolean;
+    /** Maybe at home, and somebody says: buy it. */
+    isAsked?: boolean;
+    /** Somebody wrote it down as well. */
+    isTyped?: boolean;
+    meals: string[];
+  };
+  const cases: Record<string, Case> = {
+    "none there": { lunch: 300, dinner: 300, meals: ["lunch", "dinner"] },
+    "enough for lunch": {
+      lunch: 300,
+      dinner: 300,
+      there: { amount: 300, unit: "g", is_rough: false },
+      meals: ["dinner"],
+    },
+    "a guess that is enough for lunch": {
+      lunch: 300,
+      dinner: 300,
+      there: { amount: 300, unit: "g", is_rough: true },
+      meals: ["dinner"],
+    },
+    "not seen for months": {
+      lunch: 300,
+      dinner: 300,
+      there: { amount: 300, unit: "g", is_rough: false },
+      isOld: true,
+      meals: ["dinner"],
+    },
+    "a pinch, bought because somebody asked for it": {
+      dinner: "to taste",
+      isAsked: true,
+      meals: ["dinner"],
+    },
+    "a pinch of something without a pack size": {
+      dinner: "to taste",
+      isAsked: true,
+      hasNoPack: true,
+      meals: ["dinner"],
+    },
+    "nobody knows how much": { dinner: "open", meals: ["dinner"] },
+    "nobody knows how much, and no pack size": {
+      dinner: "open",
+      hasNoPack: true,
+      meals: ["dinner"],
+    },
+    "a pinch for one, and nobody knows how much for the other": {
+      lunch: "to taste",
+      dinner: "open",
+      meals: ["lunch", "dinner"],
+    },
+    "300 g for one, and nobody knows how much for the other": {
+      lunch: 300,
+      dinner: "open",
+      meals: ["lunch", "dinner"],
+    },
+    "always kept and nearly empty, but enough for dinner": {
+      dinner: 50,
+      isStaple: true,
+      there: { level: "low" },
+      meals: [],
+    },
+    "always kept and nearly empty": {
+      dinner: 300,
+      isStaple: true,
+      there: { level: "low" },
+      meals: ["dinner"],
+    },
+    "typed, and all of it is at home": {
+      dinner: 300,
+      there: { amount: 400, unit: "g", is_rough: false },
+      isTyped: true,
+      meals: [],
+    },
+    "typed, and needed": { dinner: 300, isTyped: true, meals: ["dinner"] },
+  };
+  for (const [name, c] of Object.entries(cases))
+    test(name, async () => {
+      await db.query(
+        "update products set is_staple = $2, pack_g = $3 where id = $1",
+        [chicken, c.isStaple ?? false, c.hasNoPack ? null : 500],
+      );
+      try {
+        if (c.lunch) await plan("lunch", [[chicken, c.lunch]]);
+        if (c.dinner) await plan("dinner", [[chicken, c.dinner]]);
+        if (c.there)
+          await as("select set_stock($1)", [
+            { product_id: chicken, location: "fridge", ...c.there },
+          ]);
+        if (c.isOld)
+          await db.exec(
+            "update stock_items set last_seen_at = now() - interval '90 days'",
+          );
+        await list();
+        if (c.isTyped)
+          await as("select add_shopping_item($1, 'Chicken')", randomUUID());
+        if (c.isAsked)
+          await as("select answer_check($1, false)", (await item())?.line.id);
+        const before = await item();
+        assert.deepEqual([before?.line.state, before?.meals], ["buy", c.meals]);
+        await as(
+          "select check_item($1, true, $2)",
+          before?.line.id,
+          before?.total,
+        );
+        const after = await item();
+        assert.ok(after?.line.checkedAt);
+        assert.deepEqual(after.meals, c.meals);
+        // Everything is counted again, as after a meal or a change of the plan.
+        await as("select sync_shopping_list()");
+        assert.deepEqual((await item())?.meals, c.meals);
+      } finally {
+        await db.query(
+          "update products set is_staple = false, pack_g = 500 where id = $1",
+          [chicken],
+        );
+      }
+    });
+
+  test("an item with a day that is not on the list is not for that day", async () => {
+    await plan("dinner", [[chicken, 300]]);
+    await list();
+    const { uses, there } = await planAndStock();
+    const line: ForTick = {
+      id: "",
+      productId: chicken,
+      source: "plan",
+      state: "buy",
+      needG: 300,
+      boughtG: 0,
+      packG: 500,
+      amountOpen: false,
+      checkedAt: null,
+    };
+    assert.equal(mealsFor(line, [today], uses, there).length, 1);
+    assert.equal(mealsFor(line, ["2000-01-01"], uses, there).length, 0);
   });
 });
 

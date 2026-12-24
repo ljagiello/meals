@@ -11,6 +11,7 @@ import {
 } from "@tanstack/react-query";
 import { useEffect, useSyncExternalStore } from "react";
 import { applyChange, Change, type Shopping } from "@/domain/shopping";
+import { plannedUsesQuery } from "@/features/recipes/use-needs";
 import { useHousehold } from "@/lib/household";
 import { useRefetchOnChange, useSettle } from "@/lib/live-query";
 import { failureText } from "@/lib/outcome";
@@ -31,6 +32,9 @@ const TABLES = [
   "shopping_lists",
   "shopping_visits",
   "planned_meals",
+  // What an item is for: who still eats, and what is at home.
+  "intake_meals",
+  "stock_items",
 ] as const;
 
 const refusal = (change: Change, error: Error): string => {
@@ -110,7 +114,8 @@ export function useShopping() {
   const { userId } = useHousehold();
   const query = useQuery({
     queryKey: LIST,
-    queryFn: fetchShopping,
+    queryFn: () =>
+      fetchShopping(client.fetchQuery({ ...plannedUsesQuery, staleTime: 0 })),
     gcTime: Number.POSITIVE_INFINITY, // still there after an hour on another page without signal
   });
   useRefetchOnChange("shopping", TABLES);

@@ -1,4 +1,10 @@
-import type { Change, ShopLine, Shopping } from "@/domain/shopping";
+import type { MealUse } from "@/domain/needs";
+import {
+  type Change,
+  mealsFor,
+  type ShopLine,
+  type Shopping,
+} from "@/domain/shopping";
 import type { IsoDate } from "@/lib/dates";
 import { createClient } from "@/lib/supabase/client";
 import type { Database } from "@/lib/supabase/database.types";
@@ -12,6 +18,14 @@ export class Refused extends Error {
 }
 /** In a shop a request can hang for minutes. Ten seconds, then the next try. */
 const patience = () => AbortSignal.timeout(10_000);
+
+const orAbort = <T>(answer: Promise<T>, signal: AbortSignal): Promise<T> =>
+  Promise.race([
+    answer,
+    new Promise<never>((_, stop) => {
+      signal.addEventListener("abort", () => stop(signal.reason));
+    }),
+  ]);
 
 type Answer<T> = {
   data: T;
@@ -73,11 +87,21 @@ const toLine = (row: Pick<LineRow, Column>): ShopLine => ({
   amountOpen: row.amount_open ?? false,
 });
 
-/** The open list with its lines, and who was last in which shop. */
-export async function fetchShopping(): Promise<Shopping> {
+/**
+ * An item and what is at home of it, read in one statement: a tick of the other phone changes both, and between two requests the item would
+ * for a moment be for other meals.
+ */
+const STOCK =
+  "products!shopping_items_product_id_fkey(is_staple, stock_amounts(est_g, low_g, high_g, is_low, is_stale))" as const;
+
+/** The open list with its lines and what they are for, and who was last in which shop. */
+export async function fetchShopping(
+  plannedUses: Promise<MealUse[]>,
+): Promise<Shopping> {
   const supabase = createClient();
   const signal = patience();
-  const [lists, lines, visits] = await Promise.all([
+  const [uses, lists, lines, visits] = await Promise.all([
+    orAbort(plannedUses, signal),
     supabase
       .from("shopping_lists")
       .select("id, dates, created_at")
@@ -85,7 +109,7 @@ export async function fetchShopping(): Promise<Shopping> {
       .abortSignal(signal),
     supabase
       .from("shopping_lines")
-      .select(`${COLUMNS}, list_id`)
+      .select(`${COLUMNS}, list_id, ${STOCK}`)
       .is("closed_at", null)
       .abortSignal(signal),
     supabase
@@ -100,7 +124,22 @@ export async function fetchShopping(): Promise<Shopping> {
       : null,
     lines: (answerOf(lines) ?? [])
       .filter((row) => row.list_id === list?.id) // the list may be finished between the two answers
-      .map(toLine),
+      .map(({ products: food, product_id, ...row }) => {
+        const line = toLine({ ...row, product_id });
+        const stock = (food?.stock_amounts ?? []).map((there) => ({
+          productId: product_id ?? "",
+          estG: there.est_g,
+          lowG: there.low_g ?? 0,
+          highG: there.high_g,
+          isLow: there.is_low ?? false,
+          isStale: there.is_stale ?? false,
+        }));
+        return {
+          ...line,
+          isStaple: food?.is_staple ?? false,
+          meals: mealsFor(line, list?.dates ?? [], uses, stock),
+        };
+      }),
     visits: (answerOf(visits) ?? []).map((v) => ({
       userId: v.user_id,
       storeId: v.store_id,
