@@ -1125,6 +1125,107 @@ const weighRice = async (on: Page, grams: number) => {
   await expect(on.locator(".toast")).toContainText(`Rice: ${grams} g`);
 };
 
+/** Pounds and ounces for this household, until the test is over. */
+const inOunces = async (run: () => Promise<void>) => {
+  const setUnits = (recipe_units: "metric" | "us") =>
+    db
+      .from("households")
+      .update({ recipe_units })
+      .not("id", "is", null)
+      .throwOnError();
+  await setUnits("us");
+  try {
+    await run();
+  } finally {
+    await setUnits("metric");
+  }
+};
+
+test("in pounds and ounces: the recipe, the step, the plates and the scale", async ({
+  page,
+}) =>
+  inOunces(async () => {
+    const amounts = page
+      .getByRole("region", { name: "Ingredients" })
+      .locator(".row .left");
+    await page.goto(`/recipes/${dish.recipe}`);
+    await expect(amounts).toHaveText([
+      "5.5 oz",
+      "2½ cups",
+      "10.5 oz",
+      "1 glass",
+    ]);
+    await expect(page.getByText("Rinse 5.5 oz purple rice.")).toBeVisible();
+    await expect(page.getByText("Pour 2½ cups almond cream")).toBeVisible();
+    await checkLook(page);
+    await page.goto(`/cook/${dish.meal}`);
+    await expect(
+      page.getByText("Rinse 5.5 oz purple rice.").first(),
+    ).toBeVisible();
+
+    await page.goto(`/plates/${dish.meal}`);
+    await expect(table(page)).toHaveText([
+      "Adult 1Teen",
+      "Rice5.5 oz10.5 oz",
+      "Peas14.5 oz17 oz",
+      "Ayran1 glass",
+    ]);
+    await page.getByText("Weighed it?").click();
+    const field = page.getByLabel("Rice, cooked, in ounces");
+    await expect(field).toHaveValue("16 oz");
+    const before = await potOfRice();
+    // 16 oz is not 450 g to the gram. Whoever only looks changes nothing.
+    await field.click();
+    await field.press("Enter");
+    await field.fill("16");
+    await field.press("Enter");
+    await expect(field).toHaveValue("16 oz");
+    expect(await potOfRice()).toEqual(before);
+    for (const [typed, shown, cooked] of [
+      ["20", "20 oz", 567],
+      ["1 lb 8 oz", "24 oz", 680],
+      ["600 g", "21 oz", 600],
+    ] as const) {
+      await field.click();
+      await field.fill(typed);
+      await field.press("Enter");
+      await expect(page.locator(".toast")).toContainText(`Rice: ${shown}`);
+      await expect(field).toHaveValue(shown);
+      await expect.poll(async () => (await potOfRice()).cooked).toBe(cooked);
+    }
+    await checkLook(page);
+  }));
+
+test("in pounds and ounces a recipe is still edited as it was written", async ({
+  page,
+}) =>
+  inOunces(async () => {
+    const saved = async () =>
+      (
+        await db
+          .from("recipes")
+          .select(
+            "title, steps, recipe_components (position, recipe_ingredients (position, quantity, unit, grams, grams_source))",
+          )
+          .eq("id", dish.recipe)
+          .order("position", { referencedTable: "recipe_components" })
+          .single()
+          .throwOnError()
+      ).data;
+    const before = await saved();
+    await page.goto(`/recipes/${dish.recipe}/edit`);
+    await expect(page.getByText("Amounts as written")).toBeVisible();
+    const rice = page.getByRole("button", { name: /Purple rice/ }).first();
+    await expect(rice).toContainText("300 g");
+    await checkLook(page);
+    await rice.click();
+    await page.getByRole("button", { name: "Done" }).click();
+    await page.getByLabel("Title").fill(`${TITLE} again`);
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page).toHaveURL(`/recipes/${dish.recipe}`);
+    expect(await saved()).toEqual({ ...before, title: `${TITLE} again` });
+  }));
+
 test("Undo does not take back what the other phone weighed since", async ({
   page,
   secondPhone,

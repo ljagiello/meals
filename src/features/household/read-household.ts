@@ -9,7 +9,7 @@ export async function readHousehold(
   const [household, eaters, stores] = await Promise.all([
     supabase
       .from("households")
-      .select("id, timezone, cooldown_days")
+      .select("id, timezone, cooldown_days, recipe_units")
       .single()
       .throwOnError(),
     supabase
@@ -29,6 +29,7 @@ export async function readHousehold(
     id: household.data.id,
     timezone: household.data.timezone,
     cooldownDays: household.data.cooldown_days,
+    recipeUnits: household.data.recipe_units === "us" ? "us" : "metric",
     eaters: eaters.data.map((eater) => ({
       id: eater.id,
       name: eater.name,

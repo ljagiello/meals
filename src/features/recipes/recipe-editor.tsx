@@ -2,6 +2,8 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useState } from "react";
+import { inUnits } from "@/domain/recipe-units";
+import { useHousehold } from "@/lib/household";
 import { Row } from "@/ui/row";
 import { Sheet } from "@/ui/sheet";
 import { Amount } from "./amount";
@@ -74,6 +76,18 @@ export function RecipeEditor({
   const setPart = (id: string, change: (part: FormPart) => FormPart) =>
     onChange(changePart(form, id, change));
   const hasParts = form.components.length > 1;
+  const { recipeUnits } = useHousehold();
+  /** The page of the recipe says "1 lb", and here stands "450 g", as somebody wrote it. Known from the start: no line moves while typing. */
+  const [isOtherwise] = useState(() =>
+    [
+      ...form.components.flatMap(({ ingredients }) =>
+        ingredients.map((item) =>
+          lineAmount({ ...item, name: "", factor: 1 }, null),
+        ),
+      ),
+      ...form.steps.map(({ text }) => text),
+    ].some((text) => inUnits(text, recipeUnits) !== text),
+  );
 
   const addPart = () => {
     const id = crypto.randomUUID();
@@ -135,6 +149,7 @@ export function RecipeEditor({
           }
         />
         {note ? <p className="text-soft">{note}</p> : null}
+        {isOtherwise ? <p className="small">Amounts as written</p> : null}
         <button
           type="button"
           className="link"
@@ -285,7 +300,7 @@ function IngredientRow({
   onClick: () => void;
 }) {
   const line = { ...item, name: item.food.name, part: "", factor: 1 };
-  const { amount, name } = lineText(line);
+  const { amount, name } = lineText(line, null);
   return (
     <Row
       left={<Amount>{amount}</Amount>}
@@ -310,7 +325,7 @@ function AddIngredient({
   onAdd: (text: string) => void;
 }) {
   const typed = parseLine(text);
-  const amount = lineAmount({ ...typed, grams: null, factor: 1 });
+  const amount = lineAmount({ ...typed, grams: null, factor: 1 }, null);
   return (
     <>
       <TypedField

@@ -2824,6 +2824,28 @@ for (const [label, make] of [
       );
       assert.equal(await undo(c), "cancelled");
     });
+    test("recipes in grams by default; a member can switch their own household, to nothing else", async () => {
+      const units = async (): Promise<unknown> =>
+        (
+          await db.query(
+            "select recipe_units, count(*)::int as n from households group by 1 order by 1",
+          )
+        ).rows;
+      const set = (to: string, who: Parameters<typeof as>[0]) =>
+        as(who, (tx) =>
+          tx.query("update households set recipe_units = $1", [to]),
+        );
+      const [first] = (await units()) as { recipe_units: string; n: number }[];
+      assert.equal(first?.recipe_units, "metric");
+      await set("us", "adult1");
+      assert.deepEqual(await units(), [
+        { recipe_units: "metric", n: (first?.n ?? 0) - 1 },
+        { recipe_units: "us", n: 1 },
+      ]);
+      await assert.rejects(set("stones", "adult1"), /check constraint/);
+      await set("metric", "adult2");
+      assert.deepEqual(await units(), [first]);
+    });
     test("dates: Los Angeles by default, a bad zone is refused, records never move, past records can be corrected", async () => {
       const zone = (z: string): Promise<unknown> =>
         as("adult1", (tx) =>

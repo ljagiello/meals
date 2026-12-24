@@ -3,6 +3,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { inUnits } from "@/domain/recipe-units";
 import { setDraft, useDraft } from "@/features/recipes/draft";
 import { RecipeEditor } from "@/features/recipes/recipe-editor";
 import {
@@ -11,6 +12,7 @@ import {
   takeTyped,
 } from "@/features/recipes/recipe-form";
 import { foodsQuery } from "@/features/recipes/recipe-query";
+import { useHousehold } from "@/lib/household";
 import { useSettle } from "@/lib/live-query";
 import { failureText } from "@/lib/outcome";
 import { ClosedSection } from "@/ui/closed-section";
@@ -105,6 +107,9 @@ function OneRecipe({
   const [isEditing, setEditing] = useState(false);
   const missing = missingIn(form);
   const { protein } = review;
+  const { recipeUnits } = useHousehold();
+  // Nobody wrote this one down before: there is nothing to compare it with.
+  const units = about.sourceType === "ai" ? recipeUnits : null;
   const change = (next: RecipeForm) => setDraft(review.id, next);
   const note = (
     <>
@@ -135,7 +140,12 @@ function OneRecipe({
       {isEditing ? (
         <RecipeEditor value={form} onChange={change} note={note} />
       ) : (
-        <FinishedRecipe form={form} onChange={change} note={note} />
+        <FinishedRecipe
+          form={form}
+          onChange={change}
+          note={note}
+          units={units}
+        />
       )}
       {protein ? (
         <ClosedSection title="Nutrition">
@@ -151,7 +161,11 @@ function OneRecipe({
               : "Protein per serving"}
           </Row>
           {protein.raised.map(({ name, fromG, toG }) => (
-            <Row key={name} left={`${toG} g`} note={`instead of ${fromG} g`}>
+            <Row
+              key={name}
+              left={inUnits(`${toG} g`, units)}
+              note={`instead of ${inUnits(`${fromG} g`, units)}`}
+            >
               {name.charAt(0).toUpperCase() + name.slice(1)}
             </Row>
           ))}

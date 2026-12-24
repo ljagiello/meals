@@ -23,20 +23,20 @@ Three tabs: Meals, Shopping, At home. Tonight and the next days share the Meals 
 
 | Place | Is for | Shows | Leaves out |
 |---|---|---|---|
-| **Meals** | Knowing what's for dinner, then seeing and changing the next days | Tonight's dish, what it is made of, minutes, how much to buy, who is out, Cook. Then three dish names per day, dinner in bold. The first empty day is one short row, "Plan more days". At the end: Earlier meals, Recipes, Nutrition | Badges, verdicts, "did you eat this?", month grid |
+| **Meals** | Knowing what's for dinner, then seeing and changing the next days | Tonight's dish, what it is made of, minutes, how much to buy, who is out, Cook. Then every day with Breakfast, Lunch and Dinner beside the dish names, dinner in bold. The first empty day is one short row, "Plan more days". At the end: Earlier meals, Recipes, Nutrition | Badges, verdicts, "did you eat this?", month grid |
 | **Change a meal** | Swapping a meal nobody wants, or saying who is out | Today's choice and four others, each with what it is made of and what has to be bought, "Eating out" for everyone, a search field, then the three names | Reasons, full ingredient lists, questions about what they will eat |
 | **Something was different** | Correcting a meal, today or earlier | Per person: ate less, ate more, ate nothing, something else | Nutrition numbers |
 | **Cook** | Working in the kitchen | One step per screen: a short title, the text with its amounts, a timer | Everything else |
-| **Plates** | Serving three different amounts | One small table: foods down, people across, grams in each cell, plus the side | Totals, people who are away |
+| **Plates** | Serving three different amounts | One small table: foods down, people across, grams or ounces in each cell, plus the side | Totals, people who are away |
 | **Recipes** | Browsing what the household cooks | Planned soon first, then liked and not had lately. Dish, minutes, what it is made of, "all at home" or "3 to buy" | Placeholders for missing photos |
 | **Recipe** | Deciding and cooking | Ingredients, each "at home" or "to buy", steps, source. Then what each person gets from it: calories, protein, carbs, fat. Tonight's dish has Start cooking and Serve, any other has Plan it. Last, a closed Nutrition section | "Not for a while" and "Remove from Recipes", which stand at the end of Edit |
 | **Add a recipe** | Getting a recipe in | One field for a link, a dish or a wish, with the camera beside it | Five separate choices |
 | **Shopping** | Buying what is missing | Section 4 | Prices, claims about a shop's stock |
 | **At home** | Knowing what there is | "Use soon", then fridge, freezer, cupboard. Always how much: "½ gal", "2 cans", "12"; "low" only after somebody said "Almost none". "How much?" and "Still there?" only where true | Expiry countdowns |
 | **Food** | One food | Amount if known, last seen, usual shop, "Always keep". Last, a closed Nutrition section with its source | |
-| **Household** | Rare changes | Names, who is usually out, shops in order, time zone, sign out | Targets |
+| **Household** | Rare changes | Names, who is usually out, shops in order, "Recipes in" (grams, or pounds and ounces), time zone, sign out | Targets |
 
-**On a laptop** (a window of 960 px or more) the same rows stand in columns side by side. Nothing is only there, and the phone's pages stay as they are.
+**On a laptop** (a window of 960 px or more) the same rows stand in columns side by side. Nothing is only there, and the phone's pages do not change because of it.
 
 | Place | On a laptop |
 |---|---|
@@ -91,7 +91,7 @@ Three tabs: Meals, Shopping, At home. Tonight and the next days share the Meals 
 - Every step looks the same; none is bigger than another (owner). Several timers can run. Timers of other steps stay visible above the buttons, each with its name; a tap opens that step.
 - The screen stays on while cooking (mine). The first timer says once: "Rings only while the app is on the screen".
 - Plates is the last step, and "Serve" on the recipe page goes there directly. Amounts are rounded to 5 g or whole pieces.
-- "Weighed it?" is optional. The cooked weight of one part changes everyone's grams in proportion. It starts at the left edge, like the table above it. Large weights have a comma: "1,910 g".
+- "Weighed it?" is optional. The cooked weight of one part changes everyone's share in proportion. It starts at the left edge, like the table above it. Large weights have a comma: "1,910 g". With "Pounds and ounces" it shows ounces; "37", "2 lb 5 oz" and "1050 g" are all understood.
 - "40 g left over" shows only after someone changed a portion by hand or canceled after cooking.
 
 ## 4. Shopping
@@ -159,7 +159,7 @@ Three tabs: Meals, Shopping, At home. Tonight and the next days share the Meals 
 - **The page of a dish** says what is needed for it. Under the title: "45 minutes, for 3 on Saturday", then "7 to buy, 5 at home, 2 maybe" or "All at home". Beside each food "at home", "to buy" or, as in Shopping, "maybe at home"; what can be left out says "optional", and salt that nobody wrote down says nothing. What stands beside a plate comes last, "1 glass, Milk, for Filip", because it has to be there too. Opened from a meal, it is about that meal; else about tonight's or the next one with this dish; if none is planned, for everybody at home. If something is missing for a planned meal, the line leads to the shopping list. "to buy" is in ink and the others are soft, so that it is found without reading; "3 to buy" beside a dish in a list stays soft. The foods don't wait for these words, and no row moves when they come. A dinner that is eaten needs nothing, so the page says none of this. Leftovers say "Leftovers from Thursday" instead, and nothing beside their foods.
 - **Ask AI** gives a recipe labeled "Written by AI". Changed amounts look like any other.
 - **Review** shows the finished recipe, not a form: title, where it is from, minutes and servings, ingredients, steps, Save. Unclear ingredients come first, each with one question; only these can be tapped. "Edit" at the top right opens the editor with everything filled in, "Done" goes back.
-- **An open amount:** "How many?" offers 1, 2, 3 and 4, and one tap answers it; for any other number there is a field, in pieces. "How much?" has the cursor in that field, in grams.
+- **An open amount:** "How many?" offers 1, 2, 3 and 4, and one tap answers it; for any other number there is a field, in pieces. "How much?" has the cursor in that field, in grams or in ounces, as the household likes.
 - **Typing one in, or Edit:** "Add an ingredient", "Add a side" and "Add a step". Without minutes the line under the title says "For 3, dinner". "Save" stays gray until there are a title and an ingredient. Save and Done take in what is still typed, and so does closing an ingredient's sheet in any way; "200 g" alone stays in its field and asks "Which food?". A side is called "Side" until it has a name, and what stands above it has no heading.
 - **Already saved:** "You have this recipe", "Open it".
 

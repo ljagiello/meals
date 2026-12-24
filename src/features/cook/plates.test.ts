@@ -37,6 +37,7 @@ test("foods down, people across, the side only for the one who gets it", () => {
     [part("Chicken", { a: 201, b: 152.4, c: 98 }), part("Dip", { a: 2, b: 0 })],
     [{ eaterId: "c", grams: 250, food: food({ densityGPerMl: 1.03 }) }],
     ["a", "b", "c"],
+    "metric",
   );
   expect(rows.map(({ name, cells }) => [name, ...cells])).toEqual([
     ["Chicken", "200 g", "150 g", "100 g"],
@@ -46,13 +47,18 @@ test("foods down, people across, the side only for the one who gets it", () => {
 });
 
 test("somebody who is away has no column", () => {
-  const rows = plateRows([part("Chicken", { a: 200, b: 150 })], [], ["b"]);
+  const rows = plateRows(
+    [part("Chicken", { a: 200, b: 150 })],
+    [],
+    ["b"],
+    "metric",
+  );
   expect(rows[0]?.cells).toEqual(["150 g"]);
 });
 
 test("whole pieces, but only if all plates have whole pieces", () => {
   const cells = (grams: Record<string, number>) =>
-    plateRows([part("Eggs", grams, 50)], [], ["a", "b"])[0]?.cells;
+    plateRows([part("Eggs", grams, 50)], [], ["a", "b"], "metric")[0]?.cells;
   expect(cells({ a: 100, b: 150 })).toEqual(["2", "3"]);
   expect(cells({ a: 96, b: 153 })).toEqual(["2", "3"]);
   expect(cells({ a: 100, b: 85 })).toEqual(["100 g", "85 g"]);
@@ -76,7 +82,7 @@ test.each([
   [200, food({ measures: [{ unit: "glass", grams: 250 }] }), "200 g"],
   [200, food(), "200 g"],
 ])("%s g of a side", (grams, side, text) => {
-  expect(sideText(grams, side)).toBe(text);
+  expect(sideText(grams, side, "metric")).toBe(text);
 });
 
 test("weighing the pot changes everybody in proportion", () => {
@@ -88,7 +94,10 @@ test("weighing the pot changes everybody in proportion", () => {
     rememberedG: 1080,
   });
   expect(after.grams).toEqual({ a: 180, b: 90 });
-  expect(plateRows([after], [], ["a", "b"])[0]?.cells).toEqual(["4", "2"]);
+  expect(plateRows([after], [], ["a", "b"], "metric")[0]?.cells).toEqual([
+    "4",
+    "2",
+  ]);
 });
 
 test("a slip and then the right weight: the same plates as before", () => {
@@ -96,4 +105,19 @@ test("a slip and then the right weight: the same plates as before", () => {
   const again = weighed(weighed(rice, 6), 600);
   for (const [id, grams] of Object.entries(rice.grams))
     expect(again.grams[id]).toBeCloseTo(grams, 6);
+});
+
+test("in ounces, where they are grams otherwise", () => {
+  const rows = plateRows(
+    [part("Pork", { a: 488, b: 152.4 }), part("Eggs", { a: 100, b: 50 }, 50)],
+    [{ eaterId: "b", grams: 250, food: food({ densityGPerMl: 1.03 }) }],
+    ["a", "b"],
+    "us",
+  );
+  expect(rows.map(({ cells }) => cells)).toEqual([
+    ["17 oz", "5.5 oz"],
+    ["2", "1"],
+    ["", "1 glass"],
+  ]);
+  expect(sideText(200, food(), "us")).toBe("7 oz");
 });

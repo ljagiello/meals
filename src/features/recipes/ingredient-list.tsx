@@ -1,5 +1,6 @@
 import type { Route } from "next";
 import { sideText } from "@/features/cook/plates";
+import { useHousehold } from "@/lib/household";
 import { Row } from "@/ui/row";
 import { Amount } from "./amount";
 import { type AmountLine, lineText } from "./amounts";
@@ -30,9 +31,10 @@ export const IngredientList = ({
   answerIn?: string;
   /** Left out where nobody asks what is at home. */
   remarks?: FoodRemarks;
-}) =>
-  lines.map((line, i) => {
-    const { amount, name } = lineText(line);
+}) => {
+  const { recipeUnits } = useHousehold();
+  return lines.map((line, i) => {
+    const { amount, name } = lineText(line, recipeUnits);
     const isTwice = lines.some(
       (other) => other !== line && other.name === line.name,
     );
@@ -73,6 +75,7 @@ export const IngredientList = ({
       </Row>
     );
   });
+};
 
 /** What stands beside somebody's plate has to be there too: "1 glass of ayran, for Teen". */
 export const SideList = ({
@@ -81,14 +84,16 @@ export const SideList = ({
 }: {
   sides: DishSide[];
   remarks: FoodRemarks;
-}) =>
-  sides.map(({ food, grams, who }) => (
+}) => {
+  const { recipeUnits } = useHousehold();
+  return sides.map(({ food, grams, who }) => (
     <Row
       key={food.id}
-      left={<Amount>{sideText(grams, food)}</Amount>}
+      left={<Amount>{sideText(grams, food, recipeUnits)}</Amount>}
       under={who}
       note={<Remark>{remarks.get(food.id)}</Remark>}
     >
       {food.name}
     </Row>
   ));
+};

@@ -7,14 +7,14 @@ import type {
   Unit,
 } from "./drafts.ts";
 
-const MASS: Partial<Record<Unit, number>> = {
+export const MASS: Partial<Record<Unit, number>> = {
   g: 1,
   kg: 1000,
   oz: 28.35,
   lb: 453.6,
 };
 // US label definitions (21 CFR 101.9(b)(5)(viii)); glass = Polish szklanka.
-const VOLUME_ML: Partial<Record<Unit, number>> = {
+export const VOLUME_ML: Partial<Record<Unit, number>> = {
   ml: 1,
   l: 1000,
   tsp: 5,

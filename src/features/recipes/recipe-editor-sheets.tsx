@@ -3,6 +3,7 @@
 import { type ReactNode, useState } from "react";
 import type { Slot, Unit } from "@/domain/drafts";
 import { unitLabel } from "@/domain/step-text";
+import { useHousehold } from "@/lib/household";
 import { CheckRow, Choices, Row } from "@/ui/row";
 import { NumberInput } from "./number-input";
 import {
@@ -217,7 +218,9 @@ export function Ingredient({
   const setFood = (food: FormFood) => onChange(otherFood(item, food));
   const isUnanswered = asksAmount(item) && item.unit === "to_taste";
   /** Peppers are counted, flour is weighed. */
-  const usualUnit = asked === "How much?" ? "g" : "piece";
+  const { recipeUnits } = useHousehold();
+  const weightUnit = recipeUnits === "us" ? "oz" : "g";
+  const usualUnit = asked === "How much?" ? weightUnit : "piece";
   const quantity = item.quantity ?? (isUnanswered ? 2 : 1);
   const isGuess =
     item.gramsSource === "estimate" && item.grams !== null && item.quantity;

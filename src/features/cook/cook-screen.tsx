@@ -12,6 +12,7 @@ import {
 import { IngredientList } from "@/features/recipes/ingredient-list";
 import { recipeQuery, type SavedRecipe } from "@/features/recipes/recipe-query";
 import { useWhileShown } from "@/features/recipes/use-while-shown";
+import { useHousehold } from "@/lib/household";
 import { useRefetchOnChange } from "@/lib/live-query";
 import { End, Page } from "@/ui/page";
 import { Sheet } from "@/ui/sheet";
@@ -83,6 +84,7 @@ function Steps({ meal, recipe }: { meal: PlannedMeal; recipe: SavedRecipe }) {
     return () => document.removeEventListener("pointerdown", allowSound);
   }, []);
 
+  const { recipeUnits } = useHousehold();
   const { steps } = recipe;
   const go = (next: number) => {
     change((old, now) => goTo(old, next, now));
@@ -111,7 +113,7 @@ function Steps({ meal, recipe }: { meal: PlannedMeal; recipe: SavedRecipe }) {
   );
   const nameOf = (i: number) => steps[i]?.title ?? `Step ${i + 1}`;
   const minutes = step.minutes;
-  const { text, isAsWritten } = stepToday(step.text, lines);
+  const { text, isAsWritten } = stepToday(step.text, lines, recipeUnits);
   return (
     <Page wide>
       <div className="cooking">
@@ -144,7 +146,9 @@ function Steps({ meal, recipe }: { meal: PlannedMeal; recipe: SavedRecipe }) {
                 text={
                   isAsWritten
                     ? writtenFor(recipe.servings)
-                    : (amountsPerStep(steps, lines)[cooking.step] ?? "")
+                    : (amountsPerStep(steps, lines, recipeUnits)[
+                        cooking.step
+                      ] ?? "")
                 }
               />
             </div>

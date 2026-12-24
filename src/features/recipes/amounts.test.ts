@@ -4,6 +4,7 @@ import {
   amountsPerStep,
   lineAmount,
   lineText,
+  stepToday,
 } from "./amounts";
 
 const line = (
@@ -16,19 +17,21 @@ const line = (
 ): AmountLine => ({ name, part, quantity, unit, grams, factor });
 
 test("an ingredient without a number has an empty or a one-word amount", () => {
-  expect(lineAmount(line("Salt", null, "to_taste", 2, "Main", null))).toBe("");
-  expect(lineAmount(line("Salt", null, "pinch", 2, "Main", null))).toBe(
+  expect(
+    lineAmount(line("Salt", null, "to_taste", 2, "Main", null), null),
+  ).toBe("");
+  expect(lineAmount(line("Salt", null, "pinch", 2, "Main", null), null)).toBe(
     "pinch",
   );
-  expect(lineAmount(line("Rice", null, "cup", 2))).toBe("200 g");
+  expect(lineAmount(line("Rice", null, "cup", 2), null)).toBe("200 g");
 });
 
 test("a long unit stands with the food", () => {
-  expect(lineText(line("Fresh basil", 1, "handful", 1.6))).toEqual({
+  expect(lineText(line("Fresh basil", 1, "handful", 1.6), null)).toEqual({
     amount: "2",
     name: "handfuls of fresh basil",
   });
-  expect(lineText(line("Garlic", 2, "clove", 1))).toEqual({
+  expect(lineText(line("Garlic", 2, "clove", 1), null)).toEqual({
     amount: "2 cloves",
     name: "Garlic",
   });
@@ -49,7 +52,7 @@ test.each([
 ] as const)(
   "the list says it as people do: %s, %s %s times %s",
   (name, quantity, unit, factor, amount, text) => {
-    expect(lineText(line(name, quantity, unit, factor))).toEqual({
+    expect(lineText(line(name, quantity, unit, factor), null)).toEqual({
       amount,
       name: text,
     });
@@ -75,6 +78,7 @@ test("a step without amounts lists what it takes, once", () => {
         { title: null, text: "Season with salt and pepper." },
       ],
       [...lemonChicken, line("Bell pepper", 2, "piece", 1)],
+      null,
     ),
   ).toEqual([
     "680 g jasmine rice",
@@ -95,10 +99,11 @@ test("the same oil in two parts goes to the part the step is about", () => {
     amountsPerStep(
       [{ title: "Make the salad", text: "Toss with oil." }],
       lines,
+      null,
     ),
   ).toEqual(["1 tbsp olive oil"]);
   expect(
-    amountsPerStep([{ title: null, text: "Heat the oil." }], lines),
+    amountsPerStep([{ title: null, text: "Heat the oil." }], lines, null),
   ).toEqual([""]);
 });
 
@@ -116,6 +121,29 @@ test("a word that fits two foods is left out", () => {
         { title: null, text: "Add the chicken breast." },
       ],
       lines,
+      null,
     ),
   ).toEqual(["1 cup chicken broth", "600 g chicken breast"]);
+});
+
+test("in pounds and ounces the list, the step and the line below it agree", () => {
+  const text = "Fry 600 g chicken in the oil. Add 1 lemon.";
+  const [chicken] = lemonChicken;
+  if (!chicken) throw new Error("no chicken");
+  expect(lineText(chicken, "us").amount).toBe("2 lb");
+  expect(stepToday(text, lemonChicken, "us").text).toBe(
+    "Fry 2 lb chicken in the oil. Add 1½ lemons.",
+  );
+  expect(
+    amountsPerStep(
+      [{ title: null, text: "Rinse the rice." }],
+      lemonChicken,
+      "us",
+    ),
+  ).toEqual(["1.5 lb jasmine rice"]);
+  // An amount that nobody understands stays that of the recipe, but not in grams.
+  expect(stepToday("Add the 400 g can.", lemonChicken, "us")).toEqual({
+    text: "Add the 14 oz can.",
+    isAsWritten: true,
+  });
 });

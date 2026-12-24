@@ -79,6 +79,7 @@ erDiagram
 - `usual_meals.size` keeps Small, Normal or Big. The numbers next to it follow that person's calorie target.
 - `shopping_items`: `suggested_store_id` pins the store the line came with. `before_g`, `frozen_g` and `stock_before` are what an untick needs.
 - `shopping_lists.answers` remembers each "Buy", "I already have this" and "Freeze" by the id of the tap, so that it can be sent twice and undone.
+- `households.recipe_units` (`metric` or `us`) only says how recipes and plates are shown. Amounts are saved as somebody wrote them, with their grams.
 - `households.photos_checked_on` is the last day somebody's app cleaned up import photos.
 
 **From an empty database to the first plan**

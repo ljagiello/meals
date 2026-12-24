@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, useTransition } from "react";
 import { signOut } from "@/app/login/actions";
+import { RECIPE_UNITS, type RecipeUnits } from "@/domain/recipe-units";
 import { type Eater, type Store, useHousehold } from "@/lib/household";
 import { useSettle } from "@/lib/live-query";
 import { checkOutcome, failureText } from "@/lib/outcome";
@@ -34,6 +35,7 @@ export function HouseholdPage() {
         </div>
         <Shops {...settings} />
         <div className="section">
+          <Units {...settings} />
           <TimeZone {...settings} />
           <SignOut />
         </div>
@@ -316,6 +318,44 @@ function Shops({ stores, change }: Shared) {
         </Sheet>
       ) : null}
     </div>
+  );
+}
+
+const UNITS: Record<RecipeUnits, string> = {
+  metric: "Grams",
+  us: "Pounds and ounces",
+};
+
+function Units({ recipeUnits, change }: Shared) {
+  const [open, setOpen] = useState(false);
+  const save = (units: RecipeUnits) =>
+    change({ recipeUnits: units }, () =>
+      createClient()
+        .from("households")
+        .update({ recipe_units: units })
+        .not("id", "is", null) // the access rules leave only this household
+        .throwOnError(),
+    );
+  return (
+    <>
+      <Row note={UNITS[recipeUnits]} onClick={() => setOpen(true)}>
+        Recipes in
+      </Row>
+      <Sheet open={open} onClose={() => setOpen(false)} title="Recipes in">
+        <Choices label="Recipes in">
+          {RECIPE_UNITS.map((units) => (
+            <CheckRow
+              key={units}
+              role="radio"
+              checked={units === recipeUnits}
+              onToggle={() => save(units)}
+            >
+              {UNITS[units]}
+            </CheckRow>
+          ))}
+        </Choices>
+      </Sheet>
+    </>
   );
 }
 

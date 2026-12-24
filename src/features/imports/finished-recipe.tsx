@@ -2,6 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
+import { inUnits, type ShownUnits } from "@/domain/recipe-units";
 import { useSheet } from "@/features/kitchen/use-sheet";
 import { Amount } from "@/features/recipes/amount";
 import { amountLines, lineText } from "@/features/recipes/amounts";
@@ -22,10 +23,13 @@ export function FinishedRecipe({
   form,
   onChange,
   note,
+  units,
 }: {
   form: RecipeForm;
   onChange: (next: RecipeForm) => void;
   note: ReactNode;
+  /** null = as written, to compare it with the photo or the page. */
+  units: ShownUnits;
 }) {
   const { data: saved = [] } = useQuery(foodsQuery);
   const foods = foodsFor(saved, form);
@@ -64,7 +68,7 @@ export function FinishedRecipe({
       </div>
       <section className="section" aria-label="Ingredients">
         {lines.map((one) => {
-          const { amount, name } = lineText(one);
+          const { amount, name } = lineText(one, units);
           const isTwice = lines.some(
             (other) => other !== one && other.name === one.name,
           );
@@ -86,7 +90,7 @@ export function FinishedRecipe({
         <section className="section" aria-label="Steps">
           {form.steps.map(({ key, text }, i) => (
             <Row key={key} left={i + 1}>
-              {text}
+              {inUnits(text, units)}
             </Row>
           ))}
         </section>

@@ -83,7 +83,7 @@ function Recipe({
   /** null = not planned: the amounts are for everybody at home. */
   meal: PlannedMeal | null;
 }) {
-  const { today, eaters } = useHousehold();
+  const { today, eaters, recipeUnits } = useHousehold();
   const [isPlanning, setPlanning] = useWhileShown(false);
   const needs = useNeedsOfDish(recipe.id, meal?.id ?? null);
   const people = meal ? meal.eaterIds.length : eaters.length;
@@ -135,7 +135,11 @@ function Recipe({
             {recipe.steps.length > 0 ? (
               <section className="section" aria-label="Steps">
                 {recipe.steps.map((step, i) => {
-                  const { text, isAsWritten } = stepToday(step.text, lines);
+                  const { text, isAsWritten } = stepToday(
+                    step.text,
+                    lines,
+                    recipeUnits,
+                  );
                   return (
                     <Row key={step.key} left={i + 1}>
                       {text}

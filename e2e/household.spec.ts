@@ -528,6 +528,31 @@ test.describe("the Household page", () => {
       .toBe("America/New_York");
   });
 
+  test("recipes in pounds and ounces, for everybody, and back", async ({
+    page,
+    secondPhone,
+  }) => {
+    const units = async () =>
+      (
+        await client
+          .from("households")
+          .select("recipe_units")
+          .single()
+          .throwOnError()
+      ).data.recipe_units;
+    await button(page, "Recipes in Grams").click();
+    await expect(page.getByRole("radio", { name: "Grams" })).toBeChecked();
+    await checkLook(page);
+    await page.getByRole("radio", { name: "Pounds and ounces" }).click();
+    await button(page, "Done").click();
+    await expect(button(page, "Recipes in Pounds and ounces")).toBeVisible();
+    await expect.poll(units).toBe("us");
+    await secondPhone.goto("/household");
+    await button(secondPhone, "Recipes in Pounds and ounces").click();
+    await secondPhone.getByRole("radio", { name: "Grams" }).click();
+    await expect.poll(units).toBe("metric");
+  });
+
   test("one person's food history: a copy, then gone; the others keep theirs", async ({
     page,
   }) => {

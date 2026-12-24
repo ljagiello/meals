@@ -43,6 +43,7 @@ A private website where Lukasz and Ewa plan meals for themselves and Filip. What
 - **Writes go through the database functions** with the JSON helpers in `src/domain/rpc.ts`. Table: `docs/plan/reports/data-model.md`, section 3. Pass the answer through `checkOutcome()`.
 - **One tap is one request.** Meals are changed only through `change_meal()` (`src/features/meals/changes.ts`): all steps are saved or none, and only if the meals it touches, those linked as leftovers included, are the ones the phone showed (`last_change`). Undo is such a change too. Only a typed meal sends a second one: the ordinary guess is saved at once, the closer one follows.
 - What a dish needs, what is at home and what an item is for: only `src/domain/needs.ts` and `useNeeds()`. Never work it out again.
+- Amounts of recipes and plates are shown through `src/domain/recipe-units.ts`, in the units of `useHousehold().recipeUnits`; `null` means as written, where a recipe is edited or compared with its photo. Saved amounts are never converted.
 - `today` comes from `useHousehold()`, never from `new Date()`. Dates are `YYYY-MM-DD` strings (`@/lib/dates`).
 - On the server, the first line of every page is `requireMember()` (the signed-in layout does it), of every route handler `getMember()`.
 

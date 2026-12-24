@@ -2,7 +2,11 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
-import { amountText, parseNumber } from "@/domain/step-text";
+import {
+  type RecipeUnits,
+  readWeight,
+  weightText,
+} from "@/domain/recipe-units";
 import { EatSheet } from "@/features/meals/eat-sheet";
 import { weighing } from "@/features/meals/use-meals";
 import { useWhileShown } from "@/features/recipes/use-while-shown";
@@ -43,13 +47,14 @@ export function Plates({
   back: Route | (() => void);
 }) {
   const forget = useForgetOnLeave(cookingKey(meal.id, meal.recipeId ?? ""));
-  const { eaters } = useHousehold();
+  const { eaters, recipeUnits } = useHousehold();
   const [isCorrecting, setCorrecting] = useWhileShown(false);
   const people = eaters.filter(({ id }) => meal.eaterIds.includes(id));
   const rows = plateRows(
     meal.parts,
     meal.sides,
     people.map(({ id }) => id),
+    recipeUnits,
   );
   return (
     <Page>
@@ -117,12 +122,16 @@ export function Plates({
   );
 }
 
-const potText = ({ cookedG }: PlatePart) =>
-  amountText(Math.round(cookedG), "g");
+const IN_WORDS: Record<RecipeUnits, string> = {
+  metric: "in grams",
+  us: "in ounces",
+};
 
-/** Rarely used: the weight of one cooked part. Everybody's grams follow. It stands like the table above it, foods at the left edge. */
+/** Rarely used: the weight of one cooked part. Everybody's share follows. It stands like the table above it, foods at the left edge. */
 function WeighedIt({ meal }: { meal: PlannedMeal }) {
+  const { recipeUnits } = useHousehold();
   const weigh = useWeigh(meal.id);
+  const potText = ({ cookedG }: PlatePart) => weightText(cookedG, recipeUnits);
   return (
     <details className="section">
       <summary className="link cursor-pointer list-none">Weighed it?</summary>
@@ -144,7 +153,7 @@ function WeighedIt({ meal }: { meal: PlannedMeal }) {
               inputMode="numeric"
               enterKeyHint="done"
               autoComplete="off"
-              aria-label={`${part.name}, cooked, in grams`}
+              aria-label={`${part.name}, cooked, ${IN_WORDS[recipeUnits]}`}
               defaultValue={potText(part)}
               // Empty, so that a new weight never lands behind the old one.
               placeholder={potText(part)}
@@ -153,14 +162,14 @@ function WeighedIt({ meal }: { meal: PlannedMeal }) {
               }}
               onBlur={(event) => {
                 const input = event.currentTarget;
-                const grams = Math.round(
-                  parseNumber(input.value.replace(/\s*g$/i, "")),
-                );
-                const isNew =
-                  grams > 0 &&
+                const grams = readWeight(input.value, recipeUnits);
+                // What the field says already is no new weight, also where an ounce hides a few grams.
+                if (
+                  grams &&
                   grams <= 50_000 &&
-                  grams !== Math.round(part.cookedG);
-                if (isNew) weigh(part, grams);
+                  weightText(grams, recipeUnits) !== potText(part)
+                )
+                  weigh(part, grams);
                 else input.value = potText(part);
               }}
             />
@@ -206,6 +215,7 @@ async function saveWeight({ part, grams, isUndo }: Weighing) {
 function useWeigh(mealId: string) {
   const client = useQueryClient();
   const toast = useToast();
+  const { recipeUnits } = useHousehold();
   const { queryKey } = mealQuery(mealId);
   const { mutate } = useMutation({
     mutationKey: weighing(mealId),
@@ -229,7 +239,7 @@ function useWeigh(mealId: string) {
     onSuccess: (_, { part, grams, isUndo }) => {
       if (isUndo) return;
       toast({
-        text: `${part.name}: ${amountText(grams, "g")}`,
+        text: `${part.name}: ${weightText(grams, recipeUnits)}`,
         undo: () => mutate({ part, grams, isUndo: true }),
       });
     },

@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, type ReactNode, useContext } from "react";
+import type { RecipeUnits } from "@/domain/recipe-units";
 import type { IsoDate } from "@/lib/dates";
 import { useToday } from "@/lib/use-today";
 
@@ -17,6 +18,8 @@ export type Household = {
   id: string;
   timezone: string;
   cooldownDays: number;
+  /** How recipes and plates show their weights. */
+  recipeUnits: RecipeUnits;
   /** In the order they are always shown. */
   eaters: Eater[];
   stores: Store[];

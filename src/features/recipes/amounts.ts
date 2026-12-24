@@ -1,5 +1,6 @@
 // Amounts as a cook reads them, and what happens to them when a planned meal cooks more or less than the recipe. Pure.
 import type { Unit } from "@/domain/drafts";
+import { inUnits, type ShownUnits } from "@/domain/recipe-units";
 import {
   AMOUNT,
   foodAfter,
@@ -32,17 +33,27 @@ export type AmountLine = {
 };
 
 /** The left column of an ingredient. Empty for "to taste". */
-export function lineAmount(line: Omit<AmountLine, "part">): string {
+export function lineAmount(
+  line: Omit<AmountLine, "part">,
+  units: ShownUnits,
+): string {
   if (line.unit === "to_taste") return "";
   if (line.quantity !== null)
-    return scaledText(line.quantity, line.unit, line.factor, line.name);
-  if (line.grams !== null) return scaledText(line.grams, "g", line.factor);
+    return inUnits(
+      scaledText(line.quantity, line.unit, line.factor, line.name),
+      units,
+    );
+  if (line.grams !== null)
+    return inUnits(scaledText(line.grams, "g", line.factor), units);
   return unitLabel(line.unit);
 }
 
 /** One line of the list. Long words go to the food, "2 | handfuls of basil", so that the left column stays narrow. */
-export function lineText(line: AmountLine): { amount: string; name: string } {
-  const amount = lineAmount(line);
+export function lineText(
+  line: AmountLine,
+  units: ShownUnits,
+): { amount: string; name: string } {
+  const amount = lineAmount(line, units);
   const long = amount.match(/^(\S+) (handfuls?|bunch(?:es)?)$/);
   if (long?.[1] && long[2])
     return { amount: long[1], name: `${long[2]} of ${lowerFirst(line.name)}` };
@@ -132,9 +143,16 @@ export function parseLine(text: string): {
 }
 
 /** A step as it is cooked today. `isAsWritten` = an amount was not understood, so its numbers are those of the recipe. */
-export function stepToday(text: string, lines: AmountLine[]) {
+export function stepToday(
+  text: string,
+  lines: AmountLine[],
+  units: ShownUnits,
+) {
   const step = scaleStepText(text, lines, ({ factor }) => factor);
-  return { text: step.text, isAsWritten: step.unknown.length > 0 };
+  return {
+    text: inUnits(step.text, units),
+    isAsWritten: step.unknown.length > 0,
+  };
 }
 export const writtenFor = (servings: number) => `Written for ${servings}`;
 
@@ -145,6 +163,7 @@ export const writtenFor = (servings: number) => `Written for ${servings}`;
 export function amountsPerStep(
   steps: { title: string | null; text: string }[],
   lines: AmountLine[],
+  units: ShownUnits,
 ): string[] {
   const used = new Set<AmountLine>();
   return steps.map(({ title, text }) => {
@@ -172,8 +191,10 @@ export function amountsPerStep(
     const now = named.filter((line) => !used.has(line) && isThisPart(line));
     for (const line of now) used.add(line);
     return now
-      .filter((line) => lineAmount(line) !== "" && !hasAmount(said, line))
-      .map((line) => `${lineAmount(line)} ${inSentence(line.name)}`)
+      .filter(
+        (line) => lineAmount(line, units) !== "" && !hasAmount(said, line),
+      )
+      .map((line) => `${lineAmount(line, units)} ${inSentence(line.name)}`)
       .join(", ");
   });
 }

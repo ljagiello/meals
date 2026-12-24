@@ -8,20 +8,23 @@ import { useSettle } from "@/lib/live-query";
 import { failureText } from "@/lib/outcome";
 import { useToast } from "@/ui/toast";
 
-export type Settings = Pick<Household, "eaters" | "stores" | "timezone">;
+export type Settings = Pick<
+  Household,
+  "eaters" | "stores" | "timezone" | "recipeUnits"
+>;
 /** Shows `next` at once, writes it, then asks the server for the layout again. A failed write puts the old state back. */
 export type Change = (
   next: Partial<Settings>,
   write: () => PromiseLike<unknown>,
 ) => void;
 
-/** People, shops and time zone come with the signed-in layout, not from a query. */
+/** People, shops, units and time zone come with the signed-in layout, not from a query. */
 export function useSettings(): Settings & { change: Change } {
-  const { eaters, stores, timezone } = useHousehold();
+  const { eaters, stores, timezone, recipeUnits } = useHousehold();
   const router = useRouter();
   const toast = useToast();
   const [shown, show] = useOptimistic(
-    { eaters, stores, timezone },
+    { eaters, stores, timezone, recipeUnits },
     (now: Settings, next: Partial<Settings>) => ({ ...now, ...next }),
   );
   // One after another, so that the last tap also arrives last.

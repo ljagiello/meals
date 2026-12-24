@@ -117,7 +117,7 @@ export function scaledText(
 
 /* ---------- reading amounts ---------- */
 
-const UNIT_WORDS: [Unit, string][] = [
+export const UNIT_WORDS: [Unit, string][] = [
   ["kg", "kg|kilos?|kilograms?"],
   ["g", "g|grams?|gr"],
   ["ml", "ml|milliliters?|millilitres?"],

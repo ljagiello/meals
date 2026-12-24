@@ -73,14 +73,14 @@ isOneToOne: false
                   ]
                 },"households": {
                   Row: {
-                    "cooldown_days": number,"created_at": string,"id": string,"name": string,"photos_checked_on": string | null,"timezone": string
+                    "cooldown_days": number,"created_at": string,"id": string,"name": string,"photos_checked_on": string | null,"recipe_units": string,"timezone": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "cooldown_days"?: number,"created_at"?: string,"id"?: string,"name": string,"photos_checked_on"?: string | null,"timezone"?: string
+                    "cooldown_days"?: number,"created_at"?: string,"id"?: string,"name": string,"photos_checked_on"?: string | null,"recipe_units"?: string,"timezone"?: string
                   }
                   Update: {
-                    "cooldown_days"?: number,"created_at"?: string,"id"?: string,"name"?: string,"photos_checked_on"?: string | null,"timezone"?: string
+                    "cooldown_days"?: number,"created_at"?: string,"id"?: string,"name"?: string,"photos_checked_on"?: string | null,"recipe_units"?: string,"timezone"?: string
                   }
                   Relationships: [
                     

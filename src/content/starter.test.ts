@@ -2,8 +2,9 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { z } from "zod";
 import { ProductInput, RecipeInput, SLOTS } from "@/domain/drafts";
+import { inUnits } from "@/domain/recipe-units";
 import { nameOfOne, parseNumber, scaleStepText } from "@/domain/step-text";
-import { amountsPerStep } from "@/features/recipes/amounts";
+import { amountsPerStep, lineAmount } from "@/features/recipes/amounts";
 import { starterId, starterIds } from "./add-starter-content";
 import { FOODS } from "./foods";
 import { SERVINGS } from "./recipes";
@@ -275,12 +276,24 @@ describe("recipes", () => {
     const missing = amountsPerStep(
       steps.map(({ title, text }) => ({ title, text })),
       lines(1),
+      null,
     );
     expect(missing.filter(Boolean)).toEqual([]);
     const all = steps.map(({ text }) => text).join(" ");
     for (const { name, quantity, unit } of lines(1))
       if (quantity !== null && unit === "g")
         expect(all, name).toContain(`${quantity} g `);
+    // In pounds and ounces the list and the steps say the same too, also when more or less is cooked.
+    for (const factor of [1, 0.75, 1.4])
+      for (const line of lines(factor))
+        if (line.quantity !== null && line.unit === "g")
+          expect(
+            inUnits(
+              steps.map(({ text }) => scaled(text, factor).text).join(" "),
+              "us",
+            ),
+            line.name,
+          ).toContain(`${lineAmount(line, "us")} `);
     // Twice the food: every weight in the text doubles.
     const grams = (text: string) =>
       [...text.matchAll(/([\d,]+) g\b/g)].map(([, n = ""]) => parseNumber(n));
