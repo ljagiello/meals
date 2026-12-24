@@ -5,9 +5,9 @@ import {
   foodRemark,
   forWhom,
   homeSummary,
+  leftoversFrom,
   mealOfDish,
   sidesOf,
-  takesFood,
 } from "./for-meal";
 
 const TODAY = "2026-12-24";
@@ -48,37 +48,24 @@ test("the page is about the asked meal, else tonight's, else the next one to coo
   expect(idOf([{ ...lunch, isEaten: true }, friday])).toBe("friday");
 });
 
-test("nothing has to be there for a meal that is eaten, nor for leftovers", () => {
-  const glass = {
-    eaterId: "one",
-    grams: 250,
-    food: {
-      id: "milk",
-      name: "Milk",
-      pieceG: null,
-      densityGPerMl: null,
-      measures: [],
-    },
-  };
-  expect(takesFood(planned("tonight", TODAY))).toBe(true);
-  expect(takesFood(planned("tonight", TODAY, { isEaten: true }))).toBe(false);
-  expect(takesFood(planned("rest", TODAY, { leftoverOf: "pot" }))).toBe(false);
-  expect(
-    takesFood(planned("rest", TODAY, { leftoverOf: "pot", sides: [glass] })),
-  ).toBe(true);
-});
-
-test("leftovers are cooked and bought with the meal before", () => {
+test("leftovers: the page stays with their meal and says which one they come from", () => {
   const pot = planned("pot", "2026-12-25");
   const rest = planned("rest", "2026-12-26", {
     slot: "lunch",
-    leftoverOf: "pot",
+    leftoverOf: pot,
   });
-  expect(idOf([pot, rest], "rest")).toBe("pot");
-  // The pot is cooked: nothing is needed for the rest any more.
-  expect(idOf([{ ...pot, isEaten: true }, rest], "rest")).toBe("rest");
-  expect(idOf([rest], "rest")).toBe("rest");
+  expect(idOf([pot, rest], "rest")).toBe("rest");
+  // Nobody asked for them: then it is about what is to be cooked.
   expect(idOf([rest])).toBeUndefined();
+  expect(idOf([rest, planned("sunday", "2026-12-27")])).toBe("sunday");
+
+  const from = (date: string, slot: PlannedMeal["slot"] = "dinner") =>
+    leftoversFrom({ date, slot }, TODAY);
+  expect(from("2026-12-23")).toBe("Leftovers from Wednesday");
+  expect(from(TODAY)).toBe("Leftovers from tonight");
+  expect(from(TODAY, "lunch")).toBe("Leftovers from today");
+  expect(from("2026-12-25")).toBe("Leftovers from Friday");
+  expect(from("2026-12-31")).toBe("Leftovers from Thursday 31");
 });
 
 test.each([

@@ -22,9 +22,9 @@ import {
   foodRemark,
   forWhom,
   homeSummary,
+  leftoversFrom,
   mealOfDish,
   sidesOf,
-  takesFood,
 } from "./for-meal";
 import { IngredientList, SideList } from "./ingredient-list";
 import { NotLoaded } from "./not-loaded";
@@ -108,7 +108,9 @@ function Recipe({
           {forWhom(recipe.totalMinutes, people, meal, today)}
         </p>
       </div>
-      {meal && !takesFood(meal) ? null : (
+      {meal?.leftoverOf ? (
+        <Row wrap={false}>{leftoversFrom(meal.leftoverOf, today)}</Row>
+      ) : meal?.isEaten ? null : (
         <Summary needs={needs} isPlanned={meal !== null} />
       )}
       <section className="section" aria-label="Ingredients">

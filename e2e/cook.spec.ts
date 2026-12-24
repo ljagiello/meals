@@ -24,8 +24,8 @@ let dish: {
   meal: string;
   rice: string;
   ids: Record<(typeof FOODS)[number], string>;
-  /** The dish once more on another day, as it is written, for all three. */
-  planAgain: (date: string) => Promise<string>;
+  /** The dish once more on another day, as it is written, for all three. Or the leftovers of a meal. */
+  planAgain: (date: string, leftoverOf?: string) => Promise<string>;
 };
 
 const save = async (client: Client, food: ProductInput) => {
@@ -180,7 +180,11 @@ async function tonight(client: Client, date = todayIn("America/Los_Angeles")) {
     grams,
     isLocked: false,
   });
-  const plan = async (date: string, isTonight: boolean) => {
+  const plan = async (
+    date: string,
+    isTonight: boolean,
+    leftoverOf: string | null = null,
+  ) => {
     const meal = randomUUID();
     const { data: answer } = await client
       .rpc("save_plan", {
@@ -192,7 +196,7 @@ async function tonight(client: Client, date = todayIn("America/Los_Angeles")) {
               slot: "dinner",
               recipeId: recipe,
               title: "Creamy snaps",
-              leftoverOf: null,
+              leftoverOf,
               isPinned: false,
               extraServings: 0,
               expected: null,
@@ -228,7 +232,8 @@ async function tonight(client: Client, date = todayIn("America/Los_Angeles")) {
     meal: await plan(date, true),
     rice,
     ids,
-    planAgain: (date: string) => plan(date, false),
+    planAgain: (date: string, leftoverOf?: string) =>
+      plan(date, false, leftoverOf),
   };
 }
 
@@ -309,7 +314,7 @@ test("tonight's dish stands with today's meals and shows the amounts that are co
     "25 minCreamy snapsAlmond cream, sugar snaps, purple rice4 to buy",
     "rice creaSearch",
   ]);
-  await remarkLooks(list.first(), "4 to buy", INK);
+  await remarkLooks(list.first(), "4 to buy", SOFT); // nearly every dish has something to buy
   await checkLook(page);
   await field.fill("");
   await list.nth(place).click();
@@ -634,6 +639,57 @@ test("a dinner that is eaten needs nothing any more", async ({ page }) => {
   // No empty line where the summary would stand.
   await expect(page.locator("main > .row")).toHaveCount(0);
   await checkLook(page);
+});
+
+test("leftovers: the page says where they come from, and of their food nothing is to buy or at home", async ({
+  page,
+}) => {
+  const today = todayIn("America/Los_Angeles");
+  const day = (date: string) =>
+    new Date(`${date}T00:00:00Z`).toLocaleDateString("en-US", {
+      weekday: "long",
+      timeZone: "UTC",
+    });
+  // Days on which the sample household has no dinner.
+  const later = addDays(today, 20);
+  const before = addDays(today, -20);
+  const rest = await dish.planAgain(later, dish.meal);
+  const shows = async (from: string, glass: string) => {
+    await expect(
+      page.getByText(`25 minutes, for 3 on ${day(later)}`),
+    ).toBeVisible();
+    await expect(page.locator("main > .row")).toHaveText(
+      `Leftovers from ${from}`,
+    );
+    // Only the glass beside them is not cooked yet.
+    await expect(rows(page, "Ingredients")).toHaveText([
+      "300 gPurple rice",
+      "400 mlAlmond cream",
+      "200 gSugar snaps",
+      `1 glassAyranfor Teen${glass}`,
+    ]);
+    await expect(page.getByRole("link", { name: "Shopping list" })).toHaveCount(
+      0,
+    );
+    await checkLook(page);
+  };
+  await page.goto(`/recipes/${dish.recipe}?meal=${rest}`);
+  await shows("tonight", "to buy");
+
+  // The pot was cooked on an earlier day, and everything is there again.
+  await putHome({
+    "Purple rice": 2000,
+    "Almond cream": 2000,
+    "Sugar snaps": 2000,
+    Ayran: 2000,
+  });
+  await db
+    .from("planned_meals")
+    .update({ date: before, status: "cooked" })
+    .eq("id", dish.meal)
+    .throwOnError();
+  await page.reload();
+  await shows(day(before), "at home");
 });
 
 test("a recipe can rest or leave the list, and both can be undone", async ({

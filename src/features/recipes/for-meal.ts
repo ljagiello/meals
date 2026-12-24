@@ -2,7 +2,7 @@
 import { isAllAtHome, type Need, type Use } from "@/domain/needs";
 import type { PlannedMeal } from "@/features/cook/planned-meal";
 import type { PlateSide } from "@/features/cook/plates";
-import { dayAndNumber, listOf, when } from "@/features/meals/words";
+import { dayAndNumber, listOf, longDay, when } from "@/features/meals/words";
 import { addDays, type IsoDate } from "@/lib/dates";
 
 /** `meals` = the planned meals with this dish from today on, in their order. `asked` = the one a link names. */
@@ -11,39 +11,34 @@ export function mealOfDish(
   asked: string | null,
   today: IsoDate,
 ): PlannedMeal | null {
-  const one = meals.find(({ id }) => id === asked);
-  if (one) {
-    // Leftovers are cooked and bought with the meal before.
-    const pot = meals.find(({ id }) => id === one.leftoverOf);
-    return pot && !pot.isEaten ? pot : one;
-  }
   return (
+    meals.find(({ id }) => id === asked) ??
     meals.find(({ date, slot }) => date === today && slot === "dinner") ??
     meals.find(({ leftoverOf, isEaten }) => !leftoverOf && !isEaten) ??
     null
   );
 }
 
-/** Whether anything has to be there for it. Not if it is eaten, nor for leftovers without a glass beside them. */
-export const takesFood = ({
-  isEaten,
-  leftoverOf,
-  sides,
-}: Pick<PlannedMeal, "isEaten" | "leftoverOf" | "sides">): boolean =>
-  !isEaten && (leftoverOf === null || sides.length > 0);
+type Day = Pick<PlannedMeal, "date" | "slot">;
+/** "tonight", "Saturday". A day more than a week away has its number, because there is a Saturday before it. */
+const dayOf = (today: IsoDate, { date, slot }: Day): string => {
+  if (date === today) return when(today, date, slot);
+  return date > addDays(today, 6) ? dayAndNumber(date) : longDay(date);
+};
 
-/** "45 minutes, for 3 on Saturday". A day more than a week away has its number, because there is a Saturday before it. */
+/** Stands where else is said what is to buy: "Leftovers from Thursday". */
+export const leftoversFrom = (pot: Day, today: IsoDate): string =>
+  `Leftovers from ${dayOf(today, pot)}`;
+
+/** "45 minutes, for 3 on Saturday" */
 export function forWhom(
   minutes: number | null,
   people: number,
-  meal: Pick<PlannedMeal, "date" | "slot"> | null,
+  meal: Day | null,
   today: IsoDate,
 ): string {
   const day =
-    meal &&
-    (meal.date > addDays(today, 6)
-      ? `on ${dayAndNumber(meal.date)}`
-      : when(today, meal.date, meal.slot));
+    meal && `${meal.date === today ? "" : "on "}${dayOf(today, meal)}`;
   const text = [`for ${people}`, day].filter(Boolean).join(" ");
   return minutes
     ? `${minutes} minutes, ${text}`

@@ -13,8 +13,8 @@ export type PlannedMeal = {
   isCanceled: boolean;
   /** Somebody has recorded eating it. */
   isEaten: boolean;
-  /** The meal whose leftovers it is. */
-  leftoverOf: string | null;
+  /** The meal whose leftovers it is: its food is cooked and bought with that one. */
+  leftoverOf: { date: IsoDate; slot: Slot } | null;
   recipeId: string | null;
   /** Who eats at home. */
   eaterIds: string[];
@@ -22,7 +22,7 @@ export type PlannedMeal = {
   sides: PlateSide[];
 };
 
-const MEAL = `id, date, slot, status, title, recipe_id, leftover_of,
+const MEAL = `id, date, slot, status, title, recipe_id, pot:leftover_of (date, slot),
   planned_meal_eaters (eater_id, status,
     planned_boosters (grams, products (id, name, piece_g, density_g_per_ml, product_measures (unit, grams)))),
   planned_components (id, position, name, recipe_component_id, batch_factor, cooked_g, cooked_g_measured,
@@ -47,7 +47,10 @@ function plannedMeal(data: Row): PlannedMeal {
     title: data.title,
     isCanceled: data.status === "cancelled",
     isEaten: data.status === "cooked",
-    leftoverOf: data.leftover_of,
+    leftoverOf: data.pot && {
+      date: data.pot.date,
+      slot: Slot.parse(data.pot.slot),
+    },
     recipeId: data.recipe_id,
     eaterIds: eating.map(({ eater_id }) => eater_id),
     parts: data.planned_components.map((part) => ({
