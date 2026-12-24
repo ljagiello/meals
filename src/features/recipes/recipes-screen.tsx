@@ -11,6 +11,7 @@ import { BackBar, Heading, Page } from "@/ui/page";
 import { Row } from "@/ui/row";
 import { NotLoaded } from "./not-loaded";
 import { homeRemark } from "./recipe-list";
+import { stockRemark } from "./stock-remark";
 import { useRecipeList } from "./use-recipe-list";
 
 export function RecipesScreen() {
@@ -29,7 +30,7 @@ export function RecipesScreen() {
           href={`/recipes/${row.id}` as Route}
           left={row.minutes ? `${row.minutes} min` : ""}
           under={madeOf(row.needs)}
-          note={homeRemark(row.needs)}
+          note={stockRemark(homeRemark(row.needs))}
         >
           {row.name}
         </Row>

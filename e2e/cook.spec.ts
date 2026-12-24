@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { type ProductInput, RecipeInput } from "../src/domain/drafts";
 import { PlannedMealInput } from "../src/domain/plan";
 import { mealJson, productJson, recipeJson } from "../src/domain/rpc";
@@ -278,6 +278,15 @@ const step = (page: Page, title: string) =>
   page.getByRole("heading", { name: title });
 const next = (page: Page) =>
   page.getByRole("button", { name: "Next", exact: true });
+/** What is to buy is found by its color; everything else about it is like the other remarks. */
+const INK = "rgb(19, 48, 31)";
+const SOFT = "rgb(86, 107, 93)";
+async function remarkLooks(row: Locator, text: string, color: string) {
+  const remark = row.getByText(text, { exact: true });
+  await expect(remark).toHaveCSS("color", color);
+  await expect(remark).toHaveCSS("font-size", "14px");
+  await expect(remark).toHaveCSS("font-weight", "400");
+}
 
 // ---- recipes ------------------------------------------------------------------------------------------------------------
 
@@ -300,6 +309,7 @@ test("tonight's dish stands with today's meals and shows the amounts that are co
     "25 minCreamy snapsAlmond cream, sugar snaps, purple rice4 to buy",
     "rice creaSearch",
   ]);
+  await remarkLooks(list.first(), "4 to buy", INK);
   await checkLook(page);
   await field.fill("");
   await list.nth(place).click();
@@ -362,6 +372,7 @@ test("another day's dish: its own amounts, where it is from, and Plan it", async
   await page.goto("/recipes");
   const row = page.locator("main a.row", { hasText: "Creamy snaps" });
   await expect(row).toContainText("all at home");
+  await remarkLooks(row, "all at home", SOFT);
   // Nobody knows whether it is enough.
   await forgetHowMuch("Sugar snaps");
   await page.reload();
@@ -425,6 +436,9 @@ test("a dish says what is at home and what to buy, and follows At home without a
   ]);
   const summary = page.getByRole("link", { name: "Shopping list" });
   await expect(summary).toHaveText("1 to buy, 2 at home, 1 maybeShopping list");
+  await remarkLooks(list.nth(0), "at home", SOFT);
+  await remarkLooks(list.nth(1), "to buy", INK);
+  await remarkLooks(list.nth(2), "maybe at home", SOFT);
   await checkLook(page);
   await summary.click();
   await expect(page).toHaveURL(/\/shopping$/);
@@ -536,6 +550,7 @@ test("the ingredients do not wait for what is at home, and no row moves when it 
         "Sugar snapsto buyHow much?",
         "1 glassAyranfor Teento buy",
       ]);
+      await remarkLooks(list.nth(2), "to buy", INK);
       expect(await places()).toEqual(before);
       await checkLook(page);
       await page.unroute(planning);

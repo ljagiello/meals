@@ -1,10 +1,10 @@
 import type { Route } from "next";
-import type { ReactNode } from "react";
 import { sideText } from "@/features/cook/plates";
 import { Row } from "@/ui/row";
 import { Amount } from "./amount";
 import { type AmountLine, lineText } from "./amounts";
 import type { DishSide } from "./for-meal";
+import { stockRemark } from "./stock-remark";
 
 /** Food -> "at home" or "to buy". Empty while that is not known. */
 export type FoodRemarks = Map<string, string | undefined>;
@@ -13,8 +13,10 @@ export type FoodRemarks = Map<string, string | undefined>;
  * The remark beside a food. It has its room from the start: if it took it from the name only when it arrives, a long name would go on in
  * a second line and move everything below.
  */
-const Remark = ({ children }: { children: ReactNode }) => (
-  <span className="block w-26 whitespace-nowrap text-right">{children}</span>
+const Remark = ({ children }: { children: string | undefined }) => (
+  <span className="block w-26 whitespace-nowrap text-right">
+    {stockRemark(children)}
+  </span>
 );
 
 /** Amount left, name right. The same food in two parts says which part it is for. */
@@ -44,9 +46,14 @@ export const IngredientList = ({
         left={<Amount>{amount}</Amount>}
         // Beside a question there is no room for the remark.
         under={
-          isAsked && remarks
-            ? [part, remark].filter(Boolean).join(", ") || "\u00a0"
-            : part
+          isAsked && remarks ? (
+            <>
+              {part && remark ? `${part}, ` : part}
+              {stockRemark(remark) ?? (part ? null : "\u00a0")}
+            </>
+          ) : (
+            part
+          )
         }
         note={
           isAsked ? undefined : remarks ? (
