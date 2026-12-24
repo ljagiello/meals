@@ -502,6 +502,12 @@ test("the ingredients do not wait for what is at home, and no row moves when it 
       );
   const list = rows(page, "Ingredients");
   await forgetHowMuch("Sugar snaps");
+  // The longest remark, beside a name of one line and beside one of two.
+  await db
+    .from("products")
+    .update({ is_staple: true })
+    .eq("id", dish.ids["Purple rice"])
+    .throwOnError();
   await rename(long);
   try {
     for (const width of [390, 360]) {
@@ -525,7 +531,7 @@ test("the ingredients do not wait for what is at home, and no row moves when it 
       expect(before).toHaveLength(1 + 4 + 3); // the summary, still empty, the foods and the steps
       release();
       await expect(list).toHaveText([
-        "150 gPurple riceto buy",
+        "150 gPurple ricemaybe at home",
         `600 ml${long}maybe at home`,
         "Sugar snapsto buyHow much?",
         "1 glassAyranfor Teento buy",

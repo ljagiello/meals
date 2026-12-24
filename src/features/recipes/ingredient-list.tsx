@@ -14,7 +14,7 @@ export type FoodRemarks = Map<string, string | undefined>;
  * a second line and move everything below.
  */
 const Remark = ({ children }: { children: ReactNode }) => (
-  <span className="block w-24 text-right">{children}</span>
+  <span className="block w-26 whitespace-nowrap text-right">{children}</span>
 );
 
 /** Amount left, name right. The same food in two parts says which part it is for. */
