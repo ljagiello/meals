@@ -86,7 +86,7 @@ test.beforeEach(async ({ context }) => {
       .throwOnError();
   await db.from("recipes").delete().like("title", "Test: %").throwOnError();
   await db.from("products").delete().like("name", "Test food %").throwOnError();
-  // The same food at home every time: every other one was counted, of the rest there is some.
+  // The same food at home every time: every other one was counted, of the rest there is a pack.
   const { data: foods } = await db
     .from("products")
     .select("id")
@@ -111,22 +111,39 @@ test.beforeEach(async ({ context }) => {
   await db.rpc("settle_past_meals").throwOnError();
 });
 
-/** 5 kg of what was counted, long before the first meal; "there is some" of the rest. */
-const atHome = async (foods: { id: string; isCounted: boolean }[]) =>
-  db
+/**
+ * 5 kg of what was counted, long before the first meal. Of the rest there is one usual pack, a guess that is sure to the half, as the app
+ * writes it; without a known pack nobody knows how much.
+ */
+const atHome = async (foods: { id: string; isCounted: boolean }[]) => {
+  const { data } = await db
+    .from("products")
+    .select("id, pack_g")
+    .in(
+      "id",
+      foods.map(({ id }) => id),
+    )
+    .throwOnError();
+  const packs = new Map(data.map(({ id, pack_g }) => [id, pack_g]));
+  await db
     .from("stock_items")
     .upsert(
-      foods.map(({ id, isCounted }) => ({
-        product_id: id,
-        location: "cupboard",
-        amount: isCounted ? 5000 : null,
-        unit: isCounted ? "g" : null,
-        is_rough: !isCounted,
-        counted_at: `${day(-20)}T12:00:00Z`,
-      })),
+      foods.map(({ id, isCounted }) => {
+        const amount = isCounted ? 5000 : (packs.get(id) ?? null);
+        return {
+          product_id: id,
+          location: "cupboard",
+          amount,
+          unit: amount ? "g" : null,
+          is_rough: !isCounted,
+          at_least_g: isCounted || !amount ? null : Math.round(amount * 5) / 10,
+          counted_at: `${day(-20)}T12:00:00Z`,
+        };
+      }),
       { onConflict: "product_id,location" },
     )
     .throwOnError();
+};
 const know = async () => ({
   ...(await loadKnowledge(db, today)),
   daySlots: await loadDaySlots(db, day(-PAST), day(COMING)),
@@ -234,14 +251,20 @@ test.describe("every change can be taken back, to the gram", () => {
     })),
     said: eaters.map(({ id }) => howOf(meal, id)),
   });
-  /** Food that went out and came back: the database keeps hundredths of a pack, and counts it as "roughly" from then on. */
+  /**
+   * Food that went out and came back: the database keeps hundredths of a pack, and counts it as "roughly" from then on. What nobody counted
+   * has no upper bound; of a pack that is only a guess, as much is sure as before.
+   */
   const roughlyBack = (
     food: Awaited<ReturnType<typeof everything>>["stock"][number],
   ) => ({
     ...food,
     est_g: food.est_g === null ? null : expect.closeTo(food.est_g, -1),
-    low_g: expect.anything(),
-    high_g: food.est_g === null ? food.high_g : expect.anything(),
+    low_g:
+      food.est_g !== null && food.low_g !== null && food.high_g === null
+        ? expect.closeTo(food.low_g, -1)
+        : expect.anything(),
+    high_g: food.high_g === null ? null : expect.anything(),
   });
   /** Does it and takes it back. The screen must show at once what the database will hold. */
   async function thereAndBack(change: Change, id?: string) {
