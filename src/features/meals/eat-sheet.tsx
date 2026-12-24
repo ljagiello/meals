@@ -7,6 +7,7 @@ import { Sheet } from "@/ui/sheet";
 import { ChangeMeal } from "./change-meal";
 import { EATING_OUT, isEveryoneOut, type Meal, nameOf } from "./meal";
 import { PersonAte } from "./person-ate";
+import { SeeRecipe } from "./see-recipe";
 import { useKept } from "./use-kept";
 import { useLiveMeals, useMeal } from "./use-meals";
 import { ateWords, mealTitle } from "./words";
@@ -68,10 +69,16 @@ export function EatSheet({
           slot={meal.plan.slot}
           mealId={meal.plan.id}
           field={field}
+          onClose={onClose}
           wasEaten
         />
       ) : (
-        <Everybody meal={meal} onOpen={show} />
+        <>
+          {meal.plan.recipeId && !isEveryoneOut(meal) ? (
+            <SeeRecipe meal={meal} onFollow={onClose} />
+          ) : null}
+          <Everybody meal={meal} onOpen={show} />
+        </>
       )}
     </Sheet>
   );

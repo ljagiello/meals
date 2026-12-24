@@ -12,6 +12,7 @@ import { ChangeMealSheet, type MealAt } from "./change-meal";
 import { earlierDays } from "./days";
 import { EatSheet } from "./eat-sheet";
 import { EATING_OUT, isEveryoneOut, nameOf } from "./meal";
+import { Remark } from "./remark";
 import { earlierQuery, useLiveMeals, useSituation } from "./use-meals";
 import { longDay, remarks, shortDay } from "./words";
 
@@ -73,11 +74,7 @@ export function EarlierScreen() {
                 leftStrong
                 strong={slot === "dinner" && meal !== null && !isOut}
                 dim={!meal || isOut}
-                note={
-                  note ? (
-                    <span className="block max-w-32 text-right">{note}</span>
-                  ) : undefined
-                }
+                note={note ? <Remark>{note}</Remark> : undefined}
                 onClick={() =>
                   meal
                     ? eating.show(meal.plan.id)

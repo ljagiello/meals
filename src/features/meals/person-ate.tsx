@@ -48,10 +48,11 @@ export function PersonAte({
 
   const isAway = isOut(meal, eater.id);
   const ate = howOf(meal, eater.id) ?? { how: isAway ? "out" : "planned" };
+  /** `words` = what follows the name in the message: "ate less". */
   const say = (next: Ate, words: string) => {
     onDone();
     if (next.how !== ate.how || next.how === "other")
-      change(recordEaten(meal, eater.id, next, `${eater.name}: ${words}`));
+      change(recordEaten(meal, eater.id, next, `${eater.name} ${words}`));
   };
   const known = { eaters, meals: [...linked, ...situation.meals] };
   const here = () => {
@@ -62,7 +63,7 @@ export function PersonAte({
         eater.id,
         joinMeal(planning, known, meal, eater.id),
         linked,
-        `${eater.name}: ate here`,
+        `${eater.name} ate here`,
       ),
     );
   };
@@ -134,13 +135,17 @@ export function PersonAte({
   const options: { ate: Ate; label: string; words: string }[] = isAway
     ? [
         { ate: { how: "out" }, label: "Ate out", words: "ate out" },
-        { ate: { how: "nothing" }, label: "Nothing", words: "nothing" },
+        { ate: { how: "nothing" }, label: "Nothing", words: "ate nothing" },
       ]
     : [
-        { ate: { how: "planned" }, label: "As planned", words: "as planned" },
-        { ate: { how: "less" }, label: "Less", words: "less" },
-        { ate: { how: "more" }, label: "More", words: "more" },
-        { ate: { how: "nothing" }, label: "Nothing", words: "nothing" },
+        {
+          ate: { how: "planned" },
+          label: "As planned",
+          words: "ate as planned",
+        },
+        { ate: { how: "less" }, label: "Less", words: "ate less" },
+        { ate: { how: "more" }, label: "More", words: "ate more" },
+        { ate: { how: "nothing" }, label: "Nothing", words: "ate nothing" },
       ];
   return (
     <>
@@ -204,7 +209,7 @@ export function PersonAte({
                 onToggle={() =>
                   say(
                     { how: "other", title, guess: sizes[size] },
-                    `${size} meal`,
+                    `ate a ${size} meal`,
                   )
                 }
               >

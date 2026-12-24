@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { Eater } from "@/lib/household";
 import {
   type Ate,
   entryAgain,
@@ -174,14 +175,14 @@ describe("the words next to a meal", () => {
   const note = (now: Meal) => remarks(now, eaters, []);
   it("only says what was different", () => {
     expect(note(meal)).toBe("");
-    expect(note(told(meal, { [TEEN]: { how: "more" } }))).toBe("Teen more");
+    expect(note(told(meal, { [TEEN]: { how: "more" } }))).toBe("Teen ate more");
     expect(
       note(told(meal, { [A1]: { how: "less" }, [A2]: { how: "less" } })),
-    ).toBe("Adult 1 and Adult 2 less");
+    ).toBe("Adult 1 and Adult 2 ate less");
     expect(
       note(told(meal, { [A1]: { how: "less" }, [A2]: { how: "nothing" } })),
     ).toBe("Adult 1 and Adult 2");
-    expect(note(outMeal)).toBe("Teen out");
+    expect(note(outMeal)).toBe("without Teen");
     const other: Ate = { how: "other", title: "Something typed", guess: GUESS };
     expect(note(told(meal, { [A2]: other }))).toBe("Adult 2");
     expect(note(told(meal, { [A1]: other, [A2]: other }))).toBe(
@@ -201,8 +202,25 @@ describe("the words next to a meal", () => {
   });
   it("names the only one at home instead of everybody who is out", () => {
     expect(note(home(A2))).toBe("only Adult 2");
-    expect(note(home(A1, A2))).toBe("Teen out");
+    expect(note(home(A1, A2))).toBe("without Teen");
     expect(note(home(A1, A2, TEEN))).toBe("");
+  });
+
+  it("names several who are out, if more than one person stays", () => {
+    const guest: Eater = {
+      id: "b0000000-0000-4000-8000-000000000004",
+      name: "Guest",
+      targetMode: "range",
+      userId: null,
+    };
+    const four = [...eaters, guest];
+    const now = home(A2);
+    now.plan.eaters.push({
+      eaterId: guest.id,
+      status: "eating",
+      estimate: null,
+    });
+    expect(remarks(now, four, [])).toBe("without Adult 1 and Teen");
   });
 
   it("says who is out as soon as anything is not as usual, and who is at home only if nobody is out", () => {
@@ -219,8 +237,8 @@ describe("the words next to a meal", () => {
     const at = (now: Meal, ...ids: string[]) =>
       exceptions(now, eaters, usually(...ids));
     expect(at(home(A1, A2), TEEN)).toBe("");
-    expect(at(home(A2, TEEN), A1, A2, TEEN)).toBe("Adult 1 out");
-    expect(at(home(A1, A2), A2, TEEN)).toBe("Teen out");
+    expect(at(home(A2, TEEN), A1, A2, TEEN)).toBe("without Adult 1");
+    expect(at(home(A1, A2), A2, TEEN)).toBe("without Teen");
     expect(at(home(A2), TEEN)).toBe("only Adult 2");
     expect(at(home(A1, A2, TEEN), TEEN)).toBe("Teen at home");
     expect(at(home(A1, A2, TEEN), A2, TEEN)).toBe("everyone at home");
@@ -239,16 +257,16 @@ describe("the words next to a meal", () => {
     };
     const more = told(outMeal, { [A1]: { how: "more" } });
     expect(note(more)).toBe("Adult 1 and Teen");
-    expect(remarks(more, eaters, [teenIsUsuallyOut])).toBe("Adult 1 more");
+    expect(remarks(more, eaters, [teenIsUsuallyOut])).toBe("Adult 1 ate more");
     expect(note(told(outMeal, { [TEEN]: { how: "nothing" } }))).toBe(
-      "Teen nothing",
+      "Teen ate nothing",
     );
     expect(
       note(told(outMeal, { [A1]: { how: "more" }, [A2]: { how: "less" } })),
     ).toBe("everyone");
     // The row says "Eating out" itself.
     expect(note(told(home(), { [A1]: { how: "nothing" } }))).toBe(
-      "Adult 1 nothing",
+      "Adult 1 ate nothing",
     );
   });
 
@@ -258,7 +276,7 @@ describe("the words next to a meal", () => {
       [A2]: { how },
       [TEEN]: { how: "less" },
     });
-    expect(note(told(meal, everybody("less")))).toBe("everyone less");
+    expect(note(told(meal, everybody("less")))).toBe("everyone ate less");
     expect(note(told(meal, everybody("nothing")))).toBe("everyone");
   });
 
@@ -267,6 +285,6 @@ describe("the words next to a meal", () => {
       [TEEN]: { how: "other", title: EATING_OUT, guess: GUESS },
     });
     expect(ateWords(now, TEEN)).toBe("ate out");
-    expect(note(now)).toBe("Teen out");
+    expect(note(now)).toBe("without Teen");
   });
 });

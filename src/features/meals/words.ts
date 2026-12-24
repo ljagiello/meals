@@ -46,12 +46,12 @@ export const listOf = (names: string[]): string =>
 export const whoIsOut = (meal: Meal, eaters: Eater[]): Eater[] =>
   eaters.filter(({ id }) => isOut(meal, id));
 
-/** "Teen out", or "only Adult 1" if everybody else is. */
+/** Read together with the dish: "Tacos, without Teen", or "only Adult 1" if everybody else is out. */
 export function outWords(out: Eater[], meal: Meal, eaters: Eater[]): string {
   const [first, ...others] = eaters.filter(({ id }) => !isOut(meal, id));
   return out.length > 1 && first && others.length === 0
     ? `only ${first.name}`
-    : `${listOf(out.map(({ name }) => name))} out`;
+    : `without ${listOf(out.map(({ name }) => name))}`;
 }
 
 const everybody = (some: unknown[], eaters: Eater[]) =>
@@ -79,16 +79,17 @@ export function exceptions(
   return `${others.length > 0 ? "everyone" : first.name} at home`;
 }
 
+/** What follows the name of a person. */
 const WORD: Record<Ate["how"], string> = {
-  planned: "",
-  less: "less",
-  more: "more",
-  nothing: "nothing",
-  out: "out",
+  planned: "as planned",
+  less: "ate less",
+  more: "ate more",
+  nothing: "ate nothing",
+  out: "ate out",
   other: "",
 };
 /**
- * Next to an earlier meal: "Teen more". Another dish, or several people with different stories: only the names, also of those who were
+ * Next to an earlier meal: "Teen ate more". Another dish, or several people with different stories: only the names, also of those who were
  * out.
  */
 export function remarks(
@@ -119,7 +120,7 @@ export function remarks(
 /** What stands next to a name when a meal is opened. */
 export function ateWords(meal: Meal, eaterId: string): string {
   const ate = howOf(meal, eaterId);
-  if (!ate) return isOut(meal, eaterId) ? "ate out" : "as planned";
-  if (ateOut(ate)) return "ate out";
+  if (!ate) return isOut(meal, eaterId) ? WORD.out : WORD.planned;
+  if (ateOut(ate)) return WORD.out;
   return ate.how === "other" ? ate.title : WORD[ate.how];
 }

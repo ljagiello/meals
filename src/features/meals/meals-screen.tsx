@@ -3,20 +3,28 @@
 import type { Route } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { madeOf } from "@/domain/needs";
 import { useSheet } from "@/features/kitchen/use-sheet";
 import { NotLoaded } from "@/features/recipes/not-loaded";
-import { useAtHome } from "@/features/recipes/use-recipe-list";
+import { useNeeds } from "@/features/recipes/use-needs";
+import { useRecipeList } from "@/features/recipes/use-recipe-list";
 import { useHousehold } from "@/lib/household";
+import { useRefetchOnChange } from "@/lib/live-query";
 import { useHour } from "@/lib/use-today";
 import { Page } from "@/ui/page";
 import { Row } from "@/ui/row";
 import { ChangeMealSheet, type MealAt } from "./change-meal";
 import { comingDays, type DayRow, emptyDays, stillToday } from "./days";
 import { EatSheet } from "./eat-sheet";
+import { remarkOf } from "./foods";
 import { EATING_OUT, isEveryoneOut, type Meal, mealAt, nameOf } from "./meal";
 import { PlanDaysSheet } from "./plan-days-sheet";
+import { Remark } from "./remark";
 import { useLiveMeals, usePlanning, useSituation } from "./use-meals";
 import { exceptions, longDay, outWords, shortDay, whoIsOut } from "./words";
+
+/** What is at home decides what has to be bought. */
+const STOCK = ["stock_items"] as const;
 
 /** The first tab: tonight, the coming days, and the way to everything else about food. */
 export function MealsScreen() {
@@ -24,9 +32,8 @@ export function MealsScreen() {
   const hour = useHour(timezone);
   useLiveMeals();
   const { situation, coming, isFailed, retry } = useSituation();
-  // So that a sheet has its dishes, and what is at home, when it opens.
-  usePlanning(today);
-  useAtHome();
+  useRefetchOnChange("kitchen", STOCK);
+  usePlanning(today); // so that a sheet has its dishes when it opens
   const changing = useSheet<MealAt>();
   const planning = useSheet<true>();
   const eating = useSheet<string>();
@@ -145,15 +152,24 @@ function ChangeDinner({ onChange }: { onChange: () => void }) {
 
 function Dinner({ meal, onChange }: { meal: Meal; onChange: () => void }) {
   const { eaters } = useHousehold();
+  const { rows, isFailed } = useRecipeList();
+  const needs = useNeeds();
   if (isEveryoneOut(meal)) return <OutTonight onChange={onChange} />;
+  const { recipeId } = meal.plan;
+  const recipe = rows?.find(({ id }) => id === recipeId);
   const out = whoIsOut(meal, eaters);
   const details = [
     meal.minutes ? `${meal.minutes} minutes` : null,
+    remarkOf(meal, needs),
     out.length > 0 ? outWords(out, meal, eaters) : null,
   ].filter(Boolean);
   return (
     <>
       <Title>{nameOf(meal)}</Title>
+      {/* The room of one line is there from the start, so that Cook stays in its place. */}
+      {recipe || (recipeId && !rows && !isFailed) ? (
+        <p className="small min-h-6 pt-1">{recipe && madeOf(recipe.needs)}</p>
+      ) : null}
       {details.length > 0 ? (
         <p className="pt-1.5 text-soft">{details.join(", ")}</p>
       ) : null}
@@ -233,7 +249,7 @@ function MealRow({
       leftStrong
       strong={slot === "dinner" && meal !== null && !isOut}
       dim={!meal || isOut}
-      note={note || undefined}
+      note={note ? <Remark>{note}</Remark> : undefined}
       onClick={onOpen}
       aria-label={`${day}, ${slot}: ${name}${note ? `, ${note}` : ""}`}
     >

@@ -30,6 +30,7 @@ import {
   type Planning,
   planMeal,
   planOpen,
+  planWithoutRecipe,
   sizedMeal,
 } from "@/features/meals/planner";
 import { resized } from "@/features/meals/resize";
@@ -810,14 +811,24 @@ const nameOfRecipe = (id: string | null) => {
   const found = one(planning.dishes.find((d) => d.recipe.id === id));
   return found.shortTitle ?? found.recipe.title;
 };
+/** The names of the rows, without the line about what is in them. */
+const namesIn = (rows: Locator): Promise<string[]> =>
+  rows.locator(".what").evaluateAll((all) =>
+    all.map((what) =>
+      [...what.childNodes]
+        .filter((node) => node.nodeType === Node.TEXT_NODE)
+        .map((node) => node.textContent)
+        .join(""),
+    ),
+  );
 /** Another dish of the open sheet: the first one that is not chosen, and not `but`. */
 async function otherName(page: Page, but?: string) {
-  const free = sheet(page).locator('[role="radio"][aria-checked="false"]');
+  const free = sheet(page).getByRole("radio", { checked: false });
   await expect(free.nth(1)).toBeVisible();
-  const names = await free.locator(".what").allTextContents();
+  const names = await namesIn(free);
   return one(names.find((name) => name !== but));
 }
-/** Where everything in the open sheet stands: the top of each row, by its name. What is invisible has no place. */
+/** Where everything in the open sheet stands: the top of each row, by its name and its foods. What is invisible has no place. */
 async function places(page: Page, atLeast = 9) {
   await expect(sheet(page)).not.toHaveAttribute("data-starting-style"); // it still has to slide in
   const all = await sheet(page).evaluate(async (element) => {
@@ -827,18 +838,26 @@ async function places(page: Page, atLeast = 9) {
     );
     return [...parts]
       .filter((part) => part.checkVisibility({ visibilityProperty: true }))
-      .map((part): [string, number] => [
-        part.querySelector(".what")?.textContent ??
-          part.getAttribute("aria-label") ??
-          part.textContent ??
-          "",
-        Math.round(part.getBoundingClientRect().top),
-      ]);
+      .map((part): [string, number] => {
+        const what = part.querySelector(".what");
+        const words = what
+          ? [...what.childNodes]
+              .filter(
+                (node) => !(node instanceof Element && node.matches(".note")),
+              )
+              .flatMap((node) => node.textContent || [])
+              .join(": ")
+          : (part.getAttribute("aria-label") ?? part.textContent ?? "");
+        return [words, Math.round(part.getBoundingClientRect().top)];
+      });
   });
   // Five dishes, "Eating out", the search and three names.
   expect(all.length).toBeGreaterThanOrEqual(atLeast);
   return all;
 }
+/** "3 to buy", from the first row to the last. */
+const remarksIn = (page: Page) =>
+  sheet(page).locator(".note:visible").allTextContents();
 /** Today at this time at home, wherever this computer is. */
 const todayAt = (hour: number, minute: number): Date => {
   const { timezone } = household;
@@ -1008,7 +1027,9 @@ test.describe("Meals", () => {
     // The one furthest from the first: nothing may move under the finger.
     await otherName(page);
     const old = await places(page);
-    const [name] = one(old.filter(([what]) => what !== "Eating out")[4]);
+    const said = await remarksIn(page);
+    expect(said).toHaveLength(5);
+    const name = one((await namesIn(sheet(page).getByRole("radio")))[4]);
     await dish(page, name).click();
     await expect(dish(page, name)).toBeChecked();
     await expect(toast(page)).toContainText(`${name} on ${longDay(day(1))}`);
@@ -1017,6 +1038,7 @@ test.describe("Meals", () => {
     expect(after.plan.portions.length).toBeGreaterThan(0);
     await looksRight(page);
     expect(await places(page)).toEqual(old);
+    expect(await remarksIn(page)).toEqual(said.slice(1));
 
     const aside = sheet(page).getByText("Not for a while", { exact: true });
     await aside.click();
@@ -1051,7 +1073,7 @@ test.describe("Meals", () => {
     await expect(rowOf(page, day(1), "dinner")).toHaveText(name);
   });
 
-  test("no row moves when names need two lines and it turns out late what is at home", async ({
+  test("the dishes wait until it is known what is at home, and then no row moves, also with long names", async ({
     page,
   }) => {
     await page.setViewportSize(SMALL);
@@ -1067,43 +1089,68 @@ test.describe("Meals", () => {
       .from("products")
       .select("id")
       .throwOnError();
-    let tell = () => {};
-    const isKnown = new Promise<void>((resolve) => {
-      tell = resolve;
-    });
-    // The planner reads the stock too, with one more column.
+    const free = Promise.withResolvers<void>();
+    // The planner reads the stock too, with other columns.
     const isRemark = ({ pathname, search }: URL) =>
-      pathname.endsWith("/stock_amounts") && !search.includes("est_g");
+      pathname.endsWith("/stock_amounts") && search.includes("is_low");
+    let isLeft = true;
     await page.route(isRemark, async (route) => {
-      await isKnown;
+      await free.promise;
       const json = foods.map(({ id }) => ({
         product_id: id,
+        est_g: 1_000_000,
         low_g: 1_000_000,
+        high_g: 1_000_000,
+        is_low: false,
         is_stale: false,
       }));
-      await route.fulfill({ json });
+      await route.fulfill({ json: isLeft ? json : [] });
     });
     await page.goto(HOME);
+    const [made, cook] = [
+      page.locator("main h1 + p"),
+      page.locator("main .main"),
+    ];
+    const box = async (part: Locator) => one(await part.boundingBox());
+    await expect(cook).toHaveText("Cook");
+    await expect(made).toHaveText("");
+    const early = [await box(made), await box(cook)] as const;
     await rowOf(page, day(1), "dinner").click();
-    const notes = sheet(page).getByText("all at home");
-    await otherName(page);
-    const early = await places(page);
-    tell();
+    await expect(dish(page, "Eating out")).toBeVisible();
     await page.waitForTimeout(1000);
-    await expect(notes).toHaveCount(0);
-    expect(await places(page)).toEqual(early);
-    await sheet(page).getByRole("button", { name: "Done" }).click();
-    await expect(sheet(page)).toHaveCount(0);
-
-    await rowOf(page, day(1), "dinner").click();
-    await expect(notes.first()).toBeVisible();
+    // Only the dish of that day, and "Eating out".
+    await expect(sheet(page).getByRole("radio")).toHaveCount(2);
+    free.resolve();
+    await otherName(page);
     const old = await places(page);
+    const said = await remarksIn(page);
+    expect(said).toEqual(Array(5).fill("all at home"));
+    // Cook stands where it stood, unless the foods need a second line.
+    await expect(made).not.toHaveText("");
+    const more = (await box(made)).height - early[0].height;
+    expect(more % 20).toBe(0);
+    expect((await box(cook)).y).toBe(early[1].y + more);
+
+    // Somebody else uses everything up: what the open sheet says stays as it was.
+    isLeft = false;
+    const again = page.waitForResponse((r) => isRemark(new URL(r.url())));
+    await db
+      .from("stock_items")
+      .delete()
+      .not("household_id", "is", null)
+      .throwOnError();
+    await again;
+    await expect(page.locator("main p").nth(1)).toContainText("to buy");
+    expect(await places(page)).toEqual(old);
+    expect(await remarksIn(page)).toEqual(said);
+
     const name = await otherName(page);
     await dish(page, name).click();
     await expect(dish(page, name)).toBeChecked();
     const aside = sheet(page).getByText("Not for a while", { exact: true });
     await expect(aside).toBeVisible();
     expect(await places(page)).toEqual(old);
+    expect(await remarksIn(page)).toEqual(said.slice(1));
     const cut = await sheet(page)
       .locator(".what")
       .evaluateAll((all) =>
@@ -1118,19 +1165,158 @@ test.describe("Meals", () => {
     expect(await places(page)).toEqual(old);
   });
 
+  test("the first dish is as high as it will be with Not for a while beside it", async ({
+    page,
+  }) => {
+    await page.setViewportSize(SMALL);
+    // It has room beside "3 to buy", but not beside "Not for a while".
+    await page.route("**/rest/v1/*?*short_title*", async (route) => {
+      const response = await route.fetch();
+      const body = (await response.text()).replace(
+        /"short_title":\s*(null|"[^"]*")/g,
+        '"short_title":"Something warm"',
+      );
+      await route.fulfill({ response, body });
+    });
+    await db
+      .from("stock_items")
+      .delete()
+      .not("household_id", "is", null)
+      .throwOnError();
+    await page.goto(HOME);
+    await rowOf(page, day(1), "dinner").click();
+    await otherName(page);
+    const old = await places(page);
+    const rows = sheet(page).getByRole("radio");
+    await rows.nth(1).click();
+    await expect(rows.nth(1)).toBeChecked();
+    await expect(sheet(page).getByText("Not for a while")).toBeVisible();
+    expect(await places(page)).toEqual(old);
+    await looksRight(page);
+  });
+
+  test("a dish says what it is made of and how much is to buy, and leads to its recipe", async ({
+    page,
+  }) => {
+    const [tonight, tomorrow] = [await mealOn(today), await mealOn(day(1))];
+    const foods = async (meal: Meal) => {
+      const { data } = await db
+        .from("planned_uses")
+        .select("name, product_id, grams, is_open, is_optional, is_staple")
+        .eq("planned_meal_id", meal.plan.id)
+        .throwOnError();
+      return data;
+    };
+    // Nothing at home: everything has to be bought, but salt and what the dish can do without.
+    await db
+      .from("stock_items")
+      .delete()
+      .not("household_id", "is", null)
+      .throwOnError();
+    const count = async (meal: Meal) =>
+      (await foods(meal)).filter(
+        (food) =>
+          !food.is_optional &&
+          !food.is_staple &&
+          (food.is_open || (food.grams ?? 0) > 0),
+      ).length;
+    await page.goto(HOME);
+    const [made, details] = [
+      page.locator("main h1 + p"),
+      page.locator("main p").nth(1),
+    ];
+    await expect(made).toHaveText(/^\p{Lu}[^,]+(, [^,]+){1,2}$/u);
+    await expect(details).toHaveText(
+      `${tonight.minutes} minutes, ${await count(tonight)} to buy`,
+    );
+    const names = (await foods(tonight)).map((f) => f.name);
+    for (const food of one(await made.textContent()).split(", "))
+      expect(names.map((n) => n?.toLowerCase())).toContain(food.toLowerCase());
+    // The days below stay calm.
+    await expect(page.locator("section.day .under")).toHaveCount(0);
+    await expect(page.locator("section.day")).not.toContainText(["to buy"]);
+    await looksRight(page);
+
+    // The sheet says the same about the same dish.
+    await page.getByRole("button", { name: "Change dinner" }).click();
+    const chosen = dish(page, nameOf(tonight));
+    await expect(chosen).toBeChecked();
+    await expect(chosen.locator(".under")).toHaveText(
+      one(await made.textContent()),
+    );
+    await expect(chosen.locator(".note")).toHaveText(
+      `${await count(tonight)} to buy`,
+    );
+    for (const one of await sheet(page).locator(".under:visible").all())
+      await expect(one).not.toHaveText("");
+    expect(await remarksIn(page)).toHaveLength(5);
+    await done(page);
+
+    await rowOf(page, day(1), "dinner").click();
+    await expect(dish(page, nameOf(tomorrow)).locator(".note")).toHaveText(
+      `${await count(tomorrow)} to buy`,
+    );
+    await sheet(page).getByRole("link", { name: "See the recipe" }).click();
+    await expect(page).toHaveURL(
+      `/recipes/${tomorrow.plan.recipeId}?meal=${tomorrow.plan.id}`,
+    );
+    const title = page.locator("main h1:visible");
+    await expect(title).toHaveText(tomorrow.plan.title);
+    await page.goBack();
+    await expect(title).toHaveText(nameOf(tonight));
+    await expect(sheet(page)).toHaveCount(0);
+
+    // What is over is bought already.
+    const past = await mealOn(day(-1));
+    await page.goto("/earlier");
+    const open = () =>
+      page
+        .getByRole("button", { name: `${shortDay(day(-1))}, dinner` })
+        .click();
+    await open();
+    await sheet(page).getByText("We had another dish").click();
+    await expect(dish(page, nameOf(past)).locator(".under")).not.toHaveText("");
+    await expect(sheet(page).locator(".note:visible")).toHaveCount(0);
+    await looksRight(page);
+    await done(page);
+    await open();
+    await sheet(page).getByRole("link", { name: "See the recipe" }).click();
+    await expect(title).toHaveText(past.plan.title);
+
+    // Typed words have no recipe.
+    const plan = planWithoutRecipe(planning, eaters, {
+      newId: past.plan.id,
+      date: day(-1),
+      slot: "dinner",
+      title: "Something typed",
+      meal: past,
+    });
+    const look = { shortTitle: null, minutes: null };
+    await run(replaceDish(past, plan, look, await allMeals(), ""));
+    await page.goto("/earlier");
+    await open();
+    await expect(sheet(page).getByText("We had another dish")).toBeVisible();
+    await expect(sheet(page).getByRole("link")).toHaveCount(0);
+    await sheet(page).getByText("We had another dish").click();
+    await otherName(page);
+    await expect(sheet(page).getByRole("link")).toHaveCount(0);
+  });
+
   test("somebody eats out, then everybody, and a dish brings them back", async ({
     page,
   }) => {
     await page.goto(HOME);
-    const before = await mealOn(today);
     const [first] = eaters.map((e) => e.name);
+    const before = await mealOn(today);
     await page.getByRole("button", { name: "Change dinner" }).click();
     const seat = (name: string | undefined) =>
       sheet(page).getByRole("checkbox", { name: one(name) });
     await seat(first).click();
     await expect(toast(page)).toContainText(`${first} eats out tonight`);
-    await expect(page.locator("main p").first()).toHaveText(
-      `${before.minutes} minutes, ${first} out`,
+    await expect(page.locator("main p").nth(1)).toHaveText(
+      new RegExp(
+        `^${before.minutes} minutes, (\\d+ to buy|all at home), without ${first}$`,
+      ),
     );
     const smaller = await mealOn(today);
     for (const [i, part] of smaller.plan.components.entries())
@@ -1186,7 +1372,7 @@ test.describe("Meals", () => {
 
     await field.fill("Zzz unknown dish");
     await expect(sheet(page).getByRole("radio")).toHaveCount(0);
-    const link = sheet(page).getByRole("link");
+    const link = sheet(page).getByRole("link", { name: "Zzz" });
     await expect(link).toHaveAttribute(
       "href",
       "/recipes/new?q=Zzz%20unknown%20dish",
@@ -1437,11 +1623,14 @@ test("the name of a dish is never cut: beside a long remark it goes on in a seco
     }
   };
   await page.goto(HOME);
-  await isWhole(day(1), `${one(first).name} out`);
+  await isWhole(day(1), `without ${one(first).name}`);
   await isWhole(day(2), `only ${one(second).name}`);
   await looksRight(page);
   await page.goto("/earlier");
-  await isWhole(day(-2), `${one(first).name} and ${one(third).name} nothing`);
+  await isWhole(
+    day(-2),
+    `${one(first).name} and ${one(third).name} ate nothing`,
+  );
   await looksRight(page);
 
   // The remark is only a name when somebody ate another dish; the sheet says all of it.
@@ -1485,10 +1674,10 @@ test.describe("Earlier meals", () => {
     await expect(days.nth(1)).toContainText(shortDay(day(-1)));
     await expect(days.nth(1).locator(".note")).toHaveCount(0);
     await expect(days.nth(2).locator(".note")).toHaveText(
-      `${one(third).name} more`,
+      `${one(third).name} ate more`,
     );
     await expect(days.nth(3).locator(".note")).toHaveText(
-      `${one(first).name} out`,
+      `without ${one(first).name}`,
     );
     await looksRight(page);
 
@@ -1582,7 +1771,7 @@ test.describe("Earlier meals", () => {
     await looksRight(page);
     await dish(page, "More").click();
     await expect(person(page, who.name)).toContainText("more");
-    await expect(toast(page)).toContainText(`${who.name}: more`);
+    await expect(toast(page)).toContainText(`${who.name} ate more`);
     expect(await said()).toEqual({ how: "more" });
 
     // Made-up foods: 2 x 200 g of 100 kcal, and 100 g of 50 kcal. The sample AI and the real table play no part.
@@ -1765,9 +1954,9 @@ test.describe("a past meal nobody planned", () => {
     const who = one(eaters[2]).name;
     await sheet(page).getByRole("button", { name: who }).click();
     await dish(page, "Less").click();
-    await expect(toast(page)).toContainText(`${who}: less`);
+    await expect(toast(page)).toContainText(`${who} ate less`);
     await done(page);
-    await expect(lunch).toContainText(`${who} less`);
+    await expect(lunch).toContainText(`${who} ate less`);
     expect(howOf(await mealOn(day(-1), "lunch"), one(eaters[2]).id)).toEqual({
       how: "less",
     });
@@ -1788,7 +1977,9 @@ test.describe("a past meal nobody planned", () => {
     await sheet(page).getByRole("checkbox", { name: who }).click();
     await expect(toast(page)).toContainText(`${who} ate out`);
     await done(page);
-    await expect(row(page, day(-2), "dinner")).toHaveText(`${words}${who} out`);
+    await expect(row(page, day(-2), "dinner")).toHaveText(
+      `${words}without ${who}`,
+    );
     expect((await mealOn(day(-2))).plan).toMatchObject({
       recipeId: null,
       title: words,
@@ -1929,7 +2120,7 @@ test.describe("two phones", () => {
     await sheet(page)
       .getByRole("checkbox", { name: one(eaters[2]).name })
       .click();
-    await expect(there).toContainText(`${one(eaters[2]).name} out`, {
+    await expect(there).toContainText(`without ${one(eaters[2]).name}`, {
       timeout: 5000,
     });
   });
@@ -2205,7 +2396,7 @@ test.describe("nothing of the other phone gets lost", () => {
         expect((await weigh()).plates).not.toEqual(old);
         await dish(page, how).click();
         await expect(toast(page)).toContainText(
-          `${who.name}: ${how.toLowerCase()}`,
+          `${who.name} ate ${how.toLowerCase()}`,
         );
         expect(await share(who.id)).toBeCloseTo(factor, 2);
         expect((await facts(today)).said[1]).toEqual({
@@ -2398,11 +2589,11 @@ test.describe("nothing of the other phone gets lost", () => {
     await secondPhone.waitForTimeout(1500); // connected
     await person(page).click();
     await dish(page, "Less").click();
-    await expect(toast(page)).toContainText(`${who.name}: less`);
+    await expect(toast(page)).toContainText(`${who.name} ate less`);
     await expect(person(secondPhone)).toContainText("less");
     await person(secondPhone).click();
     await dish(secondPhone, "Nothing").click();
-    await expect(toast(secondPhone)).toContainText(`${who.name}: nothing`);
+    await expect(toast(secondPhone)).toContainText(`${who.name} ate nothing`);
     const corrected = await facts(day(-1));
     expect(corrected.said[1]).toEqual({ how: "nothing" });
 

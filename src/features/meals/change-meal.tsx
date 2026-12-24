@@ -3,7 +3,6 @@
 import type { Route } from "next";
 import { type RefObject, useRef, useState } from "react";
 import type { Slot } from "@/domain/drafts";
-import { useAtHome } from "@/features/recipes/use-recipe-list";
 import { addDays, type IsoDate } from "@/lib/dates";
 import { useHousehold } from "@/lib/household";
 import { AddField } from "@/ui/field";
@@ -19,6 +18,7 @@ import {
   replaceDish,
 } from "./changes";
 import { isOut } from "./eaten";
+import type { Foods } from "./foods";
 import { EATING_OUT, isEveryoneOut, type Meal, mealAt, nameOf } from "./meal";
 import {
   type Dish,
@@ -30,7 +30,9 @@ import {
   suggestions,
   usuallyAway,
 } from "./planner";
+import { SeeRecipe } from "./see-recipe";
 import { usePlannedChange } from "./use-change";
+import { useFoods } from "./use-foods";
 import { useKept } from "./use-kept";
 import { useMeal, usePlanning, useSituation } from "./use-meals";
 import { mealTitle, monthDay, when } from "./words";
@@ -75,6 +77,7 @@ export function ChangeMealSheet({
           {...kept}
           past={past}
           field={field}
+          onClose={onClose}
           wasEaten={past !== undefined}
         />
       ) : null}
@@ -105,11 +108,13 @@ export function ChangeMeal({
   wasEaten = false,
   past = [],
   field,
+  onClose,
 }: MealAt & {
   wasEaten?: boolean;
   past?: Meal[];
   /** For the button of the sheet: it saves what somebody ate, too. A search is nothing to save. */
   field: RefObject<HTMLFormElement | null>;
+  onClose: () => void;
 }) {
   const { today, eaters, userId } = useHousehold();
   const { situation: coming } = useSituation();
@@ -120,29 +125,29 @@ export function ChangeMeal({
   const situation = { ...coming, meals: all };
   const { planning, load } = usePlanning(date);
   const change = usePlannedChange(load);
-  const atHome = useAtHome();
+  const foods = useFoods(meal);
 
   const [text, setText] = useState("");
   /** The dish the sheet opened with. It keeps its place, so that a second tap brings it back. */
   const [first] = useState(meal?.plan.recipeId ?? null);
   /** Found by searching. */
   const [found, setFound] = useState<string[]>([]);
-  /** Worked out once, with what was at home then: neither the list nor the height of a row may change under the finger. */
+  /** Worked out once, with what was at home then: neither the list nor the words and the height of a row may change under the finger. */
   const [offered, setOffered] = useState<{
     ids: string[];
-    atHome: Set<string>;
+    foods: Map<string, Foods>;
   } | null>(null);
-  if (planning && !offered)
+  if (planning && foods && !offered)
     setOffered({
       ids: suggestions(planning, situation, { date, slot, meal }).map(
         (dish) => dish.recipe.id,
       ),
-      atHome,
+      foods,
     });
 
   const isOutForAll = meal !== null && isEveryoneOut(meal);
   const current = isOutForAll ? null : (meal?.plan.recipeId ?? null);
-  const ids = [...new Set([first, ...found, ...(offered?.ids ?? [])])];
+  const ids = offered ? [...new Set([first, ...found, ...offered.ids])] : [];
   const listed = ids
     .flatMap(
       (id) => planning?.dishes.find((dish) => dish.recipe.id === id) ?? [],
@@ -156,7 +161,8 @@ export function ChangeMeal({
     )
     .slice(0, OFFERED);
   const typed = text.trim();
-  const dishes = typed && planning ? findDishes(planning, typed) : listed;
+  const dishes =
+    typed && planning && offered ? findDishes(planning, typed) : listed;
 
   const at = when(today, date, slot);
   const put = (
@@ -246,11 +252,8 @@ export function ChangeMeal({
     );
   };
 
-  // The dish that was just taken off this meal.
-  const replaced =
-    !wasEaten && first !== null && current !== null && current !== first
-      ? planning?.dishes.find((dish) => dish.recipe.id === first)
-      : undefined;
+  /** Another dish was just taken instead of the first one. */
+  const isReplaced = current !== null && current !== first;
   const putAside = (dish: Dish) => {
     if (!meal) return;
     const home = eaters.filter(({ id }) => !isOut(meal, id));
@@ -276,11 +279,20 @@ export function ChangeMeal({
     !isOutForAll &&
     !dishes.some((dish) => dish.recipe.id === current);
   const minutes = (n: number | null) => (n ? `${n} min` : "");
-  const remark = ({ recipe }: Dish) =>
-    !wasEaten && offered?.atHome.has(recipe.id) ? "all at home" : undefined;
+  /** What a row says about its dish. What was eaten is bought already. */
+  const about = (dish: Dish) => {
+    const known = offered?.foods.get(dish.recipe.id);
+    return {
+      name: nameOfDish(dish),
+      left: minutes(dish.minutes),
+      under: known?.madeOf,
+      note: wasEaten ? undefined : known?.remark,
+    };
+  };
   const hasPlates = meal !== null && meal.plan.title !== EATING_OUT;
   return (
     <>
+      <SeeRecipe meal={meal} onFollow={onClose} />
       <Choices label="Dish">
         {!typed && hasOtherName ? (
           <CheckRow
@@ -293,27 +305,23 @@ export function ChangeMeal({
           </CheckRow>
         ) : null}
         {dishes.map((dish) =>
-          planning && !typed && dish === replaced ? (
-            <ReplacedRow
+          planning && !typed && !wasEaten && dish.recipe.id === first ? (
+            <FirstRow
               key={dish.recipe.id}
-              name={nameOfDish(dish)}
-              left={minutes(dish.minutes)}
-              note={remark(dish)}
+              {...about(dish)}
+              isReplaced={isReplaced}
               isAside={isUnwanted(planning, dish.recipe.id, today)}
-              onBack={() => choose(dish)}
+              checked={dish.recipe.id === current}
+              onToggle={() => choose(dish)}
               onAside={() => putAside(dish)}
             />
           ) : (
-            <CheckRow
+            <DishRow
               key={dish.recipe.id}
-              role="radio"
+              {...about(dish)}
               checked={dish.recipe.id === current}
-              left={minutes(dish.minutes)}
-              note={remark(dish)}
               onToggle={() => choose(dish)}
-            >
-              {nameOfDish(dish)}
-            </CheckRow>
+            />
           ),
         )}
         {typed ? null : (
@@ -361,50 +369,89 @@ export function ChangeMeal({
   );
 }
 
-/**
- * The dish that was just replaced, in its old place: a tap on it takes it back, and "Not for a while" stands where its circle was. The row
- * it was before lies invisible below it and keeps the height.
- */
-function ReplacedRow({
-  name,
-  left,
-  note,
-  isAside,
-  onBack,
-  onAside,
-}: {
+type About = {
   name: string;
   left: string;
+  /** What it is made of. */
+  under: string | undefined;
+  /** "3 to buy" */
   note: string | undefined;
+};
+
+/** The remark stands at the end of the first line, so that the foods have the whole width below it. */
+const DishRow = ({
+  name,
+  left,
+  under,
+  note,
+  checked,
+  onToggle,
+}: About & { checked: boolean; onToggle: () => void }) => (
+  <CheckRow
+    role="radio"
+    checked={checked}
+    left={left}
+    under={under}
+    aria-label={[name, left, under, note].filter(Boolean).join(", ")}
+    onToggle={onToggle}
+  >
+    {note ? <span className="note float-right pl-3.5">{note}</span> : null}
+    {name}
+  </CheckRow>
+);
+
+/**
+ * The dish the sheet opened with. Once it is replaced it stays in its place: a tap takes it back, and "Not for a while" stands where its
+ * circle was. Both looks are there from the start, one of them invisible, so that the row is always as high as the higher one.
+ */
+function FirstRow({
+  isReplaced,
+  isAside,
+  checked,
+  onToggle,
+  onAside,
+  ...about
+}: About & {
+  isReplaced: boolean;
   isAside: boolean;
-  onBack: () => void;
+  checked: boolean;
+  onToggle: () => void;
   onAside: () => void;
 }) {
+  const { name, left, under } = about;
+  const place = "col-start-1 row-start-1";
   return (
     <div className="grid grid-cols-1">
-      <div className="invisible col-start-1 row-start-1">
-        <CheckRow checked={false} left={left} note={note} onToggle={onBack}>
-          {name}
-        </CheckRow>
+      <div className={`${place} ${isReplaced ? "invisible" : ""}`}>
+        <DishRow {...about} checked={checked} onToggle={onToggle} />
       </div>
-      <div className="row col-start-1 row-start-1">
+      <div className={`relative ${place} ${isReplaced ? "" : "invisible"}`}>
         {/* biome-ignore lint/a11y/useSemanticElements: see CheckRow */}
         <button
           type="button"
-          className="row min-w-0 self-stretch"
+          className="row"
+          data-wrap
           role="radio"
           aria-checked={false}
-          onClick={onBack}
+          aria-label={[name, left, under].filter(Boolean).join(", ")}
+          onClick={onToggle}
         >
           <span className="left">{left}</span>
-          <span className="what whitespace-normal wrap-break-word">{name}</span>
+          <span className="what">
+            {/* The room of what lies over it. */}
+            <span className="float-right h-5.5 w-32" />
+            {name}
+            {under ? <span className="under">{under}</span> : null}
+          </span>
         </button>
         {isAside ? (
-          <span className="note">not for a while</span>
+          <span className="small pointer-events-none absolute top-0 right-0 pt-[11px]">
+            not for a while
+          </span>
         ) : (
           <button
             type="button"
-            className="do self-stretch"
+            className="absolute top-0 right-0 min-h-11 font-bold text-accent"
             onClick={onAside}
             aria-label={`${name}: not for a while`}
           >
