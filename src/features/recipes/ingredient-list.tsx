@@ -1,16 +1,33 @@
 import type { Route } from "next";
+import type { ReactNode } from "react";
+import { sideText } from "@/features/cook/plates";
 import { Row } from "@/ui/row";
 import { Amount } from "./amount";
 import { type AmountLine, lineText } from "./amounts";
+import type { DishSide } from "./for-meal";
+
+/** Food -> "at home" or "to buy". Empty while that is not known. */
+export type FoodRemarks = Map<string, string | undefined>;
+
+/**
+ * The remark beside a food. It has its room from the start: if it took it from the name only when it arrives, a long name would go on in
+ * a second line and move everything below.
+ */
+const Remark = ({ children }: { children: ReactNode }) => (
+  <span className="block w-24 text-right">{children}</span>
+);
 
 /** Amount left, name right. The same food in two parts says which part it is for. */
 export const IngredientList = ({
   lines,
   answerIn,
+  remarks,
 }: {
   lines: AmountLine[];
   /** The recipe where a tap on "How many?" opens the line. */
   answerIn?: string;
+  /** Left out where nobody asks what is at home. */
+  remarks?: FoodRemarks;
 }) =>
   lines.map((line, i) => {
     const { amount, name } = lineText(line);
@@ -18,12 +35,26 @@ export const IngredientList = ({
       (other) => other !== line && other.name === line.name,
     );
     const isAsked = line.question && line.key && answerIn;
+    const remark = remarks?.get(line.productId ?? "");
+    const part = isTwice ? line.part : "";
     return (
       <Row
         // biome-ignore lint/suspicious/noArrayIndexKey: the same food can stand in the list twice
         key={i}
         left={<Amount>{amount}</Amount>}
-        note={isTwice ? line.part : isAsked ? undefined : line.question}
+        // Beside a question there is no room for the remark.
+        under={
+          isAsked && remarks
+            ? [part, remark].filter(Boolean).join(", ") || "\u00a0"
+            : part
+        }
+        note={
+          isAsked ? undefined : remarks ? (
+            <Remark>{remark}</Remark>
+          ) : (
+            line.question
+          )
+        }
         action={isAsked ? line.question : undefined}
         href={
           isAsked
@@ -35,3 +66,22 @@ export const IngredientList = ({
       </Row>
     );
   });
+
+/** What stands beside somebody's plate has to be there too: "1 glass of ayran, for Teen". */
+export const SideList = ({
+  sides,
+  remarks,
+}: {
+  sides: DishSide[];
+  remarks: FoodRemarks;
+}) =>
+  sides.map(({ food, grams, who }) => (
+    <Row
+      key={food.id}
+      left={<Amount>{sideText(grams, food)}</Amount>}
+      under={who}
+      note={<Remark>{remarks.get(food.id)}</Remark>}
+    >
+      {food.name}
+    </Row>
+  ));

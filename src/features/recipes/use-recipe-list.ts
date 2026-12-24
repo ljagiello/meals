@@ -1,11 +1,11 @@
 "use client";
 
 import { queryOptions, useQuery } from "@tanstack/react-query";
-import { isAllAtHome } from "@/domain/needs";
+import { isAllAtHome, type Need, needsOfDish } from "@/domain/needs";
 import { useHousehold } from "@/lib/household";
 import { createClient } from "@/lib/supabase/client";
-import { type ListedRecipe, matching, recipeRows } from "./recipe-list";
-import { inStockQuery, plannedUsesQuery } from "./use-needs";
+import { type ListedRecipe, matching, recipeRows, usesOf } from "./recipe-list";
+import { inStockQuery, plannedUsesQuery, useNeeds } from "./use-needs";
 
 const listQuery = queryOptions({
   queryKey: ["recipes", "list"],
@@ -77,6 +77,25 @@ export function useRecipeList(text = "", insteadOf: string | null = null) {
     insteadOf,
   }).filter(({ id }) => found.has(id));
   return { rows, isFailed, retry };
+}
+
+/**
+ * The foods of one dish and where they are: for this planned meal, or for everybody at home as in the list of recipes. undefined = not
+ * known yet, or there is nothing to buy for it any more.
+ */
+export function useNeedsOfDish(
+  recipeId: string,
+  mealId: string | null,
+): Need[] | undefined {
+  const { eaters } = useHousehold();
+  const plan = useNeeds();
+  const { data: recipes } = useQuery({ ...listQuery, enabled: !mealId });
+  if (!plan) return undefined;
+  if (mealId) return plan.byMeal.get(mealId);
+  const recipe = recipes?.find(({ id }) => id === recipeId);
+  return (
+    recipe && needsOfDish(usesOf(recipe, eaters.length), plan.uses, plan.stock)
+  );
 }
 
 /** The ids of all recipes that can be cooked without shopping. */

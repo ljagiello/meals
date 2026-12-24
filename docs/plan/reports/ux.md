@@ -23,7 +23,7 @@ Three tabs: Meals, Shopping, At home. Tonight and the next days share the Meals 
 
 | Place | Is for | Shows | Leaves out |
 |---|---|---|---|
-| **Meals** | Knowing what's for dinner, then seeing and changing the next days | Tonight's dish, minutes, who is out, Cook. Then three dish names per day, dinner in bold. The first empty day is one short row, "Plan more days". At the end: Earlier meals, Recipes, Nutrition | Badges, verdicts, "did you eat this?", month grid |
+| **Meals** | Knowing what's for dinner, then seeing and changing the next days | Tonight's dish, what it is made of, minutes, how much to buy, who is out, Cook. Then three dish names per day, dinner in bold. The first empty day is one short row, "Plan more days". At the end: Earlier meals, Recipes, Nutrition | Badges, verdicts, "did you eat this?", month grid |
 | **Change a meal** | Swapping a meal nobody wants, or saying who is out | Today's choice and four others, each with what it is made of and what has to be bought, "Eating out" for everyone, a search field, then the three names | Reasons, full ingredient lists, questions about what they will eat |
 | **Something was different** | Correcting a meal, today or earlier | Per person: ate less, ate more, ate nothing, something else | Nutrition numbers |
 | **Cook** | Working in the kitchen | One step per screen: a short title, the text with its amounts, a timer | Everything else |
@@ -39,6 +39,7 @@ Three tabs: Meals, Shopping, At home. Tonight and the next days share the Meals 
 ## 3. Meals
 
 **Tonight**
+- Below the dish one small line with its main foods, then "45 minutes, 9 to buy, without Filip". The days below say nothing about food (mine).
 - Dinner stays on top until midnight, because nothing tells the app it was eaten (mine).
 - If everyone eats out, the title says only that (mine).
 - If nothing is planned: "Nothing planned", "Choose a dish", "Plan more days". With no day planned at all it is "Plan some days".
@@ -47,10 +48,10 @@ Three tabs: Meals, Shopping, At home. Tonight and the next days share the Meals 
 - A list from "1 day" to "7 days", each with its last date. One tap fills them with three meals a day that fit everyone. Any meal can then be changed.
 
 **Replace**
-- Per option: minutes on the left, a short dish name, "all at home" or "3 to buy" on the right, and below the name one small line with its main foods: "Ground beef, corn tortillas, avocados". The dish of today leads to its recipe.
+- Per option: minutes on the left, a short dish name, "all at home" or "3 to buy" on the right, and below the name one small line with its main foods: "Ground beef, corn tortillas, avocados". "See the recipe" below the title of the sheet leads to the recipe of the chosen dish. For a meal that is over the sheet says nothing about buying.
 - A tap swaps the dish in place, and no row moves. The message offers "Undo". The row of the old dish now says "Not for a while" where its circle was: that hides the dish for 30 days (mine). A tap on its name takes it back.
 - Portions, sides and an open shopping list follow by themselves.
-- **Rows stay where they are while a sheet is open**, so that a second tap in the same place changes nothing else. "Plan it" offers the next day when it is opened again, "all at home" is what was true when the sheet opened, and before the first dish the room of "Who eats at home?" stays empty.
+- **Rows stay where they are while a sheet is open**, so that a second tap in the same place changes nothing else. "Plan it" offers the next day when it is opened again, "all at home" and "3 to buy" are what was true when the sheet opened, and before the first dish the room of "Who eats at home?" stays empty.
 
 **Trade places.** Not in the first version; choosing the two dishes again does the same (mine).
 
@@ -58,13 +59,13 @@ Three tabs: Meals, Shopping, At home. Tonight and the next days share the Meals 
 - **One person:** the dish stays and says "without Lukasz". The other plates don't change; less is cooked.
 - **Everyone:** the row stays and says "Eating out" and never looks forgotten. Choosing a dish brings the meal back.
 - **A remark about a meal reads as part of the dish:** "Beef tacos, without Filip"; if only one person is at home, "only Ewa". "Filip out" was cryptic (owner). For the whole meal, in messages and about the past it is a sentence: "Eating out", "Filip eats out on Thursday", "Ate out". If nobody is out though somebody usually is: "Filip at home", or "everyone at home".
-- Somebody ate another dish: Earlier meals shows only the name, "Filip". The sheet says what it was. Different stories in one meal, being out included: only the names, "Lukasz and Filip".
+- Somebody ate less: "Filip ate less". Somebody ate another dish: Earlier meals shows only the name, "Filip". The sheet says what it was. Different stories in one meal, being out included: only the names, "Lukasz and Filip".
 - The name of a dish on Meals and Earlier meals is never cut. Beside a long remark it goes on in a second line.
 - An absence that repeats, such as school lunch, is set once in Household under "Usually out", with a usual size (small, normal, big). Days show only exceptions (mine).
 
 **Something was different**
 - Opens from the plates, from Earlier meals, or from a day in Nutrition. Any past day can be changed.
-- Three names, each "as planned" until someone says less, more, nothing or something else.
+- "See the recipe", then three names, each "as planned" until someone says less, more, nothing or something else.
 - "Something else" takes a dish from Recipes, a small, normal or big meal, or typed words. "Done" saves what is typed, like the return key. Escape or a tap beside the sheet does not.
 - Typed words become foods with count and size, to change or remove before Save. Unknown words stay as typed.
 - If everyone ate another dish, that is Replace, also for past days.
@@ -90,9 +91,11 @@ Three tabs: Meals, Shopping, At home. Tonight and the next days share the Meals 
 
 **Adding an item.** No message, and the page stands still while more is typed. When the field is left, the last item comes into view, once. "Edit" takes it away again.
 
-**What it is for (owner).** Below each item one small line with the meals that miss it if nobody buys it: "Beef tacos Thu, Chili Sat". What a dish can do without says so. The line is there from the start and does not change with a tick. The sheet of an item lists those meals; a tap on one offers another dish.
+**What it is for (owner).** Below each item one small line with the meals that miss it if nobody buys it: "Beef tacos tonight, Chili Sat", from three on "Beef tacos tonight, Chili Sat and 2 more". If all of them can do without it: "Beef tacos tonight, fine without it". What is always kept says "Nearly used up", under "Maybe at home" "Always kept". A handwritten item has no such line. It is there from the start, also without a signal, and does not change with a tick.
 
-**Moving an item.** "Edit" turns the checks into "Move". Tap an item, then the shop. The app remembers it.
+**Something is not there (owner).** Every shop ends with "Something not there?" (mine). It lists what is still to buy in that shop. A tap on an item opens its sheet: "What it is for" with a row per meal, "Tonight", "Beef tacos", "Change", and "fine without it" where that is true; then the shops; then "I already have this". "Change" opens the same sheet as on Meals. With another dish the item leaves the list, unless another meal needs it.
+
+**Moving an item.** "Edit" turns the checks into "Move". Tap an item, then the shop, in the same sheet. The app remembers it.
 
 **Ticking**
 - Tapping anywhere else on the row ticks it. A ticked row keeps its place and size, because two phones tick at once.
@@ -131,6 +134,7 @@ Three tabs: Meals, Shopping, At home. Tonight and the next days share the Meals 
 
 **Recipes**
 - **Search** shows saved recipes first, then up to five web pages with site name. All can be imported; the time may be missing.
+- **The page of a dish** says what is needed for it. Under the title: "45 minutes, for 3 on Saturday", then "7 to buy, 5 at home, 2 maybe" or "All at home". Beside each food "at home", "to buy" or, as in Shopping, "maybe at home"; what can be left out says "optional", and salt that nobody wrote down says nothing. What stands beside a plate comes last, "1 glass, Milk, for Filip", because it has to be there too. Opened from a meal, it is about that meal; else about tonight's or the next one with this dish; if none is planned, for everybody at home. If something is missing for a planned meal, the line leads to the shopping list. The foods don't wait for these words, and no row moves when they come.
 - **Ask AI** gives a recipe labeled "Written by AI". Changed amounts look like any other.
 - **Review** shows the finished recipe, not a form: title, where it is from, minutes and servings, ingredients, steps, Save. Unclear ingredients come first, each with one question; only these can be tapped. "Edit" at the top right opens the editor with everything filled in, "Done" goes back.
 - **An open amount:** "How many?" offers 1, 2, 3 and 4, and one tap answers it; for any other number there is a field, in pieces. "How much?" has the cursor in that field, in grams.

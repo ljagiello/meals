@@ -1,5 +1,5 @@
 import { queryOptions } from "@tanstack/react-query";
-import { MeasureUnit, Slot } from "@/domain/drafts";
+import { MeasureUnit, SLOTS, Slot } from "@/domain/drafts";
 import type { IsoDate } from "@/lib/dates";
 import { createClient } from "@/lib/supabase/client";
 import { onePieceG, type PlatePart, type PlateSide } from "./plates";
@@ -11,6 +11,10 @@ export type PlannedMeal = {
   slot: Slot;
   title: string;
   isCanceled: boolean;
+  /** Somebody has recorded eating it. */
+  isEaten: boolean;
+  /** The meal whose leftovers it is. */
+  leftoverOf: string | null;
   recipeId: string | null;
   /** Who eats at home. */
   eaterIds: string[];
@@ -18,29 +22,21 @@ export type PlannedMeal = {
   sides: PlateSide[];
 };
 
-const MEAL = `id, date, slot, status, title, recipe_id,
+const MEAL = `id, date, slot, status, title, recipe_id, leftover_of,
   planned_meal_eaters (eater_id, status,
     planned_boosters (grams, products (id, name, piece_g, density_g_per_ml, product_measures (unit, grams)))),
   planned_components (id, position, name, recipe_component_id, batch_factor, cooked_g, cooked_g_measured,
     portions (eater_id, grams),
     recipe_components (cooked_weight_g, recipe_ingredients (quantity, unit, grams)))`;
 
-async function fetchMeal(
-  where: { id: string } | { date: IsoDate; slot: Slot },
-): Promise<PlannedMeal | null> {
-  const meals = createClient().from("planned_meals").select(MEAL);
-  const { data, error } = await ("id" in where
-    ? meals.eq("id", where.id)
-    : meals
-        .eq("date", where.date)
-        .eq("slot", where.slot)
-        .neq("status", "cancelled")
-  )
-    .order("position", { referencedTable: "planned_components" })
-    .limit(1)
-    .maybeSingle();
-  if (error) throw error;
-  if (!data) return null;
+const select = () =>
+  createClient()
+    .from("planned_meals")
+    .select(MEAL)
+    .order("position", { referencedTable: "planned_components" });
+type Row = NonNullable<Awaited<ReturnType<typeof select>>["data"]>[number];
+
+function plannedMeal(data: Row): PlannedMeal {
   const eating = data.planned_meal_eaters.filter(
     ({ status }) => status === "eating",
   );
@@ -50,6 +46,8 @@ async function fetchMeal(
     slot: Slot.parse(data.slot),
     title: data.title,
     isCanceled: data.status === "cancelled",
+    isEaten: data.status === "cooked",
+    leftoverOf: data.leftover_of,
     recipeId: data.recipe_id,
     eaterIds: eating.map(({ eater_id }) => eater_id),
     parts: data.planned_components.map((part) => ({
@@ -91,14 +89,31 @@ async function fetchMeal(
 export const mealQuery = (id: string) =>
   queryOptions({
     queryKey: ["meals", "to serve", id],
-    queryFn: () => fetchMeal({ id }),
+    queryFn: async () => {
+      const { data, error } = await select().eq("id", id).maybeSingle();
+      if (error) throw error;
+      return data && plannedMeal(data);
+    },
   });
 
-/** Tonight's dinner; null if nothing is planned or everybody eats out. */
-export const tonightQuery = (today: IsoDate) =>
+const inOrder = (a: PlannedMeal, b: PlannedMeal) =>
+  a.date.localeCompare(b.date) || SLOTS.indexOf(a.slot) - SLOTS.indexOf(b.slot);
+
+/** The planned meals with this dish from today on, in their order. Not those where everybody eats out. */
+export const mealsWithDishQuery = (recipeId: string, today: IsoDate) =>
   queryOptions({
-    queryKey: ["meals", "to serve", "tonight", today],
-    queryFn: () => fetchMeal({ date: today, slot: "dinner" }),
+    queryKey: ["meals", "to serve", "dish", recipeId, today],
+    queryFn: async () => {
+      const { data, error } = await select()
+        .eq("recipe_id", recipeId)
+        .gte("date", today)
+        .neq("status", "cancelled");
+      if (error) throw error;
+      return data
+        .map(plannedMeal)
+        .filter(({ eaterIds }) => eaterIds.length > 0)
+        .toSorted(inOrder);
+    },
   });
 
 /** What tells the other phone about a new plan. */

@@ -19,7 +19,14 @@ const TITLE = "Creamy snaps with purple rice";
 const FOODS = ["Purple rice", "Almond cream", "Sugar snaps", "Ayran"] as const;
 
 let db: Client;
-let dish: { recipe: string; meal: string; rice: string };
+let dish: {
+  recipe: string;
+  meal: string;
+  rice: string;
+  ids: Record<(typeof FOODS)[number], string>;
+  /** The dish once more on another day, as it is written, for all three. */
+  planAgain: (date: string) => Promise<string>;
+};
 
 const save = async (client: Client, food: ProductInput) => {
   await client.rpc("save_product", { p: productJson(food) }).throwOnError();
@@ -145,7 +152,6 @@ async function tonight(client: Client, date = todayIn("America/Los_Angeles")) {
     .throwOnError();
   const eater = (name: string) =>
     eaters.find((one) => one.name === name)?.id ?? "";
-  const meal = randomUUID();
   const cooked = (
     id: string,
     name: string,
@@ -174,46 +180,56 @@ async function tonight(client: Client, date = todayIn("America/Los_Angeles")) {
     grams,
     isLocked: false,
   });
-  const { data: answer } = await client
-    .rpc("save_plan", {
-      p_meals: [
-        mealJson(
-          PlannedMealInput.parse({
-            id: meal,
-            date,
-            slot: "dinner",
-            recipeId: recipe,
-            title: "Creamy snaps",
-            leftoverOf: null,
-            isPinned: false,
-            extraServings: 0,
-            expected: null,
-            eaters: ["Adult 1", "Adult 2", "Teen"].map((name) => ({
-              eaterId: eater(name),
-              status: name === "Adult 2" ? "away" : "eating",
-              estimate: null,
-            })),
-            // Half of the rice, half as much again of the peas.
-            components: [
-              cooked(rice, "Rice", 0, 0.5, 450),
-              cooked(sauce, "Peas", 1, 1.5, 900),
-            ],
-            portions: [
-              portion(0, "Adult 1", 150),
-              portion(0, "Teen", 300),
-              portion(1, "Adult 1", 412),
-              portion(1, "Teen", 488),
-            ],
-            boosters: [
-              { eaterId: eater("Teen"), productId: ids.Ayran, grams: 250 },
-            ],
-          }),
-        ),
-      ],
-    })
-    .throwOnError();
-  expect(answer).toBe("saved");
-  return { recipe, meal, rice };
+  const plan = async (date: string, isTonight: boolean) => {
+    const meal = randomUUID();
+    const { data: answer } = await client
+      .rpc("save_plan", {
+        p_meals: [
+          mealJson(
+            PlannedMealInput.parse({
+              id: meal,
+              date,
+              slot: "dinner",
+              recipeId: recipe,
+              title: "Creamy snaps",
+              leftoverOf: null,
+              isPinned: false,
+              extraServings: 0,
+              expected: null,
+              eaters: ["Adult 1", "Adult 2", "Teen"].map((name) => ({
+                eaterId: eater(name),
+                status: isTonight && name === "Adult 2" ? "away" : "eating",
+                estimate: null,
+              })),
+              // Half of the rice, half as much again of the peas.
+              components: [
+                cooked(rice, "Rice", 0, isTonight ? 0.5 : 1, 450),
+                cooked(sauce, "Peas", 1, isTonight ? 1.5 : 1, 900),
+              ],
+              portions: [
+                portion(0, "Adult 1", 150),
+                portion(0, "Teen", 300),
+                portion(1, "Adult 1", 412),
+                portion(1, "Teen", 488),
+              ],
+              boosters: [
+                { eaterId: eater("Teen"), productId: ids.Ayran, grams: 250 },
+              ],
+            }),
+          ),
+        ],
+      })
+      .throwOnError();
+    expect(answer).toBe("saved");
+    return meal;
+  };
+  return {
+    recipe,
+    meal: await plan(date, true),
+    rice,
+    ids,
+    planAgain: (date: string) => plan(date, false),
+  };
 }
 
 test.beforeEach(async ({ context }) => {
@@ -279,16 +295,25 @@ test("tonight's dish stands with today's meals and shows the amounts that are co
   await checkLook(page);
   const field = page.getByRole("textbox");
   await field.fill("rice crea");
-  await expect(list).toHaveText(["25 minCreamy snaps", "rice creaSearch"]);
+  // The fourth food is the glass beside Teen's plate.
+  await expect(list).toHaveText([
+    "25 minCreamy snapsAlmond cream, sugar snaps, purple rice4 to buy",
+    "rice creaSearch",
+  ]);
   await checkLook(page);
   await field.fill("");
   await list.nth(place).click();
   await expect(step(page, TITLE)).toBeVisible();
   const needs = page.getByRole("region", { name: "Ingredients" });
+  await expect(page.getByText("25 minutes, for 2 tonight")).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "4 to buy Shopping list" }),
+  ).toBeVisible();
   await expect(needs.locator(".row")).toHaveText([
-    "150 gPurple rice",
-    "600 mlAlmond cream",
-    "300 gSugar snaps",
+    "150 gPurple riceto buy",
+    "600 mlAlmond creamto buy",
+    "300 gSugar snapsto buy",
+    "1 glassAyranfor Teento buy",
   ]);
   const steps = page.getByRole("region", { name: "Steps" }).locator(".what");
   await expect(steps).toHaveText([
@@ -346,13 +371,172 @@ test("another day's dish: its own amounts, where it is from, and Plan it", async
   await page.reload();
   await expect(row).toContainText("all at home");
   await row.click();
-  await expect(page.getByText("25 minutes, for 3")).toBeVisible();
-  await expect(page.getByText("300 g", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("25 minutes, for 3", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText("All at home", { exact: true })).toBeVisible();
+  await expect(rows(page, "Ingredients")).toHaveText([
+    "300 gPurple riceat home",
+    "400 mlAlmond creamat home",
+    "200 gSugar snapsat home",
+  ]);
   await expect(page.getByRole("link", { name: "example.com" })).toBeVisible();
   await checkLook(page);
   await page.getByRole("button", { name: "Plan it" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await checkLook(page);
+});
+
+/** What is at home of these foods, in grams. */
+const putHome = (foods: Partial<Record<Food, number>>) =>
+  db
+    .rpc("set_stock", {
+      p: FOODS.flatMap((name) =>
+        foods[name]
+          ? [
+              {
+                product_id: dish.ids[name],
+                location: "cupboard",
+                amount: foods[name],
+                unit: "g",
+              },
+            ]
+          : [],
+      ),
+    })
+    .throwOnError();
+
+test("a dish says what is at home and what to buy, and follows At home without a reload", async ({
+  page,
+}) => {
+  await db
+    .from("products")
+    .update({ is_staple: true })
+    .eq("id", dish.ids["Sugar snaps"])
+    .throwOnError();
+  await putHome({ "Purple rice": 500, Ayran: 500 });
+  await page.goto(`/recipes/${dish.recipe}`);
+  const list = rows(page, "Ingredients");
+  await expect(list).toHaveText([
+    "150 gPurple riceat home",
+    "600 mlAlmond creamto buy",
+    "300 gSugar snapsmaybe at home",
+    "1 glassAyranfor Teenat home",
+  ]);
+  const summary = page.getByRole("link", { name: "Shopping list" });
+  await expect(summary).toHaveText("1 to buy, 2 at home, 1 maybeShopping list");
+  await checkLook(page);
+  await summary.click();
+  await expect(page).toHaveURL(/\/shopping$/);
+  await page.goBack();
+
+  await putHome({ "Almond cream": 2000, "Sugar snaps": 2000 });
+  await expect(page.getByText("All at home", { exact: true })).toBeVisible();
+  await expect(list).toHaveText([
+    "150 gPurple riceat home",
+    "600 mlAlmond creamat home",
+    "300 gSugar snapsat home",
+    "1 glassAyranfor Teenat home",
+  ]);
+  await expect(summary).toHaveCount(0);
+  await checkLook(page);
+});
+
+test("a dish planned twice: the link says for which meal, and what the first one takes is gone", async ({
+  page,
+}) => {
+  const date = addDays(todayIn("America/Los_Angeles"), 20);
+  const later = await dish.planAgain(date);
+  await putHome({ "Purple rice": 250 });
+  const rice = rows(page, "Ingredients").first();
+  await page.goto(`/recipes/${dish.recipe}?meal=${later}`);
+  const day = new Intl.DateTimeFormat("en-US", {
+    weekday: "long",
+    timeZone: "UTC",
+  }).format(new Date(date));
+  await expect(
+    page.getByText(`25 minutes, for 3 on ${day} ${Number(date.slice(8))}`, {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(rice).toHaveText("300 gPurple riceto buy");
+  await expect(page.getByRole("link", { name: "Start cooking" })).toHaveCount(
+    0,
+  );
+  await checkLook(page);
+  // It was opened from Meals.
+  await page.getByRole("link", { name: "Back" }).click();
+  await expect(page).toHaveURL(/:3000\/$/);
+  // Without a meal, or with one that is gone, it is tonight's.
+  for (const which of ["", `?meal=${randomUUID()}`, "?meal=x"]) {
+    await page.goto(`/recipes/${dish.recipe}${which}`);
+    await expect(page.getByText("25 minutes, for 2 tonight")).toBeVisible();
+    await expect(rice).toHaveText("150 gPurple riceat home");
+    await expect(
+      page.getByRole("link", { name: "Start cooking" }),
+    ).toBeVisible();
+  }
+});
+
+test("the ingredients do not wait for what is at home, and no row moves when it comes", async ({
+  page,
+}) => {
+  const long = "Almond cream from the jar";
+  const rename = (name: string) =>
+    db
+      .from("products")
+      .update({ name, is_staple: true })
+      .eq("id", dish.ids["Almond cream"])
+      .throwOnError();
+  const planning = /\/rest\/v1\/(planned_uses|stock_amounts)/;
+  const places = () =>
+    page
+      .locator(
+        "main > .row, [aria-label=Ingredients] .row, [aria-label=Steps] .row",
+      )
+      .evaluateAll((all) =>
+        all.map((one) => {
+          const { top, height } = one.getBoundingClientRect();
+          return [Math.round(top + scrollY), Math.round(height)];
+        }),
+      );
+  const list = rows(page, "Ingredients");
+  await forgetHowMuch("Sugar snaps");
+  await rename(long);
+  try {
+    for (const width of [390, 360]) {
+      let release = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await page.route(planning, async (route) => {
+        await held;
+        await route.continue();
+      });
+      await page.setViewportSize({ width, height: 640 });
+      await page.goto(`/recipes/${dish.recipe}`);
+      await expect(list).toHaveText([
+        "150 gPurple rice",
+        `600 ml${long}`,
+        "Sugar snaps How much?", // the small line below the name is empty
+        "1 glassAyranfor Teen",
+      ]);
+      const before = await places();
+      expect(before).toHaveLength(1 + 4 + 3); // the summary, still empty, the foods and the steps
+      release();
+      await expect(list).toHaveText([
+        "150 gPurple riceto buy",
+        `600 ml${long}maybe at home`,
+        "Sugar snapsto buyHow much?",
+        "1 glassAyranfor Teento buy",
+      ]);
+      expect(await places()).toEqual(before);
+      await checkLook(page);
+      await page.unroute(planning);
+    }
+  } finally {
+    await rename("Almond cream");
+  }
 });
 
 test("a recipe can rest or leave the list, and both can be undone", async ({
@@ -700,7 +884,7 @@ test("something was different: less for one, and one more person who ate here af
   await expect(sheet.getByRole("button", { name: /^Teen/ })).toContainText(
     "less",
   );
-  await expect(page.locator(".toast")).toContainText("Teen: less");
+  await expect(page.locator(".toast")).toContainText(/Teen.*less/);
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(sheet.getByRole("button", { name: /^Teen/ })).toContainText(
     "as planned",
@@ -708,7 +892,7 @@ test("something was different: less for one, and one more person who ate here af
 
   await sheet.getByRole("button", { name: /^Adult 2/ }).click();
   await sheet.getByRole("radio", { name: "Ate here" }).click();
-  await expect(page.locator(".toast")).toContainText("Adult 2: ate here");
+  await expect(page.locator(".toast")).toContainText(/Adult 2.*ate here/);
   await page.keyboard.press("Escape");
   await expect(people).toHaveText("Adult 1Adult 2Teen");
   await checkLook(page);
@@ -1556,7 +1740,9 @@ test("the recipe asks how much until somebody says it", async ({ page }) => {
   await page.getByLabel("Unit").selectOption("to_taste");
   await done(page);
   await saved();
-  await expect(rows(page, "Ingredients").last()).toHaveText("Sugar snaps");
+  await expect(
+    rows(page, "Ingredients").filter({ hasText: "Sugar snaps" }),
+  ).toHaveText("Sugar snaps");
   expect(await line()).toMatchObject({ grams: null, amount_open: false });
 
   // And so is a number.
@@ -1567,9 +1753,9 @@ test("the recipe asks how much until somebody says it", async ({ page }) => {
   await page.keyboard.type("200", { delay: 60 });
   await done(page);
   await saved();
-  await expect(rows(page, "Ingredients").last()).toHaveText(
-    /^\d+ gSugar snaps$/,
-  );
+  await expect(
+    rows(page, "Ingredients").filter({ hasText: "Sugar snaps" }),
+  ).toHaveText(/^\d+ gSugar snapsto buy$/);
   expect(await line()).toMatchObject({
     quantity: 200,
     unit: "g",

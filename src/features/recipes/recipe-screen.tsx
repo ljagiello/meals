@@ -2,37 +2,58 @@
 
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
+import { type Need, toBuy } from "@/domain/needs";
 import { cookingKey, hasStarted } from "@/features/cook/cooking";
 import {
   MEAL_TABLES,
+  mealsWithDishQuery,
   type PlannedMeal,
-  tonightQuery,
 } from "@/features/cook/planned-meal";
 import { useCooking } from "@/features/cook/use-cooking";
 import { WhichDinnerSheet } from "@/features/meals/which-dinner-sheet";
 import { RecipeNutrition } from "@/features/nutrition/nutrition-section";
+import { WhatEachGets } from "@/features/nutrition/what-each-gets";
 import { useHousehold } from "@/lib/household";
 import { useRefetchOnChange } from "@/lib/live-query";
 import { BackBar, End, Page } from "@/ui/page";
 import { Row } from "@/ui/row";
 import { amountLines, stepToday, writtenFor } from "./amounts";
-import { IngredientList } from "./ingredient-list";
+import {
+  foodRemark,
+  forWhom,
+  homeSummary,
+  mealOfDish,
+  sidesOf,
+} from "./for-meal";
+import { IngredientList, SideList } from "./ingredient-list";
 import { NotLoaded } from "./not-loaded";
 import { recipeQuery, type SavedRecipe } from "./recipe-query";
+import { useNeedsOfDish } from "./use-recipe-list";
 import { useWhileShown } from "./use-while-shown";
 
-export function RecipeScreen({ id }: { id: string }) {
+const STOCK_TABLES = ["stock_items"] as const;
+
+/** `asked` = the planned meal that the link names, else it is about the next one with this dish. */
+export function RecipeScreen({
+  id,
+  asked,
+}: {
+  id: string;
+  asked: string | null;
+}) {
   const { today } = useHousehold();
   const recipe = useQuery(recipeQuery(id));
-  const dinner = useQuery(tonightQuery(today));
+  const planned = useQuery(mealsWithDishQuery(id, today));
   useRefetchOnChange("meals", MEAL_TABLES);
-  const tonight = dinner.data?.recipeId === id ? dinner.data : null;
-  // Until both are known the page would first show other amounts and another button.
+  useRefetchOnChange("kitchen", STOCK_TABLES);
+  const meal = mealOfDish(planned.data ?? [], asked, today);
+  // Until both are known the page would first show other amounts and another button. Without a signal it shows what it has.
   const isReady =
-    recipe.data !== undefined && (dinner.data !== undefined || dinner.isError);
+    recipe.data !== undefined &&
+    (!planned.isPending || planned.fetchStatus === "paused");
   return (
     <Page>
-      <BackBar href={tonight ? "/" : "/recipes"}>
+      <BackBar href={asked || isTonight(meal, today) ? "/" : "/recipes"}>
         {recipe.data ? (
           <Link className="link" href={`/recipes/${id}/edit`}>
             Edit
@@ -44,41 +65,54 @@ export function RecipeScreen({ id }: { id: string }) {
       ) : recipe.data === null ? (
         <p className="pl-axis">This recipe is gone.</p>
       ) : recipe.data && isReady ? (
-        <Recipe recipe={recipe.data} tonight={tonight} />
+        <Recipe recipe={recipe.data} meal={meal} />
       ) : null}
     </Page>
   );
 }
 
+const isTonight = (meal: PlannedMeal | null, today: string) =>
+  meal?.date === today && meal.slot === "dinner";
+
 function Recipe({
   recipe,
-  tonight,
+  meal,
 }: {
   recipe: SavedRecipe;
-  tonight: PlannedMeal | null;
+  /** null = not planned: the amounts are for everybody at home. */
+  meal: PlannedMeal | null;
 }) {
+  const { today, eaters } = useHousehold();
   const [isPlanning, setPlanning] = useWhileShown(false);
+  const needs = useNeedsOfDish(recipe.id, meal?.id ?? null);
+  const people = meal ? meal.eaterIds.length : eaters.length;
   const lines = amountLines(
     recipe.components,
-    tonight &&
-      new Map(
-        tonight.parts.flatMap(({ recipePartId, factor }) =>
-          recipePartId ? [[recipePartId, factor] as const] : [],
-        ),
-      ),
+    new Map(
+      meal
+        ? meal.parts.flatMap(({ recipePartId, factor }) =>
+            recipePartId ? [[recipePartId, factor] as const] : [],
+          )
+        : recipe.components.map(({ id }) => [id, people / recipe.servings]),
+    ),
   );
-  const people = tonight ? tonight.eaterIds.length : recipe.servings;
-  const minutes = recipe.totalMinutes;
+  const remarks = new Map(
+    needs?.map((need) => [need.productId, foodRemark(need)]),
+  );
   return (
     <>
       <div className="pl-axis">
         <h1>{recipe.title}</h1>
         <p className="pt-1.5 text-soft">
-          {minutes ? `${minutes} minutes, for ${people}` : `For ${people}`}
+          {forWhom(recipe.totalMinutes, people, meal, today)}
         </p>
       </div>
+      <Summary needs={needs} isPlanned={meal !== null} />
       <section className="section" aria-label="Ingredients">
-        <IngredientList lines={lines} answerIn={recipe.id} />
+        <IngredientList lines={lines} answerIn={recipe.id} remarks={remarks} />
+        {meal ? (
+          <SideList sides={sidesOf(meal, eaters)} remarks={remarks} />
+        ) : null}
       </section>
       {recipe.steps.length > 0 ? (
         <section className="section" aria-label="Steps">
@@ -97,11 +131,12 @@ function Recipe({
           })}
         </section>
       ) : null}
+      <WhatEachGets recipeId={recipe.id} meal={meal} />
       <Source recipe={recipe} />
       <RecipeNutrition recipeId={recipe.id} />
       <End>
-        {tonight ? (
-          <Tonight mealId={tonight.id} recipe={recipe} />
+        {meal && isTonight(meal, today) ? (
+          <Tonight mealId={meal.id} recipe={recipe} />
         ) : (
           <button
             type="button"
@@ -118,6 +153,28 @@ function Recipe({
         onClose={() => setPlanning(false)}
       />
     </>
+  );
+}
+
+/** "7 to buy, 5 at home". It keeps its place while that is not known, also where it needs two lines on a small phone. */
+function Summary({
+  needs,
+  isPlanned,
+}: {
+  needs: Need[] | undefined;
+  /** Only the food of planned meals comes onto the shopping list. */
+  isPlanned: boolean;
+}) {
+  const text = needs && homeSummary(needs);
+  const leadsToList = isPlanned && needs && toBuy(needs) > 0;
+  return (
+    <Row
+      wrap={false}
+      href={leadsToList ? "/shopping" : undefined}
+      action={leadsToList ? "Shopping list" : undefined}
+    >
+      <span className="whitespace-normal">{text || "\u00a0"}</span>
+    </Row>
   );
 }
 

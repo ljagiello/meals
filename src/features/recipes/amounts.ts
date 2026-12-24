@@ -24,6 +24,7 @@ export type AmountLine = {
   unit: Unit;
   grams: number | null;
   factor: number;
+  productId?: string;
   /** "How many?", while nobody has said it. */
   question?: string | null;
   /** The line in the editor. */
@@ -74,6 +75,7 @@ export function amountLines(
   return components.flatMap((part) =>
     part.ingredients.map(({ food, quantity, unit, grams, question, key }) => ({
       name: food.name,
+      productId: food.id,
       part: part.name,
       quantity,
       unit,
