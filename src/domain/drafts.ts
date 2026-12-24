@@ -608,7 +608,7 @@ export const StockDraft = z.object({
 export type StockDraft = z.infer<typeof StockDraft>;
 
 /**
- * An amount at home. Exactly one form; null fields are "not known in this form". All empty = "some, amount unknown".
+ * An amount at home. Exactly one form; null fields are "not known in this form". All empty = "it is there": saved as one usual pack, a guess.
  * Grams are worked out when read (packG, pieceG), never invented.
  */
 export const StockAmount = z
