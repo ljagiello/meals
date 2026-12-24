@@ -981,6 +981,7 @@ test.describe("Meals", () => {
     // Between tonight and tomorrow, and the dinner is not in it.
     await expect(page.locator("main section").nth(0)).toContainText("Tonight");
     await expect(page.locator("main section").nth(1)).toContainText("Today");
+    await expect(block.getByText("Today", { exact: true })).toBeVisible();
     await expect(page.locator("main section").nth(2)).toContainText(
       shortDay(day(1)),
     );

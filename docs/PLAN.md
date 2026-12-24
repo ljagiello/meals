@@ -171,10 +171,10 @@ This is the state after Lukasz had tried the first version ([`DECISIONS.md`](pla
 |---|---|
 | Built from nothing: a copy of the committed files, no database, then `pnpm install` and `pnpm demo` | Works, with food in all four shops |
 | Lint, types, production build | Clean. No secret key in the files that go to the browser |
-| Logic and components | 1,551 tests pass |
-| Database functions and access rules, on Postgres 17 and 19 | 240 tests pass. For the changes of a meal, every rule was broken on purpose once, and the tests noticed each |
-| Screens on a phone-sized Chrome and at laptop size, two phones at once, who gets in; against the production build | All 299 tests pass in one run, on a copy of the committed files. At laptop size: every page in the top line, a dish and cooking at five widths from 960 to 1,920 px, and the main steps with mouse and keyboard. The laptop version was seen only by the lead who built it, and only in Chrome |
-| The phone after the laptop version was built | 16 pages of the old and the new version, compared as pictures at 390 and at 940 px: not one pixel differs. The markup below did change: words only a laptop shows are in the page too, hidden. Nine tests that read hidden words were corrected |
+| Logic and components | 1,611 tests pass |
+| Database functions and access rules, on Postgres 17 and 19 | 242 tests pass. For the changes of a meal, every rule was broken on purpose once, and the tests noticed each |
+| Screens on a phone-sized Chrome and at laptop size, two phones at once, who gets in; against the production build | All 302 tests pass in one run, on a copy of the committed files. At laptop size: every page in the top line, a dish and cooking at five widths from 960 to 1,920 px, and the main steps with mouse and keyboard. The laptop version was seen only by the lead who built it, and only in Chrome |
+| The phone after the laptop version was built | 16 pages of the old and the new version, compared as pictures at 390 and at 940 px: not one pixel differs. The markup below did change: words only a laptop shows are in the page too, hidden. Nine tests that read hidden words were corrected. Since then the phone has got the words Breakfast, Lunch and Dinner on purpose ([`DECISIONS.md`](plan/DECISIONS.md), point 58) |
 | Attacks on access, live updates and changes of a meal, in three rounds | Nobody gets in without an invited account, and another household can read or change nothing. The mistakes found are fixed, except for the limits in the README. Four later changes of the database (Undo of "Freeze", one name for one or many, which meal takes which food, an amount for every food) passed the access tests, but nobody has attacked them |
 | What a dish needs: the page of a dish, the list of recipes and the shopping list | The app and the database agree on every planned food in seven sample households, and a test compares them in twelve cases |
 | One whole day through all areas, calculated again from the raw recipes: buy, cook, serve, look at the numbers | After shopping, no food of the four days is short. Two past days each took exactly their 26 foods out of the kitchen, and the calories and protein on the page match to the rounding |
@@ -183,7 +183,7 @@ This is the state after Lukasz had tried the first version ([`DECISIONS.md`](pla
 
 **With the real Claude, a first look on 24 December:** each kind of request once or a few times, with pictures drawn for it: a cookbook page, a Polish recipe in a handwriting font with an amount under a stain, a Polish label, a shelf. The amounts and foods were right, and the amount under the stain was asked about each time. Two small things showed up: a pinch of salt got a needless question, which is fixed, and a carton printed "12 eggs" came back as one carton without the 12, because a pack size can only be a weight or a volume. Searching, opening a result and writing a recipe worked too, in 4 to 12 seconds. The tests themselves go on using fixed sample answers. How well Claude reads your labels, your fridge and real handwriting, nobody knows yet.
 
-**Never tested:** a hosted Supabase project, real Google accounts, Vercel, Safari, a real iPhone with its camera and its photo format, VoiceOver, and the checks on GitHub. Nothing has been pushed. The steps in [`setup/README.md`](setup/README.md) say where each of these is looked at first.
+**Never tested:** a hosted Supabase project, real Google accounts, Vercel, Safari, a real iPhone with its camera and its photo format, VoiceOver, and the checks on GitHub: the work is there as a branch, and the checks run only with a pull request or on `main`. The steps in [`setup/README.md`](setup/README.md) say where each of these is looked at first.
 
 ## 8. Cost
 

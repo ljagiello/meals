@@ -383,7 +383,7 @@ test.describe("the Household page", () => {
         .throwOnError();
     await client
       .from("households")
-      .update({ timezone: "America/Los_Angeles" })
+      .update({ timezone: "America/Los_Angeles", recipe_units: "metric" })
       .not("id", "is", null)
       .throwOnError();
     await page.goto("/household");
@@ -528,10 +528,31 @@ test.describe("the Household page", () => {
       .toBe("America/New_York");
   });
 
-  test("recipes in pounds and ounces, for everybody, and back", async ({
+  test("recipes in pounds and ounces: at once, on the other phone when it comes back, and back to grams", async ({
     page,
     secondPhone,
   }) => {
+    const { data: line } = await client
+      .from("recipe_ingredients")
+      .select("recipe_components!inner(recipe_id, recipes!inner(archived_at))")
+      .eq("unit", "g")
+      .gte("quantity", 300)
+      .is("recipe_components.recipes.archived_at", null)
+      .limit(1)
+      .single()
+      .throwOnError();
+    const recipe = `/recipes/${line.recipe_components.recipe_id}`;
+    const amounts = async (on: Page, unit: RegExp, not: RegExp) => {
+      const rows = on
+        .getByRole("region", { name: "Ingredients" })
+        .locator(".row .left");
+      await expect(rows.filter({ hasText: unit }).first()).toBeVisible();
+      await expect(rows.filter({ hasText: not })).toHaveCount(0);
+      await expect(on.getByRole("region", { name: "Steps" })).toBeVisible();
+    };
+    const [grams, ounces] = [/\d g$/, /\d (oz|lb)$/];
+    await secondPhone.goto(recipe);
+    await amounts(secondPhone, grams, ounces);
     const units = async () =>
       (
         await client
@@ -547,10 +568,21 @@ test.describe("the Household page", () => {
     await button(page, "Done").click();
     await expect(button(page, "Recipes in Pounds and ounces")).toBeVisible();
     await expect.poll(units).toBe("us");
+    // Only taps from here on: nothing loads the app again.
+    await page.evaluate(() => document.body.setAttribute("data-same", ""));
+    await page.getByRole("link", { name: "Back" }).click();
+    await page.getByRole("link", { name: "Recipes", exact: true }).click();
+    await page.locator(`a[href^="${recipe}"]:visible`).first().click();
+    await amounts(page, ounces, grams);
+    await expect(page.locator("body")).toHaveAttribute("data-same", "");
+    await comeBack(secondPhone);
+    await amounts(secondPhone, ounces, grams);
     await secondPhone.goto("/household");
     await button(secondPhone, "Recipes in Pounds and ounces").click();
     await secondPhone.getByRole("radio", { name: "Grams" }).click();
     await expect.poll(units).toBe("metric");
+    await comeBack(page);
+    await amounts(page, grams, ounces);
   });
 
   test("one person's food history: a copy, then gone; the others keep theirs", async ({

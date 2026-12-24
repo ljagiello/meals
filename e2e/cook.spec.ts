@@ -1224,6 +1224,24 @@ test("in pounds and ounces a recipe is still edited as it was written", async ({
     await page.getByRole("button", { name: "Save" }).click();
     await expect(page).toHaveURL(`/recipes/${dish.recipe}`);
     expect(await saved()).toEqual({ ...before, title: `${TITLE} again` });
+
+    // A number that is asked for is one in ounces, and is saved as that.
+    await forgetHowMuch("Sugar snaps");
+    await page.reload();
+    await page.getByRole("link", { name: /Sugar snaps.*How much/ }).click();
+    await expect(page.getByLabel("Unit")).toHaveValue("oz");
+    await expect(page.getByRole("dialog").getByLabel("How much")).toBeFocused();
+    await page.keyboard.type("8", { delay: 60 });
+    await page.getByRole("button", { name: "Done" }).click();
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page).toHaveURL(`/recipes/${dish.recipe}`);
+    const { data: snaps } = await db
+      .from("recipe_ingredients")
+      .select("quantity, unit, grams, products!inner(name)")
+      .eq("products.name", "Sugar snaps")
+      .single()
+      .throwOnError();
+    expect(snaps).toMatchObject({ quantity: 8, unit: "oz", grams: 226.8 });
   }));
 
 test("Undo does not take back what the other phone weighed since", async ({
