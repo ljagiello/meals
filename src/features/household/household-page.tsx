@@ -8,7 +8,7 @@ import { useSettle } from "@/lib/live-query";
 import { checkOutcome, failureText } from "@/lib/outcome";
 import { createClient } from "@/lib/supabase/client";
 import { AddField } from "@/ui/field";
-import { BackBar, Heading, Page } from "@/ui/page";
+import { BackBar, Columns, Heading, Page } from "@/ui/page";
 import { CheckRow, Choices, Row } from "@/ui/row";
 import { Sheet } from "@/ui/sheet";
 import { useToast } from "@/ui/toast";
@@ -26,14 +26,18 @@ const USUAL = ["meals", "usual"] as const;
 export function HouseholdPage() {
   const settings = useSettings();
   return (
-    <Page>
-      <BackBar href="/" />
-      <People {...settings} />
-      <Shops {...settings} />
-      <div className="section">
-        <TimeZone {...settings} />
-        <SignOut />
-      </div>
+    <Page wide>
+      <BackBar href="/" inTopLine />
+      <Columns>
+        <div className="wide:pt-[26px]">
+          <People {...settings} />
+        </div>
+        <Shops {...settings} />
+        <div className="section">
+          <TimeZone {...settings} />
+          <SignOut />
+        </div>
+      </Columns>
     </Page>
   );
 }

@@ -9,7 +9,7 @@ declare v_name text; v_email text; v_user uuid; v_household uuid;
 begin
   -- home: what `pnpm demo` opens. setup: nobody named yet. empty: named people, no food. The others are one per area.
   -- nobody: signed in, but in no household; sees "This account isn't set up yet".
-  foreach v_name in array array['sample','home','setup','empty','phones','meals','recipes','cook','imports','shopping','kitchen','nutrition','household','functions','review1','review2','nobody'] loop
+  foreach v_name in array array['sample','home','setup','empty','phones','meals','recipes','cook','imports','shopping','kitchen','nutrition','household','functions','wide','review1','review2','nobody'] loop
     select m.household_id into v_household from public.household_members m join auth.users u on u.id = m.user_id
       where u.email = v_name || '.1@jagiello.org';
     if v_household is null and v_name = 'sample' then

@@ -14,8 +14,8 @@ async function SignedIn({ children }: { children: ReactNode }) {
       <OnOpen />
       <SendWaitingChanges />
       <TimerBell />
-      {children}
       <Tabs />
+      {children}
     </HouseholdProvider>
   );
 }

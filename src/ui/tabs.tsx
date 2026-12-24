@@ -9,20 +9,39 @@ const TABS: { href: Route; name: string }[] = [
   { href: "/shopping", name: "Shopping" },
   { href: "/home", name: "At home" },
 ];
+/** On the phone they are rows below the meals. */
+const MORE: { href: Route; name: string }[] = [
+  { href: "/recipes", name: "Recipes" },
+  { href: "/nutrition", name: "Nutrition" },
+  { href: "/earlier", name: "Earlier meals" },
+  { href: "/household", name: "Household" },
+];
+/** One dish, one day, one food. Not the pages below them: there something may not be saved yet, and they have their own way out. */
+const DETAIL = /^\/(recipes|nutrition|home)\/(?!new$|photos$)[^/]+$/;
 
-/** Only on the three tab pages. Every other page has its own way back. */
+/** On the phone the three tabs at the bottom, only on their own pages. On a laptop one line at the top of every page that only shows. */
 export function Tabs() {
   const path = usePathname();
-  if (!TABS.some((tab) => tab.href === path)) return null;
+  const isTab = TABS.some((tab) => tab.href === path);
+  if (!isTab && !MORE.some(({ href }) => href === path) && !DETAIL.test(path))
+    return null;
   return (
-    <nav className="tabs" aria-label="Main">
-      {TABS.map((tab) => (
+    <nav className={isTab ? "tabs" : "tabs not-wide:hidden"} aria-label="Main">
+      {[...TABS, ...MORE].map(({ href, name }, i) => (
         <Link
-          key={tab.href}
-          href={tab.href}
-          aria-current={tab.href === path ? "page" : undefined}
+          key={href}
+          className={i < TABS.length ? undefined : "not-wide:hidden"}
+          href={href}
+          data-name={name}
+          aria-current={
+            href === path
+              ? "page"
+              : href !== "/" && path.startsWith(`${href}/`)
+                ? "true"
+                : undefined
+          }
         >
-          {tab.name}
+          {name}
         </Link>
       ))}
     </nav>

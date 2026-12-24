@@ -29,7 +29,7 @@ import { useRecipeList } from "@/features/recipes/use-recipe-list";
 import { addDays } from "@/lib/dates";
 import { useHousehold } from "@/lib/household";
 import { AddField } from "@/ui/field";
-import { Heading, Page } from "@/ui/page";
+import { Columns, Heading, Page } from "@/ui/page";
 import { CheckRow, Row } from "@/ui/row";
 import { useToast } from "@/ui/toast";
 import { DaysSheet } from "./days-sheet";
@@ -55,10 +55,10 @@ function useMinute() {
 /**
  * The remark beside a name. It has its room from the start, also while there is nothing to say: if it took it from the name only after
  * a tick, a long name would go on in a second line and move the rows below under the finger. It floats beside the name only, so that the
- * line below has the whole width.
+ * line below has the whole width. In the narrower columns of a laptop it stands below the check, where it takes nothing from the name.
  */
 const Remark = ({ children }: { children: ReactNode }) => (
-  <span className="note float-right ml-(--gap) w-14 truncate text-right">
+  <span className="note float-right ml-(--gap) w-14 truncate text-right wide:absolute wide:top-[37px] wide:right-0">
     {children || "\u00a0"}
   </span>
 );
@@ -87,12 +87,16 @@ export function ShoppingScreen() {
   useSingleTaps();
 
   if (!shopping)
-    return <Page tabs>{isLost ? <NotLoaded retry={retry} /> : null}</Page>;
+    return (
+      <Page tabs wide>
+        {isLost ? <NotLoaded retry={retry} /> : null}
+      </Page>
+    );
   const { list, lines } = shopping;
   if (!list)
     return (
-      <Page tabs>
-        <div className="pt-11 pl-axis">
+      <Page tabs wide>
+        <div className="pt-11 pl-axis wide:pt-0">
           <h1>No shopping list</h1>
           <button
             type="button"
@@ -204,8 +208,8 @@ export function ShoppingScreen() {
   };
 
   return (
-    <Page tabs>
-      <div className="pt-5">
+    <Page tabs wide>
+      <div className="pt-5 wide:max-w-(--column) wide:pt-0">
         <AddField
           label="Add something"
           placeholder="Add something"
@@ -221,7 +225,7 @@ export function ShoppingScreen() {
           }
         />
       </div>
-      <div className="list">
+      <Columns>
         {shops.map(({ shop, lines: inShop }) => {
           const here = shop
             ? whoIsHere(shopping, shop.id, userId, now ?? 0)
@@ -229,7 +233,7 @@ export function ShoppingScreen() {
                 .filter((name) => name !== null)
             : [];
           return (
-            <section className="section" key={shop?.id ?? "none"}>
+            <section className="section list" key={shop?.id ?? "none"}>
               <Heading note={here.join(" and ")}>
                 {shop?.name ?? "Any shop"}
               </Heading>
@@ -282,34 +286,36 @@ export function ShoppingScreen() {
             </section>
           );
         })}
-      </div>
-      {maybe.length > 0 ? (
-        <section className="section">
-          <Heading>Maybe at home</Heading>
-          {maybe.map((line) => (
-            <Row
-              key={line.id}
-              left={amountText(line)}
-              under={whatForText(line, today)}
-              note={isAtLeast(line) && "or more"}
-              action={edit ? "Move" : "Buy"}
-              onClick={() => (edit ? setLineId(line.id) : answer(line, false))}
-            >
-              {name(line)}
-            </Row>
-          ))}
-        </section>
-      ) : null}
-      {notNeeded.length > 0 ? (
-        <section className="section">
-          <Heading>Bought, not needed now</Heading>
-          {notNeeded.map((line) => (
-            <Row key={line.id} left={amountText(line)}>
-              {name(line)}
-            </Row>
-          ))}
-        </section>
-      ) : null}
+        {maybe.length > 0 ? (
+          <section className="section">
+            <Heading>Maybe at home</Heading>
+            {maybe.map((line) => (
+              <Row
+                key={line.id}
+                left={amountText(line)}
+                under={whatForText(line, today)}
+                note={isAtLeast(line) && "or more"}
+                action={edit ? "Move" : "Buy"}
+                onClick={() =>
+                  edit ? setLineId(line.id) : answer(line, false)
+                }
+              >
+                {name(line)}
+              </Row>
+            ))}
+          </section>
+        ) : null}
+        {notNeeded.length > 0 ? (
+          <section className="section">
+            <Heading>Bought, not needed now</Heading>
+            {notNeeded.map((line) => (
+              <Row key={line.id} left={amountText(line)}>
+                {name(line)}
+              </Row>
+            ))}
+          </section>
+        ) : null}
+      </Columns>
       {lines.length === 0 ? <Row>Nothing to buy</Row> : null}
       <section className="section">
         <Row left="For" onClick={() => setDaysOpen(true)}>
@@ -391,7 +397,7 @@ function Waiting({
   return (
     <div aria-live="polite">
       {n > 0 ? (
-        <div className="fixed inset-x-0 top-0 mx-auto max-w-[430px] bg-ground px-(--side) pt-[env(safe-area-inset-top)] pb-0.5">
+        <div className="fixed inset-x-0 top-0 mx-auto max-w-(--column) bg-ground wide:top-(--tabs) wide:max-w-(--page) px-(--side) pt-[env(safe-area-inset-top)] pb-0.5">
           <p className="small pl-axis">
             No signal. {n} {n === 1 ? what : `${what}s`} waiting.
           </p>

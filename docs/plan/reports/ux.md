@@ -36,6 +36,20 @@ Three tabs: Meals, Shopping, At home. Tonight and the next days share the Meals 
 | **Food** | One food | Amount if known, last seen, usual shop, "Always keep". Last, a closed Nutrition section with its source | |
 | **Household** | Rare changes | Names, who is usually out, shops in order, time zone, sign out | Targets |
 
+**On a laptop** (a window of 960 px or more) the same rows stand in columns side by side. Nothing is only there, and the phone's pages stay as they are.
+
+| Place | On a laptop |
+|---|---|
+| All that only show something | One line at the top: Meals, Shopping, At home, Recipes, Nutrition, Earlier meals, Household. Not while cooking, and not where something may still be unsaved: those pages have their own way out |
+| **Meals** | Tonight on top. Below it a table: days are columns, Breakfast, Lunch and Dinner are lines. Each dish says what it is made of, how much to buy and who is out. Today has all three meals; what is over opens "what each of you ate" |
+| **Recipe** | What goes in on the left, the steps and what each person gets on the right. The main button stands below the title |
+| **Cook** | The amounts stay beside the step |
+| **Shopping, At home, Earlier meals, Household** | One group is one column: a shop, a place, a day. Beside a bought item, "Ewa" or "not sent" stands below the check |
+| **Recipes** | Two or three columns, read from left to right |
+| **Photograph food** | "Choose photos", all at once, instead of the camera |
+| Sheets | A panel from the right, so that the plan or the list stays in sight. A message with Undo stands at the bottom left, beside it |
+| Forms | One narrow column in the middle |
+
 ## 3. Meals
 
 **Tonight**

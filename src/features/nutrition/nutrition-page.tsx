@@ -1,6 +1,6 @@
 import type { Route } from "next";
 import Link from "next/link";
-import { BackBar, Page } from "@/ui/page";
+import { BackBar, Beside, Page } from "@/ui/page";
 import { BarsKey, MonthBars, WeekBars } from "./bars";
 import { FoodsWithoutNutrition } from "./foods-without-nutrition";
 import { calories, dates, grams } from "./format";
@@ -56,9 +56,9 @@ export async function Nutrition({
   );
 
   return (
-    <Page>
+    <Page wide>
       <KeepFresh />
-      <BackBar href="/">
+      <BackBar href="/" inTopLine>
         <Link
           className="link"
           href={nutritionHref(
@@ -72,114 +72,128 @@ export async function Nutrition({
           {other === "month" ? "Month" : "Week"}
         </Link>
       </BackBar>
-      <h1 className="pt-2">Nutrition</h1>
-      <People
-        eaters={eaters}
-        current={person.id}
-        hrefFor={(id) => to({ person: id })}
-      />
-
-      <section className="pt-2.5">
-        {average.proteinG !== null ? (
+      <Beside
+        head={
           <>
-            <h2>
-              {atLeast ? "At least " : ""}
-              {grams(average.proteinG)} of protein a day
-            </h2>
-            <p className="small">
-              {average.days > 1 ? "On average. " : ""}Each bar is one day’s
-              protein in grams.
-            </p>
-            {comparison ? <p className="small">{comparison}</p> : null}
-            {isChosen ? null : <div>{planner}</div>}
-            {period.range === "week" ? (
-              <WeekBars days={shown} person={person.id} period={period} />
+            <h1 className="pt-2">Nutrition</h1>
+            <People
+              eaters={eaters}
+              current={person.id}
+              hrefFor={(id) => to({ person: id })}
+            />
+          </>
+        }
+        first={
+          <section className="pt-2.5">
+            {average.proteinG !== null ? (
+              <>
+                <h2>
+                  {atLeast ? "At least " : ""}
+                  {grams(average.proteinG)} of protein a day
+                </h2>
+                <p className="small">
+                  {average.days > 1 ? "On average. " : ""}Each bar is one day’s
+                  protein in grams.
+                </p>
+                {comparison ? <p className="small">{comparison}</p> : null}
+                {isChosen ? null : <div>{planner}</div>}
+                {period.range === "week" ? (
+                  <WeekBars days={shown} person={person.id} period={period} />
+                ) : (
+                  <MonthBars
+                    days={shown}
+                    person={person.id}
+                    period={period}
+                    today={today}
+                  />
+                )}
+                <BarsKey days={shown} />
+              </>
+            ) : data.firstDate !== null && data.firstDate < today ? (
+              <>
+                <h2>Nothing known about these days</h2>
+                {isChosen ? null : <div>{planner}</div>}
+              </>
             ) : (
-              <MonthBars
-                days={shown}
-                person={person.id}
-                period={period}
-                today={today}
-              />
+              <>
+                <h2>No past days yet</h2>
+                <Link className="link" href="/">
+                  {data.firstDate === null
+                    ? "Plan some days"
+                    : "Plan more days"}
+                </Link>
+                {isChosen ? null : <div>{planner}</div>}
+              </>
             )}
-            <BarsKey days={shown} />
-          </>
-        ) : data.firstDate !== null && data.firstDate < today ? (
-          <>
-            <h2>Nothing known about these days</h2>
-            {isChosen ? null : <div>{planner}</div>}
-          </>
-        ) : (
-          <>
-            <h2>No past days yet</h2>
-            <Link className="link" href="/">
-              {data.firstDate === null ? "Plan some days" : "Plan more days"}
-            </Link>
-            {isChosen ? null : <div>{planner}</div>}
-          </>
-        )}
-        {average.proteinG !== null || earlier || later ? (
-          <div className="grid min-h-[52px] grid-cols-[1fr_auto_1fr] items-center">
-            {earlier ? (
-              <Link
-                className="link justify-self-start"
-                href={to(earlier)}
-                scroll={false}
-              >
-                Earlier
-              </Link>
-            ) : (
-              <span />
-            )}
-            <span className="small">{dates(period.from, period.to)}</span>
-            {later ? (
-              <Link
-                className="link justify-end justify-self-end"
-                href={to(later)}
-                scroll={false}
-              >
-                Later
-              </Link>
+            {average.proteinG !== null || earlier || later ? (
+              <div className="grid min-h-[52px] grid-cols-[1fr_auto_1fr] items-center">
+                {earlier ? (
+                  <Link
+                    className="link justify-self-start"
+                    href={to(earlier)}
+                    scroll={false}
+                  >
+                    Earlier
+                  </Link>
+                ) : (
+                  <span />
+                )}
+                <span className="small">{dates(period.from, period.to)}</span>
+                {later ? (
+                  <Link
+                    className="link justify-end justify-self-end"
+                    href={to(later)}
+                    scroll={false}
+                  >
+                    Later
+                  </Link>
+                ) : null}
+              </div>
             ) : null}
+          </section>
+        }
+        second={
+          <div className="contents wide:block wide:max-w-(--column)">
+            {average.kcal !== null ? (
+              <section className="section">
+                <Fact name="Calories a day">
+                  {calories(average.kcal, atLeast)}
+                </Fact>
+                {average.carbsG !== null ? (
+                  <Fact
+                    name="Carbs"
+                    note={average.fiberPartial ? "fiber not stated" : null}
+                  >
+                    {grams(average.carbsG, atLeast)}
+                  </Fact>
+                ) : null}
+                {average.fatG !== null ? (
+                  <Fact name="Fat">{grams(average.fatG, atLeast)}</Fact>
+                ) : null}
+              </section>
+            ) : null}
+
+            {where.length > 0 ? (
+              <section className="section">
+                <h2>Where the protein came from</h2>
+                {where.map(({ name, percent }) => (
+                  <Fact key={name} name={name}>
+                    {percent}%
+                  </Fact>
+                ))}
+              </section>
+            ) : null}
+
+            {count.meals > 0 ? (
+              <p className="small pt-[26px]">{coverageLine(count)}</p>
+            ) : null}
+
+            <FoodsWithoutNutrition foods={data.foodsWithoutNutrition} />
+
+            {isChosen ? <section className="section">{planner}</section> : null}
           </div>
-        ) : null}
-      </section>
-
-      {average.kcal !== null ? (
-        <section className="section">
-          <Fact name="Calories a day">{calories(average.kcal, atLeast)}</Fact>
-          {average.carbsG !== null ? (
-            <Fact
-              name="Carbs"
-              note={average.fiberPartial ? "fiber not stated" : null}
-            >
-              {grams(average.carbsG, atLeast)}
-            </Fact>
-          ) : null}
-          {average.fatG !== null ? (
-            <Fact name="Fat">{grams(average.fatG, atLeast)}</Fact>
-          ) : null}
-        </section>
-      ) : null}
-
-      {where.length > 0 ? (
-        <section className="section">
-          <h2>Where the protein came from</h2>
-          {where.map(({ name, percent }) => (
-            <Fact key={name} name={name}>
-              {percent}%
-            </Fact>
-          ))}
-        </section>
-      ) : null}
-
-      {count.meals > 0 ? (
-        <p className="small pt-[26px]">{coverageLine(count)}</p>
-      ) : null}
-
-      <FoodsWithoutNutrition foods={data.foodsWithoutNutrition} />
-
-      {isChosen ? <section className="section">{planner}</section> : null}
+        }
+      />
     </Page>
   );
 }

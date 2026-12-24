@@ -73,6 +73,24 @@ export const stillToday = (
       )
     : [];
 
+/** Today as the table on a laptop shows it: also the meals that are over, if there was one, and the dinner. */
+export const allOfToday = (
+  known: Known,
+  today: IsoDate,
+  hour: number,
+): (DayRow & { isOver: boolean })[] =>
+  known.meals.some((m) => m.plan.date === today)
+    ? rowsOf(known, today)
+        .map((row) => ({ ...row, isOver: isOver(row.slot, hour) }))
+        .filter(({ meal, isOver }) => meal || !isOver)
+    : [];
+
+/** Seven days stand side by side, more begin a new table below. */
+export const inWeeks = <T>(days: T[]): T[][] =>
+  Array.from({ length: Math.ceil(days.length / 7) }, (_, i) =>
+    days.slice(i * 7, i * 7 + 7),
+  );
+
 /**
  * What was on the table, the newest day first, from `since` on. A past meal nobody planned is null: it can still be filled in. Breakfast and
  * lunch of today come when they leave the first page, or when they are eaten. The dinner stays there until midnight.

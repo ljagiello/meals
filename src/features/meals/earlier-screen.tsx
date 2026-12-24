@@ -6,7 +6,7 @@ import { useSheet } from "@/features/kitchen/use-sheet";
 import { NotLoaded } from "@/features/recipes/not-loaded";
 import { useHousehold } from "@/lib/household";
 import { useHour } from "@/lib/use-today";
-import { BackBar, Heading, Page } from "@/ui/page";
+import { BackBar, Columns, Heading, Page } from "@/ui/page";
 import { Row } from "@/ui/row";
 import { ChangeMealSheet, type MealAt } from "./change-meal";
 import { earlierDays } from "./days";
@@ -42,8 +42,8 @@ export function EarlierScreen() {
         )
       : [];
   return (
-    <Page>
-      <BackBar href="/" />
+    <Page wide>
+      <BackBar href="/" inTopLine />
       <Heading>Earlier meals</Heading>
       {(isError && !data) || isFailed ? (
         <NotLoaded
@@ -58,42 +58,44 @@ export function EarlierScreen() {
           Tap a meal if somebody ate more, less or something else.
         </p>
       ) : null}
-      {days.map(({ date, rows }) => (
-        <section
-          key={date}
-          className="day wrap-break-word"
-          aria-label={date === today ? "Today" : longDay(date)}
-        >
-          {rows.map(({ slot, meal }, i) => {
-            const isOut = meal !== null && isEveryoneOut(meal);
-            const name = !meal
-              ? "Nothing planned"
-              : isOut
-                ? EATING_OUT
-                : nameOf(meal);
-            const note = meal ? remarks(meal, eaters, usual) : "";
-            const day = date === today ? "Today" : shortDay(date);
-            return (
-              <Row
-                key={slot}
-                left={i === 0 ? day : null}
-                leftStrong
-                strong={slot === "dinner" && meal !== null && !isOut}
-                dim={!meal || isOut}
-                note={note ? <Remark>{note}</Remark> : undefined}
-                onClick={() =>
-                  meal
-                    ? eating.show(meal.plan.id)
-                    : adding.show({ date, slot, mealId: null })
-                }
-                aria-label={`${day}, ${slot}: ${name}${note ? `, ${note}` : ""}`}
-              >
-                {name}
-              </Row>
-            );
-          })}
-        </section>
-      ))}
+      <Columns>
+        {days.map(({ date, rows }) => (
+          <section
+            key={date}
+            className="day wrap-break-word"
+            aria-label={date === today ? "Today" : longDay(date)}
+          >
+            {rows.map(({ slot, meal }, i) => {
+              const isOut = meal !== null && isEveryoneOut(meal);
+              const name = !meal
+                ? "Nothing planned"
+                : isOut
+                  ? EATING_OUT
+                  : nameOf(meal);
+              const note = meal ? remarks(meal, eaters, usual) : "";
+              const day = date === today ? "Today" : shortDay(date);
+              return (
+                <Row
+                  key={slot}
+                  left={i === 0 ? day : null}
+                  leftStrong
+                  strong={slot === "dinner" && meal !== null && !isOut}
+                  dim={!meal || isOut}
+                  note={note ? <Remark>{note}</Remark> : undefined}
+                  onClick={() =>
+                    meal
+                      ? eating.show(meal.plan.id)
+                      : adding.show({ date, slot, mealId: null })
+                  }
+                  aria-label={`${day}, ${slot}: ${name}${note ? `, ${note}` : ""}`}
+                >
+                  {name}
+                </Row>
+              );
+            })}
+          </section>
+        ))}
+      </Columns>
       {data && coming ? (
         <div className="day pl-axis">
           {days.length > 0 ? null : <p>Nothing here yet.</p>}

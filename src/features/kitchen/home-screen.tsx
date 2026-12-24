@@ -5,7 +5,7 @@ import { OpenImports } from "@/features/imports/open-imports";
 import { NotLoaded } from "@/features/recipes/not-loaded";
 import { useHousehold } from "@/lib/household";
 import { useRefetchOnChange } from "@/lib/live-query";
-import { Heading, Page } from "@/ui/page";
+import { Columns, Heading, Page } from "@/ui/page";
 import { Row } from "@/ui/row";
 import { AddFood } from "./add-food";
 import { rowText } from "./amounts";
@@ -27,13 +27,17 @@ export function HomeScreen() {
     ? homeSections(data.rows, data.needs, data.notNeeded, today, timezone)
     : [];
   return (
-    <Page tabs>
-      <div className="pt-7 pl-axis">
-        <Link className="main" href="/home/photos">
-          Photograph food
-        </Link>
-      </div>
-      <AddFood />
+    <Page tabs wide>
+      <Columns>
+        <div className="pt-7 pl-axis wide:pt-0">
+          <Link className="main" href="/home/photos">
+            Photograph food
+          </Link>
+        </div>
+        <div className="wide:pt-1">
+          <AddFood />
+        </div>
+      </Columns>
       <OpenImports kind="stock" />
       {!data && (isError || isPaused) ? (
         <NotLoaded retry={() => refetch()} />
@@ -41,27 +45,29 @@ export function HomeScreen() {
       {data && sections.length === 0 ? (
         <p className="pt-6 pl-axis text-soft">No food here yet.</p>
       ) : null}
-      {sections.map(({ name, lines }) => (
-        <section className="section" key={name} aria-label={name}>
-          <Heading>{name}</Heading>
-          {lines.map(({ row, ask, note }) => {
-            const { amount, name } = rowText(row);
-            return (
-              <Row
-                key={`${row.food.id} ${row.location}`}
-                left={amount}
-                note={amount ? note : null}
-                action={
-                  amount ? ask && "Still there?" : "How much?" // one question at a time, and its sheet has "Gone", too
-                }
-                onClick={() => level.show(row)}
-              >
-                {name}
-              </Row>
-            );
-          })}
-        </section>
-      ))}
+      <Columns longEnd>
+        {sections.map(({ name, lines }) => (
+          <section className="section" key={name} aria-label={name}>
+            <Heading>{name}</Heading>
+            {lines.map(({ row, ask, note }) => {
+              const { amount, name } = rowText(row);
+              return (
+                <Row
+                  key={`${row.food.id} ${row.location}`}
+                  left={amount}
+                  note={amount ? note : null}
+                  action={
+                    amount ? ask && "Still there?" : "How much?" // one question at a time, and its sheet has "Gone", too
+                  }
+                  onClick={() => level.show(row)}
+                >
+                  {name}
+                </Row>
+              );
+            })}
+          </section>
+        ))}
+      </Columns>
       <LevelSheet
         row={level.about}
         open={level.open}

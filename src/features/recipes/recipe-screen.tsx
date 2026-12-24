@@ -15,7 +15,7 @@ import { RecipeNutrition } from "@/features/nutrition/nutrition-section";
 import { WhatEachGets } from "@/features/nutrition/what-each-gets";
 import { useHousehold } from "@/lib/household";
 import { useRefetchOnChange } from "@/lib/live-query";
-import { BackBar, End, Page } from "@/ui/page";
+import { BackBar, Beside, End, Page } from "@/ui/page";
 import { Row } from "@/ui/row";
 import { amountLines, stepToday, writtenFor } from "./amounts";
 import {
@@ -53,7 +53,7 @@ export function RecipeScreen({
     recipe.data !== undefined &&
     (!planned.isPending || planned.fetchStatus === "paused");
   return (
-    <Page>
+    <Page wide>
       <BackBar href={asked || isTonight(meal, today) ? "/" : "/recipes"}>
         {recipe.data ? (
           <Link className="link" href={`/recipes/${id}/edit`}>
@@ -102,56 +102,74 @@ function Recipe({
   );
   return (
     <>
-      <div className="pl-axis">
-        <h1>{recipe.title}</h1>
-        <p className="pt-1.5 text-soft">
-          {forWhom(recipe.totalMinutes, people, meal, today)}
-        </p>
-      </div>
-      {meal?.leftoverOf ? (
-        <Row wrap={false}>{leftoversFrom(meal.leftoverOf, today)}</Row>
-      ) : meal?.isEaten ? null : (
-        <Summary needs={needs} isPlanned={meal !== null} />
-      )}
-      <section className="section" aria-label="Ingredients">
-        <IngredientList lines={lines} answerIn={recipe.id} remarks={remarks} />
-        {meal ? (
-          <SideList sides={sidesOf(meal, eaters)} remarks={remarks} />
-        ) : null}
-      </section>
-      {recipe.steps.length > 0 ? (
-        <section className="section" aria-label="Steps">
-          {recipe.steps.map((step, i) => {
-            const { text, isAsWritten } = stepToday(step.text, lines);
-            return (
-              <Row key={step.key} left={i + 1}>
-                {text}
-                {isAsWritten ? (
-                  <span className="small block">
-                    {writtenFor(recipe.servings)}
-                  </span>
-                ) : null}
-              </Row>
-            );
-          })}
-        </section>
-      ) : null}
-      <WhatEachGets recipeId={recipe.id} meal={meal} />
-      <Source recipe={recipe} />
-      <RecipeNutrition recipeId={recipe.id} />
-      <End>
-        {meal && isTonight(meal, today) ? (
-          <Tonight mealId={meal.id} recipe={recipe} />
-        ) : (
-          <button
-            type="button"
-            className="main"
-            onClick={() => setPlanning(true)}
-          >
-            Plan it
-          </button>
-        )}
-      </End>
+      <Beside
+        head={
+          <>
+            <div className="pl-axis">
+              <h1>{recipe.title}</h1>
+              <p className="pt-1.5 text-soft">
+                {forWhom(recipe.totalMinutes, people, meal, today)}
+              </p>
+            </div>
+            {meal?.leftoverOf ? (
+              <Row wrap={false}>{leftoversFrom(meal.leftoverOf, today)}</Row>
+            ) : meal?.isEaten ? null : (
+              <Summary needs={needs} isPlanned={meal !== null} />
+            )}
+          </>
+        }
+        first={
+          <section className="section" aria-label="Ingredients">
+            <IngredientList
+              lines={lines}
+              answerIn={recipe.id}
+              remarks={remarks}
+            />
+            {meal ? (
+              <SideList sides={sidesOf(meal, eaters)} remarks={remarks} />
+            ) : null}
+          </section>
+        }
+        second={
+          <>
+            {recipe.steps.length > 0 ? (
+              <section className="section" aria-label="Steps">
+                {recipe.steps.map((step, i) => {
+                  const { text, isAsWritten } = stepToday(step.text, lines);
+                  return (
+                    <Row key={step.key} left={i + 1}>
+                      {text}
+                      {isAsWritten ? (
+                        <span className="small block">
+                          {writtenFor(recipe.servings)}
+                        </span>
+                      ) : null}
+                    </Row>
+                  );
+                })}
+              </section>
+            ) : null}
+            <WhatEachGets recipeId={recipe.id} meal={meal} />
+            <Source recipe={recipe} />
+            <RecipeNutrition recipeId={recipe.id} />
+          </>
+        }
+        end={
+          <End>
+            {meal && isTonight(meal, today) ? (
+              <Tonight mealId={meal.id} recipe={recipe} />
+            ) : (
+              <button
+                type="button"
+                className="main"
+                onClick={() => setPlanning(true)}
+              >
+                Plan it
+              </button>
+            )}
+          </End>
+        }
+      />
       <WhichDinnerSheet
         recipeId={recipe.id}
         open={isPlanning}

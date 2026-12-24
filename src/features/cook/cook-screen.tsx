@@ -113,85 +113,95 @@ function Steps({ meal, recipe }: { meal: PlannedMeal; recipe: SavedRecipe }) {
   const minutes = step.minutes;
   const { text, isAsWritten } = stepToday(step.text, lines);
   return (
-    <Page>
-      <div className="bar">
-        <b className="truncate">{recipe.shortTitle ?? recipe.title}</b>
-        <LeaveLink href={`/recipes/${recipe.id}` as Route}>Close</LeaveLink>
-      </div>
-      <div
-        className="grid auto-cols-fr grid-flow-col gap-1.5 pt-1"
-        role="img"
-        aria-label={`Step ${cooking.step + 1} of ${steps.length}`}
-      >
-        {steps.map(({ key }, i) => (
-          <i
-            key={key}
-            className={`h-1 rounded-xs ${i <= cooking.step ? "bg-ink" : "bg-line"}`}
-          />
-        ))}
-      </div>
-      <div className="flex flex-1 flex-col items-center justify-center gap-3.5 px-2 py-6 text-center">
-        <div className="flex flex-col gap-3.5" aria-live="polite">
-          <h1>{nameOf(cooking.step)}</h1>
-          <p className="text-pretty">{text}</p>
-          <Small
-            text={
-              isAsWritten
-                ? writtenFor(recipe.servings)
-                : (amountsPerStep(steps, lines)[cooking.step] ?? "")
-            }
-          />
-        </div>
-        {isAsWritten ? (
-          <button
-            type="button"
-            className="link"
-            onClick={() => setListOpen(true)}
+    <Page wide>
+      <div className="cooking">
+        <section className="not-wide:hidden" aria-label="Ingredients">
+          <h2 className="pl-axis">Amounts for this meal</h2>
+          <IngredientList lines={lines} />
+        </section>
+        <div>
+          <div className="bar">
+            <b className="truncate">{recipe.shortTitle ?? recipe.title}</b>
+            <LeaveLink href={`/recipes/${recipe.id}` as Route}>Close</LeaveLink>
+          </div>
+          <div
+            className="grid auto-cols-fr grid-flow-col gap-1.5 pt-1"
+            role="img"
+            aria-label={`Step ${cooking.step + 1} of ${steps.length}`}
           >
-            Amounts for this meal
-          </button>
-        ) : null}
-        {minutes ? (
-          <TimerButton
-            cooking={cooking}
-            minutes={minutes}
-            onTap={() => {
-              allowSound();
-              change((old, now) =>
-                tapTimer(
-                  old,
-                  old.step,
-                  { name: nameOf(old.step), minutes },
-                  now,
-                ),
-              );
-            }}
-          />
-        ) : null}
-      </div>
-      <End>
-        <OtherTimers cooking={cooking} onOpen={go} />
-        <div className="pair">
-          {cooking.step === 0 ? (
-            <LeaveLink href={`/recipes/${recipe.id}` as Route}>Back</LeaveLink>
-          ) : (
-            <button
-              type="button"
-              className="link"
-              onClick={() => go(cooking.step - 1)}
-            >
-              Back
-            </button>
-          )}
-          <button
-            type="button"
-            className="main"
-            onClick={() => go(cooking.step + 1)}
-          >
-            {cooking.step < steps.length - 1 ? "Next" : "Serve"}
-          </button>
+            {steps.map(({ key }, i) => (
+              <i
+                key={key}
+                className={`h-1 rounded-xs ${i <= cooking.step ? "bg-ink" : "bg-line"}`}
+              />
+            ))}
+          </div>
+          <div className="flex flex-1 flex-col items-center justify-center gap-3.5 px-2 py-6 text-center">
+            <div className="flex flex-col gap-3.5" aria-live="polite">
+              <h1>{nameOf(cooking.step)}</h1>
+              <p className="text-pretty">{text}</p>
+              <Small
+                text={
+                  isAsWritten
+                    ? writtenFor(recipe.servings)
+                    : (amountsPerStep(steps, lines)[cooking.step] ?? "")
+                }
+              />
+            </div>
+            {isAsWritten ? (
+              <button
+                type="button"
+                className="link wide:hidden"
+                onClick={() => setListOpen(true)}
+              >
+                Amounts for this meal
+              </button>
+            ) : null}
+            {minutes ? (
+              <TimerButton
+                cooking={cooking}
+                minutes={minutes}
+                onTap={() => {
+                  allowSound();
+                  change((old, now) =>
+                    tapTimer(
+                      old,
+                      old.step,
+                      { name: nameOf(old.step), minutes },
+                      now,
+                    ),
+                  );
+                }}
+              />
+            ) : null}
+          </div>
+          <End>
+            <OtherTimers cooking={cooking} onOpen={go} />
+            <div className="pair">
+              {cooking.step === 0 ? (
+                <LeaveLink href={`/recipes/${recipe.id}` as Route}>
+                  Back
+                </LeaveLink>
+              ) : (
+                <button
+                  type="button"
+                  className="link"
+                  onClick={() => go(cooking.step - 1)}
+                >
+                  Back
+                </button>
+              )}
+              <button
+                type="button"
+                className="main"
+                onClick={() => go(cooking.step + 1)}
+              >
+                {cooking.step < steps.length - 1 ? "Next" : "Serve"}
+              </button>
+            </div>
+          </End>
         </div>
-      </End>
+      </div>
       <Sheet
         open={isListOpen}
         onClose={() => setListOpen(false)}

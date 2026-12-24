@@ -23,10 +23,11 @@ A private website where Lukasz and Ewa plan meals for themselves and Filip. What
 ## Look
 
 - Six colors, three text sizes, one font. They are in `src/app/globals.css`; every other color and size is switched off. Don't add any, and don't write hex values, `text-[..]` or arbitrary colors.
-- Build screens from `src/ui`: `Page`, `BackBar`, `Heading`, `End`, `Row`, `CheckRow`, `CheckName`, `Choices`, `Sheet`, `AddField`, `PhotoButton`, `ClosedSection`, `useToast`. Port the markup of the layout; don't design something new.
+- Build screens from `src/ui`: `Page`, `Columns`, `Beside`, `BackBar`, `Heading`, `End`, `Row`, `CheckRow`, `CheckName`, `Choices`, `Sheet`, `AddField`, `PhotoButton`, `ClosedSection`, `useToast`. Port the markup of the layout; don't design something new.
 - Every row hangs on one line: left when or how much, right what. Things of the same kind have the same size. No cards, badges, icons, shadows or extra boxes.
 - Few words, but no open questions: always how much, what for, who, what is in it. No explanations of buttons, no "are you sure?". A change applies at once and offers Undo.
 - Everything that can be tapped is at least 44 px high.
+- One layout for the phone, one for a laptop, from 960 px on. The laptop puts the same rows into columns side by side: `<Page wide>` with `Columns` or `Beside`; forms stay one narrow column. A row never gets much wider than on the phone. Only CSS decides (`wide:`, `not-wide:`), never the window's width in JavaScript. Below 960 px nothing may change because of it.
 
 ## Words
 

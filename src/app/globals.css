@@ -27,6 +27,9 @@
   --shadow-*: initial;
 }
 
+/* A laptop. The one width where the layout changes; below it everything is the phone's. */
+@custom-variant wide (@media (width >= 960px));
+
 @theme inline {
   /* pl-axis: text that starts where the names start */
   --spacing-axis: var(--axis);
@@ -40,6 +43,16 @@
     --gap: 14px;
     --axis: calc(var(--left) + var(--gap));
     --tabs: calc(58px + env(safe-area-inset-bottom));
+    /* How wide one column is. A row never gets much wider, so that what stands at its right end stays near the name. */
+    --column: 430px;
+    --page: var(--column);
+  }
+  @media (width >= 960px) {
+    :root {
+      --side: 40px;
+      --page: 1440px;
+      --tabs: 64px;
+    }
   }
   * {
     min-width: 0;
@@ -50,7 +63,7 @@
     -webkit-text-size-adjust: 100%;
   }
   body {
-    max-width: 430px;
+    max-width: var(--page);
     min-height: 100dvh;
     margin: 0 auto;
     color: var(--color-ink);
@@ -313,7 +326,7 @@
     z-index: 1;
     display: flex;
     justify-content: space-between;
-    max-width: 430px;
+    max-width: var(--column);
     margin: 0 auto;
     padding: 0 var(--side) env(safe-area-inset-bottom);
     border-top: 1px solid var(--color-line);
@@ -345,7 +358,7 @@
     position: fixed;
     inset: auto 0 0;
     z-index: 3;
-    max-width: 430px;
+    max-width: var(--column);
     max-height: 92dvh;
     margin: 0 auto;
     overflow-y: auto;
@@ -380,7 +393,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    max-width: calc(430px - 2 * var(--side));
+    max-width: calc(var(--column) - 2 * 20px);
     min-height: 52px;
     margin: 0 auto;
     width: calc(100% - 2 * var(--side));
@@ -404,5 +417,205 @@
     color: var(--color-white);
     text-decoration: underline;
     text-underline-offset: 3px;
+  }
+
+  /* ---- a laptop: the same rows, in columns side by side ---- */
+  /* On the phone these are not there, and their parts simply follow each other. */
+  .beside,
+  .cooking,
+  .cooking > div {
+    display: contents;
+  }
+  @media (width >= 960px) {
+    .page {
+      width: 100%;
+      max-width: calc(var(--column) + 2 * var(--side));
+      margin: 0 auto;
+    }
+    .page[data-wide] {
+      max-width: none;
+    }
+    /* Under the line at the top everything starts where its first word starts. */
+    body:has(.tabs) .page {
+      margin-left: 0;
+      padding-top: calc(var(--tabs) + 24px);
+      padding-bottom: 48px;
+    }
+    .main {
+      max-width: var(--column);
+    }
+    .end .main {
+      max-width: none;
+    }
+
+    /* The words of the three tabs and of the list below the meals, in one line at the top. */
+    .tabs {
+      inset: 0 0 auto;
+      justify-content: flex-start;
+      gap: 32px;
+      max-width: none;
+      padding: 0 max(var(--side), calc((100vw - var(--page)) / 2 + var(--side)));
+      border-top: 0;
+      border-bottom: 1px solid var(--color-line);
+    }
+    .tabs a {
+      flex-direction: column;
+      align-items: flex-start;
+      justify-content: center;
+      height: calc(var(--tabs) - 1px);
+      white-space: nowrap;
+    }
+    /* As wide as in bold, so that the words stay in their places from page to page. */
+    .tabs a::after {
+      content: attr(data-name);
+      height: 0;
+      overflow: hidden;
+      font-weight: 700;
+      visibility: hidden;
+    }
+    .page[data-wide] > .bar {
+      max-width: var(--column);
+    }
+
+    /* One group is one column, as many as fit: shops, places at home, days. */
+    .columns {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(272px, 1fr));
+      align-items: start;
+      gap: 0 32px;
+    }
+    /* Single rows side by side, for a long list of dishes. */
+    .columns[data-rows] {
+      grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
+      gap: 0 48px;
+    }
+
+    /* Room for the remark below the check: "Ewa", "not sent". */
+    .list .row {
+      position: relative;
+      min-height: 64px;
+    }
+    .list .under {
+      padding-right: 16px;
+    }
+
+    @media (width >= 1270px) {
+      /* The cupboard is long. With only the fridge and the freezer beside it, it takes the place that is left. */
+      .columns[data-long-end] > .section:last-child:nth-child(3) {
+        grid-column: span 2;
+        columns: 2;
+        column-gap: 32px;
+      }
+      .columns[data-long-end] > .section:last-child:nth-child(3) > .heading {
+        column-span: all;
+      }
+      .columns[data-long-end] .row {
+        break-inside: avoid;
+      }
+    }
+
+    /* Two columns that belong together: what goes in, and what to do with it. */
+    .beside {
+      display: grid;
+      grid-template-columns: var(--column) minmax(0, 620px);
+      grid-template-rows: auto auto 1fr;
+      gap: 0 80px;
+      align-items: start;
+    }
+    .beside > * {
+      grid-column: 1;
+    }
+    .beside > [data-second] {
+      grid-area: 1 / 2 / span 3;
+    }
+    :is([data-second], [data-second] > div) > .section:first-child {
+      padding-top: 0;
+    }
+    /* Its button stands below the title, so it is there without scrolling. */
+    .beside > .end {
+      position: static;
+      grid-row: 2;
+      margin: 0;
+      padding: 14px 0 0;
+    }
+
+    /* What goes in stays in sight beside the step. */
+    .cooking {
+      display: grid;
+      grid-template-columns: var(--column) minmax(0, 620px);
+      gap: 0 80px;
+    }
+    .cooking > section {
+      padding-top: 15px;
+    }
+    .cooking > div {
+      display: flex;
+      flex-direction: column;
+      min-height: calc(100dvh - 36px);
+    }
+
+    /* The days as columns, breakfast, lunch and dinner as lines. */
+    .week {
+      display: grid;
+      grid-template-rows: repeat(4, auto);
+      grid-template-columns: 84px;
+      grid-auto-columns: minmax(0, 260px);
+      gap: 0 24px;
+      padding-top: 34px;
+    }
+    .week > * {
+      display: grid;
+      grid-row: 1 / span 4;
+      grid-template-rows: subgrid;
+      padding: 0;
+    }
+    .week [data-slot="breakfast"] {
+      grid-row: 2;
+    }
+    .week [data-slot="lunch"] {
+      grid-row: 3;
+    }
+    .week [data-slot="dinner"] {
+      grid-row: 4;
+    }
+    .week .row {
+      display: block;
+      padding: 11px 0;
+    }
+    .week .row .left {
+      display: none;
+    }
+
+    /* From the side, so that the plan or the list stays in sight. */
+    .sheet {
+      inset: 0 0 0 auto;
+      width: calc(var(--column) + 40px);
+      max-width: none;
+      max-height: none;
+      padding: 20px 32px 32px 20px;
+      border-radius: 20px 0 0 20px;
+    }
+    .sheet[data-starting-style],
+    .sheet[data-ending-style] {
+      transform: translateX(100%);
+    }
+
+    .toast,
+    body:has(.beside > .end) .toast {
+      inset: auto 0 32px;
+    }
+    /* Beside an open sheet there is room at the bottom. */
+    body:has(.sheet:not([data-ending-style])) .toast {
+      inset: auto auto 32px var(--side);
+    }
+  }
+  /* A mouse shows what can be clicked. */
+  @media (hover: hover) {
+    :is(.link, .tabs a):hover,
+    :is(a, button).row:hover .what {
+      text-decoration: underline;
+      text-decoration-thickness: 1px;
+      text-underline-offset: 4px;
+    }
   }
 }

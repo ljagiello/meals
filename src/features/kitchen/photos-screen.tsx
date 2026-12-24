@@ -123,25 +123,42 @@ export function PhotosScreen() {
           );
         })}
         {isFull || isBusy ? null : (
-          <div className="pl-axis">
+          <div className="pl-axis wide:hidden">
             <PhotoButton multiple onPhotos={add}>
               Choose from your photos
             </PhotoButton>
           </div>
         )}
       </section>
-      <End>
-        {isFull ? (
-          readButton("main")
-        ) : (
-          <>
-            <PhotoButton camera className="main" onPhotos={add}>
-              {photos.length === 0 ? "Take a photo" : "Next photo"}
-            </PhotoButton>
-            {readButton("link")}
-          </>
-        )}
-      </End>
+      {isFull ? (
+        <End>{readButton("main")}</End>
+      ) : (
+        <>
+          <div className="contents wide:hidden">
+            <End>
+              <PhotoButton camera className="main" onPhotos={add}>
+                {photos.length === 0 ? "Take a photo" : "Next photo"}
+              </PhotoButton>
+              {readButton("link")}
+            </End>
+          </div>
+          {/* A laptop has no camera for the fridge: the photos are files, all chosen at once. */}
+          <div className="contents not-wide:hidden">
+            <End>
+              {readable === 0 ? null : readButton("main")}
+              {isBusy ? null : (
+                <PhotoButton
+                  multiple
+                  className={readable === 0 ? "main" : "link"}
+                  onPhotos={add}
+                >
+                  {readable === 0 ? "Choose photos" : "Choose more"}
+                </PhotoButton>
+              )}
+            </End>
+          </div>
+        </>
+      )}
       <Sheet
         open={look.open}
         onClose={look.close}

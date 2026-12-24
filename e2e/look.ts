@@ -19,7 +19,7 @@ export const textOutsideNutrition = (page: Page) =>
     // Next keeps the pages before in the document, hidden, each with its own section.
     const sections = [
       ...document.querySelectorAll<HTMLElement>(
-        'main > section[aria-label="What each of you gets"]',
+        'main section[aria-label="What each of you gets"]',
       ),
     ];
     for (const section of sections) section.style.display = "none";

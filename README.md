@@ -1,6 +1,6 @@
 # Meals
 
-A private website where Lukasz and Ewa plan meals for themselves and Filip: what's for dinner, what comes next, what to buy and what is at home. It is made for two phones that see each other's changes at once. Nutrition is collected quietly in the background and has its own page.
+A private website where Lukasz and Ewa plan meals for themselves and Filip: what's for dinner, what comes next, what to buy and what is at home. It is made for two phones that see each other's changes at once, and works on a laptop too. Nutrition is collected quietly in the background and has its own page.
 
 Only the people of one household can sign in. The code is public; the data, the addresses and all keys are not in here.
 
@@ -38,7 +38,7 @@ Use `127.0.0.1`, not `localhost`: the session belongs to that address. `?as=home
 | `pnpm test`                   | Logic and components                                                                  |                                  |
 | `pnpm test:db`                | Every migration, database function and access rule, on Postgres 17 and 19 inside Node |                                  |
 | `scripts/supabase.sh test db` | No table, view or function is open to a visitor                                       | `pnpm db:start`                  |
-| `pnpm test:e2e`               | The screens on a phone-sized browser, two phones at once, who gets in                 | the five steps above, and Chrome |
+| `pnpm test:e2e`               | The screens on a phone-sized browser and at laptop size, two phones at once, who gets in | the five steps above, and Chrome |
 
 GitHub runs all of them on every pull request, without any secret (`.github/workflows/ci.yml`).
 

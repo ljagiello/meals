@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import { SLOTS } from "@/domain/drafts";
 import { addDays } from "@/lib/dates";
 import {
+  allOfToday,
   comingDays,
   earlierDays,
   emptyDays,
+  inWeeks,
   openMeals,
   placesFor,
   stillToday,
@@ -232,5 +234,33 @@ describe("the earlier days", () => {
   it("nothing before the first meal of all, and nothing without any", () => {
     expect(list(plan(-1), day(-1), 0)).toEqual([[day(-1), [...SLOTS]]]);
     expect(list([], null)).toEqual([]);
+  });
+});
+
+describe("the table on a laptop", () => {
+  const rows = (meals: Meal[], hour: number) =>
+    allOfToday(known(meals), TODAY, hour).map(
+      ({ slot, meal, isOver }) =>
+        `${slot}${meal ? "" : ": nothing"}${isOver ? ", over" : ""}`,
+    );
+  it("has the whole of today, also what is over and the dinner", () => {
+    expect(rows(plan(0), 8)).toEqual(["breakfast", "lunch", "dinner"]);
+    expect(rows(plan(0), 15)).toEqual([
+      "breakfast, over",
+      "lunch, over",
+      "dinner",
+    ]);
+  });
+  it("does not ask for a meal that is over, and has no column for a day without any", () => {
+    const dinner = plan(0).filter(({ plan }) => plan.slot === "dinner");
+    expect(rows(dinner, 11)).toEqual(["lunch: nothing", "dinner"]);
+    expect(rows(plan(1), 8)).toEqual([]);
+  });
+  it("starts again below after seven days", () => {
+    expect(inWeeks([1, 2, 3, 4, 5, 6, 7, 8])).toEqual([
+      [1, 2, 3, 4, 5, 6, 7],
+      [8],
+    ]);
+    expect(inWeeks([])).toEqual([]);
   });
 });
