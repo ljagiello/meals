@@ -52,6 +52,6 @@ A private website where Lukasz and Ewa plan meals for themselves and Filip. What
 
 ## Run it
 
-- `pnpm db:start`, `scripts/local-env.sh`, `node tests/support/fill.ts sample`, `pnpm dev`, `node scripts/sign-in.ts`, then open http://127.0.0.1:3999/?as=sample.1. No Google account is needed on the local stack.
+- `pnpm db:start`, `scripts/local-env.sh`, `node tests/support/fill.ts home`, `pnpm dev`, `node scripts/sign-in.ts`, then open http://127.0.0.1:3999/?as=home.1. No Google account is needed on the local stack.
 - Checks: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:db`, `pnpm test:e2e`.
 - Dependabot must cover every dependency. Whoever adds a new kind of manifest adds its ecosystem to `.github/dependabot.yml` in the same change.

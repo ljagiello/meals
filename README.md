@@ -15,6 +15,8 @@ pnpm demo
 
 Then open the address it prints. You are signed in as "Adult 1" of a sample household, on this computer only: no Google account, no keys, nothing leaves it. Photos and links get fixed sample answers instead of AI.
 
+To see your own names, write `DEMO_NAMES="Ann, Ben, Cleo"` (two adults and a teen) into a file called `.env.demo`, which git ignores, and run `pnpm demo` again.
+
 ## Work on it
 
 What `pnpm demo` does, one step at a time:
@@ -22,12 +24,12 @@ What `pnpm demo` does, one step at a time:
 ```bash
 pnpm db:start                                 # the local Supabase, in Docker
 scripts/local-env.sh                          # writes its address and keys to files that git ignores
-pnpm exec node tests/support/fill.ts sample   # sample people, food and meals
+pnpm exec node tests/support/fill.ts home     # sample people, food and meals
 pnpm dev                                      # the app, http://127.0.0.1:3000
-pnpm exec node scripts/sign-in.ts             # in a second terminal, then open http://127.0.0.1:3999/?as=sample.1
+pnpm exec node scripts/sign-in.ts             # in a second terminal, then open http://127.0.0.1:3999/?as=home.1
 ```
 
-Use `127.0.0.1`, not `localhost`: the session belongs to that address. `?as=sample.2` is the other adult; open it in a private window to see two phones. `?as=setup.1` is a household where nobody has a name yet.
+Use `127.0.0.1`, not `localhost`: the session belongs to that address. `?as=home.2` is the other adult; open it in a private window to see two phones. `?as=setup.1` is a household where nobody has a name yet.
 
 | Check                         | What it covers                                                                        | Needs                            |
 | ----------------------------- | ------------------------------------------------------------------------------------- | -------------------------------- |
@@ -56,7 +58,7 @@ GitHub runs all of them on every pull request, without any secret (`.github/work
 A change is a new file in `supabase/migrations`; files that are on `main` never change. Then:
 
 ```bash
-pnpm db:reset        # builds the local database again; run fill.ts afterwards
+pnpm db:reset        # builds the local database again; run `fill.ts home` afterwards
 pnpm db:types        # the types that the app uses
 pnpm test:db
 ```

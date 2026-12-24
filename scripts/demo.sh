@@ -1,6 +1,7 @@
 #!/bin/bash
 # The app on this computer, with sample people and food: pnpm demo
-# Safe to run again: it starts only what is missing. Ctrl+C stops the app; the local Supabase keeps running until `pnpm db:stop`.
+# The names of the people: DEMO_NAMES="Ann, Ben, Cleo" in .env.demo, which git ignores. Without it they are Adult 1, Adult 2 and Teen.
+# Safe to run again: it starts and adds only what is missing. Ctrl+C stops the app; the local Supabase keeps running until `pnpm db:stop`.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -31,9 +32,10 @@ if ! listens http://127.0.0.1:54321/auth/v1/health; then
 fi
 scripts/supabase.sh migration up --local >> "$LOG" 2>&1 ||
   stop_with "The local database is out of date: run pnpm db:reset (it empties the sample data), then pnpm demo again."
+scripts/supabase.sh db query --file supabase/seed.sql >> "$LOG" 2>&1 || stop_with "The sample accounts could not be added: see $LOG"
 scripts/local-env.sh 2>> "$LOG" || stop_with "The local settings could not be written: see $LOG"
 node=$(pnpm --silent exec node -p process.execPath) # the version from package.json, not the computer's own
-"$node" tests/support/fill.ts sample >> "$LOG" 2>&1 || stop_with "The sample food could not be added: see $LOG"
+"$node" tests/support/fill.ts home >> "$LOG" 2>&1 || stop_with "The sample food could not be added: see $LOG"
 
 started=()
 stop_started() { for pid in ${started[@]+"${started[@]}"}; do kill "$pid" 2> /dev/null || true; done; }
@@ -54,7 +56,7 @@ fi
 
 for _ in {1..60}; do
   if answers $APP/icon.svg && listens $HELPER/favicon.ico; then
-    echo "Open $HELPER/?as=sample.1 (the other phone: sample.2)"
+    echo "Open $HELPER/?as=home.1 (the other phone: home.2)"
     [ ${#started[@]} -eq 0 ] && exit 0
     echo "Ctrl+C stops the app."
     wait
