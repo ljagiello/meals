@@ -87,7 +87,7 @@ Three tabs: Meals, Shopping, At home. Tonight and the next days share the Meals 
 
 **One page, all shops**
 - Each shop's name is a heading, with its items below in the order of the aisles. There is no page per shop.
-- The amount comes before the name, in store units ("1.25 lb ground beef"). Cans are not called canned again: "2 cans crushed tomatoes". Readable at arm's length.
+- The amount comes before the name, in store units ("1.25 lb ground beef"). Cans are not called canned again: "2 cans crushed tomatoes". What is sold as one thing says what: "1 bunch cilantro", "1 head garlic", "2 bunches of cilantro". Readable at arm's length.
 - Every item has a shop, suggested if need be. A suggestion looks like any other item.
 
 **Adding an item.** No message, and the page stands still while more is typed. When the field is left, the last item comes into view, once. "Edit" takes it away again.

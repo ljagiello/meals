@@ -251,13 +251,20 @@ test.beforeEach(async ({ context }) => {
 });
 test.afterAll(startOver);
 
-/** The name in a row. One onion is "Onion", two cans are not called canned again, and the samples decide how many are needed. */
+/** The name in a row. One onion is "Onion", two cans are not called canned again, two bunches are "bunches of chives": the samples decide how many are needed. */
 function rowName(what: Food | string) {
   const name = typeof what === "string" ? what : what.name;
   const inCans = name.replace(/^canned (.)/i, (_, first: string) =>
     first.toUpperCase(),
   );
-  const either = [name, nameOfOne(name), inCans]
+  const small = `${name[0]?.toLowerCase()}${name.slice(1)}`;
+  const either = [
+    name,
+    nameOfOne(name),
+    inCans,
+    `bunches of ${small}`,
+    `pieces of ${small}`,
+  ]
     .map((text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
     .join("|");
   return new RegExp(`^(?:${either})$`);

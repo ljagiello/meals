@@ -2,7 +2,14 @@
 // the only place that knows plan and stock. Here: grouping, amounts for the shelf, and changes that show before they are sent.
 import { z } from "zod";
 import { Slot } from "./drafts.ts";
-import { besideAmount, countText, packWord, sizeText } from "./size-text.ts";
+import {
+  besideAmount,
+  countText,
+  inRow,
+  packWord,
+  pieceText,
+  sizeText,
+} from "./size-text.ts";
 import { nameOfOne } from "./step-text.ts";
 
 export const AISLES = [
@@ -173,8 +180,6 @@ type Amount = Pick<
   ShopLine,
   "label" | "aisle" | "packG" | "pieceG" | "densityGPerMl"
 >;
-const plural = (n: number, one: string) =>
-  n === 1 ? `1 ${one}` : `${n} ${one}s`;
 
 /** Sold by the piece: eggs, peppers, a head of garlic. Tortillas have a piece, too, but come in packs. */
 const isCounted = ({ aisle, packG, pieceG }: Amount): boolean =>
@@ -182,22 +187,22 @@ const isCounted = ({ aisle, packG, pieceG }: Amount): boolean =>
   (packG === null ||
     ((aisle === "dairy_eggs" || aisle === "produce") && pieceG <= packG));
 
-/** Grams as somebody would ask for them in the shop: "24" eggs, "2 packs", "1.25 lb", "48 oz", "½ gal". At most 8 characters: the column is 60 px wide. */
+/** Grams as somebody would ask for them in the shop: "24" eggs, "2 bunches", "2 packs", "1.25 lb", "48 oz", "½ gal". */
 function shelfText(l: Amount, g: number): string {
   const count = (size: number) => Math.max(1, Math.ceil(g / size - 0.05));
-  if (l.pieceG !== null && isCounted(l)) return String(count(l.pieceG));
-  if (l.pieceG !== null && l.packG !== null && l.pieceG < l.packG) {
-    const packs = count(l.packG);
-    return packs > 9 ? `${packs} pk` : plural(packs, "pack");
-  }
+  if (l.pieceG !== null && isCounted(l)) return pieceText(l, count(l.pieceG));
+  if (l.pieceG !== null && l.packG !== null && l.pieceG < l.packG)
+    return countText(count(l.packG), "pack");
   const word = packWord(l);
   if (l.packG !== null && word) return countText(count(l.packG), word);
   return sizeText(l, g);
 }
 
 /** The left column: what is still to buy, or what the tick bought, in the same words: a number never changes under the finger. Empty if nobody said how much. */
-export function amountText(l: ShopLine): string {
-  if (l.note) return l.note;
+export const amountText = (l: ShopLine): string =>
+  l.note || inRow(fullText(l), l.label).amount;
+/** The same before it is cut to the width of the column: "2 bunches". */
+function fullText(l: ShopLine): string {
   const view = lineView(l);
   const g =
     view === "not_needed"
@@ -215,15 +220,13 @@ export const isAtLeast = (l: ShopLine): boolean =>
   amountText(l) !== "";
 
 /**
- * The name next to it: "1" and "Lemon", "2" and "Lemons". A bunch is one, what is in it is not: "1" and "Chives".
- * "2 cans" says already that they are canned.
+ * The name next to it: "1" and "Lemon", "2" and "Lemons", "1 bunch" and "Chives", "2" and "bunches of chives". "2 cans" says already that
+ * they are canned.
  */
 export function nameText(l: ShopLine): string {
-  const amount = amountText(l);
-  const isOne = !l.note && isCounted(l) && amount === "1";
-  return isOne && l.pieceG !== l.packG
-    ? nameOfOne(l.label)
-    : besideAmount(l.label, amount);
+  if (l.note) return besideAmount(l.label, l.note);
+  const amount = fullText(l);
+  return inRow(amount, amount === "1" ? nameOfOne(l.label) : l.label).name;
 }
 
 /* ---------- something written by hand ---------- */

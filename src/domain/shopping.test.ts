@@ -107,7 +107,10 @@ describe("the amount in the left column", () => {
     ],
     ["1 loaf", { aisle: "bakery", label: "Bread", packG: 680 }],
     // One head, one bunch: the piece is the pack.
-    ["1", { ...produce, label: "Garlic", needG: 20, packG: 50, pieceG: 50 }],
+    [
+      "1 head",
+      { ...produce, label: "Garlic", needG: 20, packG: 50, pieceG: 50 },
+    ],
     ["2", { ...produce, label: "Parsley", needG: 90, packG: 60, pieceG: 60 }],
     ["1 loaf", { aisle: "bakery", label: "Bread", packG: 680, pieceG: 680 }],
     ["1 can", { aisle: "canned", label: "Corn", packG: 500, pieceG: 500 }],
@@ -129,7 +132,11 @@ describe("the amount in the left column", () => {
     ["2 Lemons", { ...produce, label: "Lemons", needG: 150, pieceG: 80 }],
     ["1 Baguette", { aisle: "bakery", label: "Baguettes", pieceG: 500 }],
     // A bunch, a loaf, a pack and a can are one, what is in them is not.
-    ["1 Chives", { ...produce, label: "Chives", needG: 9, ...bunch }],
+    ["1 bunch Chives", { ...produce, label: "Chives", needG: 9, ...bunch }],
+    [
+      "2 bunches of chives",
+      { ...produce, label: "Chives", needG: 30, ...bunch },
+    ],
     ["1 pack Rolls", { aisle: "bakery", label: "Rolls", packG: 500 }],
     ["1 pack Rolls", { aisle: "bakery", label: "Rolls", ...pack }],
     ["1 can Beans", { aisle: "canned", label: "Beans", packG: 500 }],
@@ -158,6 +165,7 @@ describe("the amount in the left column", () => {
     const foods: Partial<ShopLine>[] = [
       { label: "Onions", aisle: "produce", packG: null, pieceG: 110 },
       { label: "Garlic", aisle: "produce", packG: 50, pieceG: 50 },
+      { label: "Cilantro", aisle: "produce", packG: 60, pieceG: 60 },
       { label: "Carrots", aisle: "produce", packG: null },
       { label: "Potatoes", aisle: "produce", packG: 2268 },
       { label: "Eggs", aisle: "dairy_eggs", packG: 600, pieceG: 50 },
@@ -190,6 +198,9 @@ describe("the amount in the left column", () => {
       { aisle: "canned", packG: 425 },
       { aisle: "bakery", packG: 450, pieceG: 45 },
       { aisle: "dairy_eggs", packG: 600, pieceG: 50 },
+      { aisle: "produce", label: "Green cabbage", packG: 900, pieceG: 900 },
+      { aisle: "produce", label: "Celery", packG: 450, pieceG: 450 },
+      { aisle: "produce", label: "Ginger", packG: 100, pieceG: 100 },
       { aisle: "dairy_eggs", packG: 170 },
       { aisle: "drinks", label: "Juice", packG: null, densityGPerMl: 1 },
       { aisle: "drinks", label: "Juice", packG: 946, densityGPerMl: 1 },
