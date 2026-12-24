@@ -38,16 +38,17 @@ const PARTS: Record<number, string> = { 0: "", 0.25: "¼", 0.5: "½", 0.75: "¾"
 export const withParts = (n: number): string =>
   `${Math.floor(n) || (n % 1 ? "" : 0)}${PARTS[n % 1] ?? ""}`;
 
-/** `exact` = whole packs, which say their own size. Otherwise rounded up to quarter pounds, with 5 % to spare: nobody buys 1.89 lb. */
-function weightText(g: number, exact: boolean, ounces: boolean): string {
-  const oz = g / 28.35;
+/** What an amount is: whole packs say their own size, the rest of one is about that much, and what is needed is rounded up, with 5 % to spare: nobody buys 1.89 lb. */
+type Of = "whole" | "rest" | "need";
+function weightText(g: number, of: Of, ounces: boolean): string {
+  const round = (x: number) =>
+    of === "need" ? Math.ceil(x * 0.95) : Math.round(x);
   const lb = g / 453.6;
-  const quarters = exact
-    ? Math.round(lb * 4) / 4
-    : Math.ceil(lb * 0.95 * 4) / 4;
+  const quarters = round(lb * 4) / 4;
   const inPounds = quarters >= (ounces ? 5 : 1);
-  if (inPounds && (!exact || near(lb, quarters, 0.02))) return `${quarters} lb`;
-  return `${Math.max(1, exact ? Math.round(oz) : Math.ceil(oz * 0.95))} oz`;
+  if (inPounds && (of !== "whole" || near(lb, quarters, 0.02)))
+    return `${quarters} lb`;
+  return `${Math.max(1, round(g / 28.35))} oz`;
 }
 
 export const ML = { floz: 29.57, qt: 946.3, gal: 3785 };
@@ -87,12 +88,13 @@ export function sizeText(food: Sized, g: number): string {
   // Tubs, jars and bottles say ounces.
   const ounces = aisle === "dairy_eggs" || aisle === "spices_sauces";
   // The rest of a big bag of rice is "4.25 lb" and not "71 oz".
-  return weightText(g, isWhole, ounces);
+  const of = packG === null ? "need" : isWhole ? "whole" : "rest";
+  return weightText(g, of, ounces);
 }
 
 /* ---------- counted, not weighed ---------- */
 
-export type PackWord = "can" | "loaf" | "pack";
+export type PackWord = "can" | "loaf" | "pack" | "bunch" | "head" | "piece";
 /** The word for one pack, if it is counted and not weighed. Broth stands next to the cans and comes in cartons. */
 export function packWord(food: Omit<Sized, "packG">): PackWord | null {
   if (food.aisle === "canned")
@@ -102,14 +104,53 @@ export function packWord(food: Omit<Sized, "packG">): PackWord | null {
     ? "loaf"
     : "pack";
 }
-/** "2 cans", "1 loaf", "½ pack". "10 loaves" is too long for the column. */
+const HEAD = /\b(garlic|cabbage|cauliflower|lettuce|radicchio)\b/i;
+const BUNCH =
+  /\b(parsley|cilantro|dill|basil|chives|mint|sage|thyme|rosemary|celery|kale|chard|watercress)\b/i;
+/** "1 Garlic" raises a question: one what? null = it does not: a lemon, an egg. The piece is the pack if a shop sells it as one thing. */
+export function pieceWord(food: {
+  label: string;
+  packG: number | null;
+  pieceG: number | null;
+}): PackWord | null {
+  const { label, packG, pieceG } = food;
+  if (pieceG === null) return null;
+  const isOneThing = pieceG === packG;
+  if (HEAD.test(label) && (isOneThing || pieceG >= 20)) return "head"; // a clove is no head
+  if (!isOneThing) return null;
+  if (BUNCH.test(label)) return "bunch";
+  return /\bginger\b/i.test(label) ? "piece" : "pack";
+}
+/** "2 cans", "1 loaf", "½ bunch". "10 loaves" is too long for the column. */
 export function countText(n: number, word: PackWord): string {
-  if (n > 9 && word !== "can") return `${n} pk`;
-  const many = word === "loaf" ? "loaves" : `${word}s`;
+  if (n > 9 && (word === "loaf" || word === "pack")) return `${n} pk`;
+  const many =
+    word === "loaf" ? "loaves" : word === "bunch" ? "bunches" : `${word}s`;
   return `${withParts(n)} ${n > 1 ? many : word}`;
+}
+/** Things that are counted: "3" lemons, "1 head" of garlic. */
+export function pieceText(
+  food: Parameters<typeof pieceWord>[0],
+  n: number,
+): string {
+  const word = pieceWord(food);
+  return word ? countText(n, word) : String(n);
 }
 /** "Canned black beans" beside "2 cans" is "Black beans". */
 export const besideAmount = (name: string, amount: string): string =>
   / cans?$/.test(amount)
     ? name.replace(/^canned (.)/i, (_, first: string) => first.toUpperCase())
     : name;
+/** Left and right in a row. "2 bunches" does not fit the column, so it is "2" and "bunches of cilantro", as in a recipe. */
+export function inRow(
+  amount: string,
+  name: string,
+): { amount: string; name: string } {
+  const [, n, word] = /^(\S+) (bunch(?:es)?|pieces?)$/.exec(amount) ?? [];
+  return n && word && n !== "1"
+    ? {
+        amount: n,
+        name: `${word} of ${name[0]?.toLowerCase()}${name.slice(1)}`,
+      }
+    : { amount, name: besideAmount(name, amount) };
+}
