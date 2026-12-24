@@ -1090,6 +1090,7 @@ test.describe("Meals", () => {
       .select("id")
       .throwOnError();
     const free = Promise.withResolvers<void>();
+    await run(leave(await mealOn(today), one(eaters[2]).id, null, [], ""));
     // The planner reads the stock too, with other columns.
     const isRemark = ({ pathname, search }: URL) =>
       pathname.endsWith("/stock_amounts") && search.includes("is_low");
@@ -1112,9 +1113,12 @@ test.describe("Meals", () => {
       page.locator("main .main"),
     ];
     const box = async (part: Locator) => one(await part.boundingBox());
+    /** From the line about the foods down to Cook, however far the page is scrolled. */
+    const between = async () => (await box(cook)).y - (await box(made)).y;
     await expect(cook).toHaveText("Cook");
     await expect(made).toHaveText("");
-    const early = [await box(made), await box(cook)] as const;
+    const early = { room: (await box(made)).height, to: await between() };
+    expect(early.room).toBeGreaterThan(20); // one line
     await rowOf(page, day(1), "dinner").click();
     await expect(dish(page, "Eating out")).toBeVisible();
     await page.waitForTimeout(1000);
@@ -1127,9 +1131,10 @@ test.describe("Meals", () => {
     expect(said).toEqual(Array(5).fill("all at home"));
     // Cook stands where it stood, unless the foods need a second line.
     await expect(made).not.toHaveText("");
-    const more = (await box(made)).height - early[0].height;
+    const more = (await box(made)).height - early.room;
     expect(more % 20).toBe(0);
-    expect((await box(cook)).y).toBe(early[1].y + more);
+    expect(await between()).toBe(early.to + more);
+    await expect(page.locator("main p").nth(1)).toContainText("all at home");
 
     // Somebody else uses everything up: what the open sheet says stays as it was.
     isLeft = false;
@@ -1314,10 +1319,9 @@ test.describe("Meals", () => {
     await seat(first).click();
     await expect(toast(page)).toContainText(`${first} eats out tonight`);
     await expect(page.locator("main p").nth(1)).toHaveText(
-      new RegExp(
-        `^${before.minutes} minutes, (\\d+ to buy|all at home), without ${first}$`,
-      ),
+      new RegExp(`^${before.minutes} minutes, (\\d+ to buy|all at home)$`),
     );
+    await expect(page.locator("main p").nth(2)).toHaveText(`without ${first}`);
     const smaller = await mealOn(today);
     for (const [i, part] of smaller.plan.components.entries())
       expect(part.cookedG).toBeLessThan(one(before.plan.components[i]).cookedG);

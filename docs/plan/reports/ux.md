@@ -39,7 +39,7 @@ Three tabs: Meals, Shopping, At home. Tonight and the next days share the Meals 
 ## 3. Meals
 
 **Tonight**
-- Below the dish one small line with its main foods, then "45 minutes, 9 to buy, without Filip". The days below say nothing about food (mine).
+- Below the dish one small line with its main foods, then "45 minutes, 9 to buy". Who is out has a line of its own: "without Filip". The days below say nothing about food (mine).
 - Dinner stays on top until midnight, because nothing tells the app it was eaten (mine).
 - If everyone eats out, the title says only that (mine).
 - If nothing is planned: "Nothing planned", "Choose a dish", "Plan more days". With no day planned at all it is "Plan some days".

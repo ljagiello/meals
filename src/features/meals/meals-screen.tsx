@@ -161,23 +161,22 @@ function Dinner({ meal, onChange }: { meal: Meal; onChange: () => void }) {
   const details = [
     meal.minutes ? `${meal.minutes} minutes` : null,
     remarkOf(meal, needs),
-    out.length > 0 ? outWords(out, meal, eaters) : null,
   ].filter(Boolean);
   return (
     <>
       <Title>{nameOf(meal)}</Title>
-      {/* The room of one line is there from the start, so that Cook stays in its place. */}
+      {/* What is known a moment later has its room from the start, so that Cook stays in its place. */}
       {recipe || (recipeId && !rows && !isFailed) ? (
         <p className="small min-h-6 pt-1">{recipe && madeOf(recipe.needs)}</p>
       ) : null}
-      {details.length > 0 ? (
-        <p className="pt-1.5 text-soft">{details.join(", ")}</p>
+      {recipeId || details.length > 0 ? (
+        <p className="min-h-7 pt-1.5 text-soft">{details.join(", ")}</p>
       ) : null}
-      {meal.plan.recipeId ? (
-        <Link
-          className={MainButton}
-          href={`/recipes/${meal.plan.recipeId}` as Route}
-        >
+      {out.length > 0 ? (
+        <p className="text-soft">{outWords(out, meal, eaters)}</p>
+      ) : null}
+      {recipeId ? (
+        <Link className={MainButton} href={`/recipes/${recipeId}` as Route}>
           Cook
         </Link>
       ) : null}
