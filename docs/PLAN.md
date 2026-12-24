@@ -45,12 +45,12 @@ Every AI result is a draft that one of you checks and saves. Assumed and estimat
 | Data | Supabase, with access rules in the database | A signed-in stranger still sees nothing |
 | Login | Google only, limited to `jagiello.org` by Google, by two database checks and by a list of two adults | Each layer stops an outsider without the others |
 | Hosting | Vercel Hobby and Supabase Pro, both in the same region, at `meals.jagiello.dev` | The app and its database sit next to each other. **The Supabase region can't be changed later** |
-| AI | Vercel AI SDK 7 through Vercel AI Gateway, starting with Claude Sonnet 5.6, with GPT-6.2 Sol as backup | See below |
-| Secrets | None in the repo, in GitHub or in Vercel. The Google secret stays in Supabase | Nothing to leak from a public repo |
+| AI | Vercel AI SDK 7 with Claude Sonnet 5.6, straight from Anthropic, for everything including the web search | Your choice on 24 December. See below |
+| Secrets | None in the repo or in GitHub. The Google secret stays in Supabase, the Anthropic key in 1Password and, once the app is online, in Vercel's settings | Nothing to leak from a public repo |
 | Updates | Dependabot for everything it supports, plus a monthly check for the rest | See section 5 |
 | Filip | No login. His targets are minimums with no upper limit, and nothing about him goes to an AI model | He is growing, and this is a child's food record |
 
-**About the AI model.** Sonnet 5.6 is in the newest Claude family, but it isn't the largest model. I chose it because it is among the newest models that can run with **zero data retention**, meaning the provider keeps no copy of your photos or text. Claude Opus 5.6 and the Fable models can't do that through the Gateway today. Larger models that can include Claude Opus 5.5, GPT-6.3 Astra and Gemini 4 Carbon. A test with your own photos in step 3 decides which model you use.
+**About the AI model.** Everything goes to Claude Sonnet 5.6 with your own key, and nothing to OpenAI. The price is the same as through Vercel. What changed with that: Anthropic keeps what was sent for up to 30 days, longer only if its safety check flags something. Without your permission it isn't used to train models. The first plan had promised that nothing is kept; that worked only through Vercel's gateway. There is no second provider either: if Anthropic is down, recipes with a normal link still work, and everything else can be typed.
 
 ## 3. How each person gets the right macros
 
@@ -73,7 +73,7 @@ The weakest number is how much food weighs after cooking. Weighing the pot once 
 - **Macros come from, in this order:** foods you already have, a label photo, the barcode at Open Food Facts, then USDA data for loose food. In a sample, 72 of 75 store-brand barcodes were found. Weighed meat, deli and cheese have no usable barcode.
 - **Recipe links:** all 15 US and UK recipe pages tested could be read. NYT Cooking and Food Network block it, so those need pasted text or a screenshot.
 - **Meals eaten elsewhere:** they count as a normal meal, marked as an estimate. If you want it closer, type "burger and fries" and get a range, or enter the numbers. There are no meal photos in the first version, because published tests missed protein by 31 to 62%.
-- **Online search** is the one request without zero data retention. It sends only the words you type.
+- **Online search** sends only the words you type.
 
 ## 5. Dependabot on all dependencies
 
@@ -121,8 +121,7 @@ Each step depends on the one before it. A step is done when its gate passes. **Y
 - Foods and recipes typed in, then from a label photo, a recipe photo and a link, all through one review screen.
 - Add an optional short name to recipes, suggested at import, for screens that show few words.
 - Load USDA data. Replace the approximate sample values, cooking yields and pack sizes with checked ones.
-- Still to write (`ai.md` section 17): look-ups in the food database, a list of everyday foods, a check of every number against the text printed on the label, a second try with the backup model for the calls that don't have one yet, and the program that runs the model test.
-- Choose the AI model by testing it on your own photos.
+- Still to write (`ai.md` section 17): look-ups in the food database, a list of everyday foods, a check of every number against the text printed on the label, and a program that compares what Claude reads on your own photos with what is really printed there.
 
 **Gate:** in the model test, no wrong main label value gets through without a warning, and at least 98% of the main values are right.
 
@@ -172,7 +171,7 @@ This is the state after Lukasz had tried the first version ([`DECISIONS.md`](pla
 |---|---|
 | Built from nothing: a copy of the committed files, no database, then `pnpm install` and `pnpm demo` | Works, with food in all four shops |
 | Lint, types, production build | Clean. No secret key in the files that go to the browser |
-| Logic and components | 1,547 tests pass |
+| Logic and components | 1,550 tests pass |
 | Database functions and access rules, on Postgres 17 and 19 | 240 tests pass. For the changes of a meal, every rule was broken on purpose once, and the tests noticed each |
 | Screens on a phone-sized Chrome and at laptop size, two phones at once, who gets in; against the production build | All 299 tests pass in one run, on a copy of the committed files. At laptop size: every page in the top line, a dish and cooking at five widths from 960 to 1,920 px, and the main steps with mouse and keyboard. The laptop version was seen only by the lead who built it, and only in Chrome |
 | The phone after the laptop version was built | 16 pages of the old and the new version, compared as pictures at 390 and at 940 px: not one pixel differs. The markup below did change: words only a laptop shows are in the page too, hidden. Nine tests that read hidden words were corrected |
@@ -182,7 +181,7 @@ This is the state after Lukasz had tried the first version ([`DECISIONS.md`](pla
 | Portions, with the starter recipes and made-up targets, 300 random weeks | Calories in range on every day. Protein within 5 g on 97.7, 99.6 and 100 % of the days (adult 1, adult 2, teen) |
 | Look and wording, by a reviewer who had not built it | Three rounds with 15, 14 and 1 findings. All fixed except two small things left on purpose. The screens changed after that were looked at only by the people who built them and by the lead ([`DECISIONS.md`](plan/DECISIONS.md), point 53) |
 
-**Only tested with fixed sample answers:** everything the AI does, that is reading photos of food, labels and recipes, searching recipes online, writing one, and typed meals. A pasted recipe link is read for real. How well a real model reads your labels and your fridge, nobody knows yet.
+**With the real Claude, a first look on 24 December:** each kind of request once or a few times, with pictures drawn for it: a cookbook page, a Polish recipe in a handwriting font with an amount under a stain, a Polish label, a shelf. Everything was read correctly, and the amount under the stain was asked about each time. Searching, opening a result and writing a recipe worked too, in 4 to 12 seconds. The tests themselves go on using fixed sample answers. How well Claude reads your labels, your fridge and real handwriting, nobody knows yet.
 
 **Never tested:** a hosted Supabase project, real Google accounts, Vercel, Safari, a real iPhone with its camera and its photo format, VoiceOver, and the checks on GitHub. Nothing has been pushed. The steps in [`setup/README.md`](setup/README.md) say where each of these is looked at first.
 
@@ -195,8 +194,7 @@ This is the state after Lukasz had tried the first version ([`DECISIONS.md`](pla
 | Vercel Hobby, Cloudflare DNS, GitHub, Google sign-in | $0 extra |
 | **Total** | **about $29** |
 
-- **One time:** about $35 to compare six AI models on your photos.
-- **AI credits must be bought in advance.** On Vercel Hobby, zero data retention works only with bought credits.
+- **AI is billed by Anthropic**, to the account the key belongs to. A monthly limit is set there, in the Claude Console; the app has none of its own. Measured: a photo of a recipe or a label about 3 cents, a fridge shelf, a found recipe or a written one 2 to 3 cents, a typed meal less than half a cent. A web search costs one cent plus the text that is read. Big photos cost a little more.
 - **Cheaper:** Supabase Free costs $0 but has no backups and pauses after a quiet week. Your food history can't be recreated, so I recommend Pro.
 
 ## 9. Decisions for Lukasz
@@ -222,8 +220,8 @@ The first version uses the recommended answers ([`DECISIONS.md`](plan/DECISIONS.
 
 **Before step 3**
 
-7. Zero data retention for AI? *Recommended: yes.* It rules out Claude Opus 5.6.
-8. AI credits with a $20 monthly limit, and about $35 for the model test? *Recommended: yes.*
+7. Is it fine that Anthropic keeps photos and text for up to 30 days? With a normal key it does. Keeping nothing needs an agreement with Anthropic.
+8. A monthly limit of $20 in the Claude Console? *Recommended: yes.*
 9. Can you photograph about 16 US labels, 6 Polish labels, 4 front-and-back pairs, 12 recipes and 8 batches of fridge items?
 10. An email alias for Open Food Facts? They ask for a contact address. Without one, the app asks for a label photo instead of looking up barcodes.
 

@@ -1,11 +1,16 @@
 // Every AI task except the web search: fixed instructions and data in, one validated object out. No tools, so no side effects.
-import type { GatewayProviderOptions } from "@ai-sdk/gateway";
-import { generateText, type LanguageModel, Output, type UserContent } from "ai";
+import type { AnthropicLanguageModelOptions } from "@ai-sdk/anthropic";
+import {
+  APICallError,
+  generateText,
+  type LanguageModel,
+  Output,
+  type UserContent,
+} from "ai";
 import type { z } from "zod";
 import { cleanJson } from "../../../domain/clean-text.ts";
 import type { ImportErrorCode } from "../messages.ts";
 import { toImportErrorCode } from "./errors.ts";
-import { MODELS, PRIVACY } from "./models.ts";
 
 export type TaskId =
   | "read-label"
@@ -16,11 +21,9 @@ export type TaskId =
   | "meal-words";
 export type Photo = { bytes: Uint8Array; mediaType: "image/jpeg" };
 
-/** The models of one task. `second` tries once more when the first answer does not fit the schema. */
-export type Ai = { first: LanguageModel; second: LanguageModel | null };
 export type AiOptions = {
   /** null = no key is set up: the task fails with "config" and nothing leaves the server. */
-  ai: Ai | null;
+  ai: LanguageModel | null;
   /** When the whole job must be done, in ms since 1970. */
   deadline?: number;
 };
@@ -42,6 +45,7 @@ export type Task<T> = {
   photos?: Photo[];
   /** Goes to the model as one JSON string, so page or user text cannot close a tag or a quote. */
   data?: Record<string, unknown>;
+  /** Thinking counts too, and it cannot be turned off. */
   maxOutputTokens: number;
   /** Per try. A scan of ten photos gets 240 s; the route allows 300 s. */
   totalMs?: number;
@@ -53,7 +57,6 @@ const SHORTEST_TRY_MS = 15_000;
 async function tryOnce<T>(
   task: Task<T>,
   model: LanguageModel,
-  fallbacks: string[],
   totalMs: number,
 ): Promise<TaskResult<T>> {
   const content: Exclude<UserContent, string> = [];
@@ -80,10 +83,10 @@ async function tryOnce<T>(
       maxRetries: 1,
       timeout: { totalMs },
       providerOptions: {
-        gateway: {
-          ...PRIVACY,
-          models: fallbacks,
-        } satisfies GatewayProviderOptions,
+        // If Anthropic's safety check stops an answer by mistake, an older Claude answers within the same request.
+        anthropic: {
+          fallbacks: "default",
+        } satisfies AnthropicLanguageModelOptions,
       },
     });
     // An empty answer has no output to read, and reading it would hide the reason.
@@ -103,8 +106,10 @@ async function tryOnce<T>(
   } catch (error) {
     const code = toImportErrorCode(error);
     // Never the error itself: it can hold what was on the page or in the photo.
+    // The number tells a wrong key (401) from a limit set in the Claude Console (400).
+    const status = APICallError.isInstance(error) ? ` ${error.statusCode}` : "";
     console.warn(
-      `AI task ${task.id}: ${code} (${error instanceof Error ? error.name : "error"})`,
+      `AI task ${task.id}: ${code} (${error instanceof Error ? error.name : "error"}${status})`,
     );
     return { ok: false, code };
   }
@@ -119,11 +124,10 @@ export async function runTask<T>(
   const left = () => Math.min(perTry, deadline - Date.now());
   if (left() < SHORTEST_TRY_MS && left() < perTry)
     return { ok: false, code: "timeout" };
-  const first = await tryOnce(task, ai.first, [MODELS.fallback], left());
-  const badAnswer =
-    !first.ok && (first.code === "bad_output" || first.code === "refused");
-  if (!badAnswer || ai.second === null || left() < SHORTEST_TRY_MS)
+  const first = await tryOnce(task, ai, left());
+  // An answer that does not fit the schema can be a slip: the same question once more often helps.
+  if (first.ok || first.code !== "bad_output" || left() < SHORTEST_TRY_MS)
     return first;
-  const second = await tryOnce(task, ai.second, [], left());
+  const second = await tryOnce(task, ai, left());
   return second.ok ? second : first;
 }

@@ -26,8 +26,7 @@ describe("the sample switch", () => {
   });
   test("the app itself ignores it with any other database", () => {
     vi.stubEnv("MEALS_SAMPLE_AI", "1");
-    vi.stubEnv("AI_GATEWAY_API_KEY", "");
-    vi.stubEnv("VERCEL_OIDC_TOKEN", "");
+    vi.stubEnv("ANTHROPIC_API_KEY", "");
     // vitest.config.ts sets another Supabase address, like a deployed app has one.
     expect(theWorld().ai("read-recipe")).toBeNull();
   });
@@ -40,8 +39,7 @@ afterEach(() => {
 
 describe("no key and no switch", () => {
   const quiet = () => {
-    for (const name of ["AI_GATEWAY_API_KEY", "VERCEL_OIDC_TOKEN"])
-      vi.stubEnv(name, "");
+    vi.stubEnv("ANTHROPIC_API_KEY", "");
     vi.stubEnv("VERCEL", undefined);
     vi.stubEnv("MEALS_SAMPLE_AI", undefined);
     const fetch = vi.fn(() => Promise.reject(new Error("No network here")));

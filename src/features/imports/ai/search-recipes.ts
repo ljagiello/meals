@@ -1,24 +1,25 @@
-// "Search the web". A cheap model only starts the search; every link shown comes from the tool result, never from model text.
-import { gateway, generateText, isStepCount, type LanguageModel } from "ai";
+// "Search the web". The model only starts the search; every link shown comes from the tool result, never from model text.
+import { anthropic } from "@ai-sdk/anthropic";
+import { generateText, isStepCount, type LanguageModel } from "ai";
 import { cut } from "../../../domain/clean-text.ts";
 import { siteOf } from "../new-import.ts";
 import { fetchRecipePage, recipeJsonLd } from "./recipe-url.ts";
 
 /** Video and social sites, and sites known to refuse us. */
 const EXCLUDE = [
-  "-youtube.com",
-  "-pinterest.com",
-  "-facebook.com",
-  "-instagram.com",
-  "-tiktok.com",
-  "-reddit.com",
-  "-cooking.nytimes.com",
-  "-foodnetwork.com",
+  "youtube.com",
+  "pinterest.com",
+  "facebook.com",
+  "instagram.com",
+  "tiktok.com",
+  "reddit.com",
+  "cooking.nytimes.com",
+  "foodnetwork.com",
 ];
 export type Hit = { title: string; url: string; site: string };
 
 export function toHits(
-  results: { title: string; url: string }[],
+  results: { title: string | null; url: string }[],
   limit = 8,
 ): Hit[] {
   const hits = new Map<string, Hit>();
@@ -34,7 +35,7 @@ export function toHits(
     const key = url.hostname + url.pathname.replace(/\/$/, "");
     if (!hits.has(key))
       hits.set(key, {
-        title: cut(result.title, 120),
+        title: cut(result.title ?? siteOf(result.url), 120),
         url: `https://${url.hostname}${url.pathname}`,
         site: siteOf(result.url),
       });
@@ -42,7 +43,7 @@ export function toHits(
   return [...hits.values()].slice(0, limit);
 }
 
-/** Sends the typed words and nothing else. Search tools cannot promise zero data retention, so this call has no such flag. */
+/** Sends the typed words and nothing else. */
 export async function searchRecipes(
   query: string,
   model: LanguageModel,
@@ -50,27 +51,27 @@ export async function searchRecipes(
   const { toolResults } = await generateText({
     model,
     instructions:
-      "Call the search tool exactly once with the query you are given. Do not change its meaning.",
-    prompt: `${query.slice(0, 200)} recipe`,
+      "Call the web_search tool exactly once with the query you are given. Do not change its meaning. Then answer only: done",
+    prompt: `Search the web for: ${query.slice(0, 200)} recipe`,
     tools: {
-      search: gateway.tools.perplexitySearch({
-        maxResults: 10,
-        maxTokensPerPage: 256,
-        maxTokens: 3_000,
-        searchLanguageFilter: ["en"],
-        searchDomainFilter: EXCLUDE,
+      // "direct": without it the model first writes code that filters the results.
+      web_search: anthropic.tools.webSearch_20260318({
+        maxUses: 1,
+        allowedCallers: ["direct"],
+        blockedDomains: EXCLUDE,
       }),
     },
-    toolChoice: "required",
+    reasoning: "low",
+    maxOutputTokens: 2_000,
     stopWhen: isStepCount(1),
     maxRetries: 1,
-    timeout: { totalMs: 20_000 },
+    timeout: { totalMs: 40_000 },
   });
+  // The model cannot be forced to search, and a search that failed is no error to the SDK.
+  if (toolResults.length === 0) throw new Error("No search was made");
   return toHits(
     toolResults.flatMap((result) =>
-      result.dynamic !== true && "results" in result.output
-        ? result.output.results
-        : [],
+      result.dynamic === true ? [] : result.output,
     ),
   );
 }

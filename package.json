@@ -21,7 +21,7 @@
     "db:types": "bash scripts/supabase.sh gen types --local --schema public > src/lib/supabase/database.types.ts"
   },
   "dependencies": {
-    "@ai-sdk/gateway": "4.0.178",
+    "@ai-sdk/anthropic": "4.0.127",
     "@base-ui/react": "1.10.0",
     "@supabase/ssr": "0.12.7",
     "@supabase/supabase-js": "2.121.0",

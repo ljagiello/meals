@@ -1,7 +1,7 @@
 // Reports pinned versions that Dependabot cannot update. Changes nothing.
 // Not checked here: Postgres (supabase/config.jsonc and the dashboard).
 import { readFileSync } from "node:fs";
-import { MODELS } from "../src/features/imports/ai/models.ts";
+import { MODEL } from "../src/features/imports/ai/models.ts";
 
 async function get(url) {
   const response = await fetch(url);
@@ -13,10 +13,10 @@ async function get(url) {
 const settled = (date) => Date.now() - Date.parse(date) >= 3 * 86_400_000;
 const byVersion = (a, b) => a.localeCompare(b, "en", { numeric: true });
 
-const [pnpm, nodeReleases, gateway, pglite] = await Promise.all([
+const [pnpm, nodeReleases, prices, pglite] = await Promise.all([
   get("https://registry.npmjs.org/pnpm"),
   get("https://nodejs.org/dist/index.json"),
-  get("https://ai-gateway.vercel.sh/v1/models"),
+  get("https://ai-gateway.vercel.sh/v1/models"), // Anthropic's own list needs a key; this one is public and has the same prices
   get("https://registry.npmjs.org/@electric-sql/pglite"),
 ]);
 const { packageManager, devDependencies } = JSON.parse(
@@ -33,14 +33,6 @@ const newestLts = nodeReleases
   .find((r) => r.lts && settled(r.date))
   .version.slice(1);
 const behind = (pinned, newest) => byVersion(pinned, newest) < 0;
-const offered = new Map(gateway.data.map((m) => [m.id, m.pricing]));
-// Input and output, USD per million tokens. Change them together with the cost estimate.
-const prices = {
-  "anthropic/claude-sonnet-5.6": [2, 10],
-  "openai/gpt-6.2-sol": [2, 10],
-  "openai/gpt-6-luna": [0.1, 0.5],
-};
-
 const problems = [];
 if (behind(pinnedPnpm, newestPnpm))
   problems.push(`${packageManager}: run "pnpm self-update" (${newestPnpm})`);
@@ -54,18 +46,16 @@ const newest17 = Object.keys(pglite.time)
   .at(-1);
 if (behind(pinned17, newest17))
   problems.push(`pglite17 ${pinned17}: ${newest17} is out`);
-for (const id of Object.values(MODELS)) {
-  const pricing = offered.get(id);
-  if (!pricing) {
-    problems.push(`${id}: no longer on the AI Gateway`);
-    continue;
-  }
-  const now = [pricing.input, pricing.output].map(
-    (usd) => Math.round(usd * 1e9) / 1e3,
-  );
-  if (String(now) !== String(prices[id]))
-    problems.push(`${id}: costs ${now} per million, expected ${prices[id]}`);
-}
+// Input and output, USD per million tokens. Change it together with the cost estimate.
+const expected = [2, 10];
+const listed = `anthropic/${MODEL.replace(/-(\d+)-(\d+)$/, "-$1.$2")}`;
+const price = prices.data.find((m) => m.id === listed)?.pricing;
+const costs =
+  price &&
+  [price.input, price.output].map((usd) => Math.round(usd * 1e9) / 1e3);
+if (!costs) problems.push(`${MODEL}: no longer offered`);
+else if (String(costs) !== String(expected))
+  problems.push(`${MODEL}: costs ${costs} per million, expected ${expected}`);
 
 console.log(problems.join("\n") || "All pins are current.");
 process.exitCode = problems.length ? 1 : 0;

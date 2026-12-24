@@ -15,6 +15,12 @@ pnpm demo
 
 Then open the address it prints. You are signed in as "Adult 1" of a sample household, on this computer only: no Google account, no keys, nothing leaves it. Photos and links get fixed sample answers instead of AI.
 
+To let Claude read them for real, keep an Anthropic key in 1Password and write its address, not the key, to `.env.1password` (git ignores it). `pnpm demo` then asks 1Password for it. What you photograph and type goes to Anthropic, and each request costs a little. Don't run the browser tests while such a demo is on: they would use it.
+
+```bash
+ANTHROPIC_API_KEY="op://Private/My key/credential"
+```
+
 To see your own names, write `DEMO_NAMES="Ann, Ben, Cleo"` (two adults and a teen) into a file called `.env.demo`, which git ignores, and run `pnpm demo` again.
 
 ## Work on it
@@ -51,7 +57,7 @@ GitHub runs all of them on every pull request, without any secret (`.github/work
 - **Undo** is offered right after a change and is gone after a reload. Reloading the page also loses edits of a recipe that are not saved yet.
 - **Timers** cannot ring while the iPhone is locked: a website is not allowed to.
 - **Meals typed in words** are rough estimates. A dish that is not in the table counts as a normal meal.
-- **AI spending** is limited only by the budget set for the project at Vercel, not per day or per person.
+- **AI spending** is limited only by the monthly limit set in the Claude Console, not per day or per person.
 
 ## Change the database
 

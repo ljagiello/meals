@@ -1,13 +1,13 @@
 // @vitest-environment node
-// The real gateway client with a fake fetch, and mock models: nothing leaves the machine and nothing is billed.
-import { createGateway } from "@ai-sdk/gateway";
+// The real Anthropic client with a fake fetch, and mock models: nothing leaves the machine and nothing is billed.
+import { createAnthropic } from "@ai-sdk/anthropic";
 import { MockLanguageModelV4 } from "ai/test";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { z } from "zod";
 import type { AiOptions, Task } from "./ai-task";
 import { runTask } from "./ai-task";
 import { answers, only, says } from "./mock-model";
-import { MODELS } from "./models";
+import { MODEL } from "./models";
 import { readPhotos } from "./read-photos";
 
 const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -23,48 +23,69 @@ const task: Task<{ ok: boolean }> = {
 const run = (options: AiOptions, over: Partial<typeof task> = {}) =>
   runTask({ ...task, ...over }, options);
 
-const gatewayAnswering = (status: number, type: string) => {
+const claudeAnswering = (status: number, type: string, code?: string) => {
   const bodies: string[] = [];
-  const gateway = createGateway({
+  const anthropic = createAnthropic({
     apiKey: "unit-test",
-    baseURL: "https://gateway.invalid/v4/ai",
+    baseURL: "https://anthropic.invalid/v1",
     fetch: async (_url, init) => {
       bodies.push(typeof init?.body === "string" ? init.body : "");
       return Response.json(
-        { error: { message: "simulated", type } },
+        {
+          type: "error",
+          error: {
+            message: "simulated",
+            type,
+            ...(code && { details: { error_code: code } }),
+          },
+        },
         { status },
       );
     },
   });
-  return { bodies, model: gateway(MODELS.extract) };
+  return { bodies, model: anthropic(MODEL) };
 };
 
 describe("what goes wrong", () => {
   test.concurrent.each([
-    [402, "quota_for_entity_exceeded", "budget_reached", 1],
-    [402, "internal_server_error", "budget_reached", 1],
-    [429, "rate_limit_exceeded", "rate_limited", 2],
-    [500, "internal_server_error", "provider_down", 2],
-    [503, "internal_server_error", "provider_down", 2],
+    [402, "billing_error", "budget_reached", 1],
+    [429, "rate_limit_error", "rate_limited", 2],
+    [500, "api_error", "provider_down", 2],
+    [529, "overloaded_error", "provider_down", 2],
     [504, "timeout_error", "timeout", 2],
     [401, "authentication_error", "config", 1],
-    [403, "forbidden", "config", 1],
+    [403, "permission_error", "config", 1],
     [400, "invalid_request_error", "config", 1],
-    [413, "AI_APICallError", "too_long", 1],
+    [413, "request_too_large", "too_long", 1],
   ] as const)(
-    "gateway %i %s is %s",
+    "%i %s is %s",
     async (status, type, code, calls) => {
-      const { bodies, model } = gatewayAnswering(status, type);
-      const { bodies: never, model: second } = gatewayAnswering(200, "");
-      expect(await run({ ai: { first: model, second } })).toEqual({
-        ok: false,
-        code,
-      });
+      const { bodies, model } = claudeAnswering(status, type);
+      expect(await run(only(model))).toEqual({ ok: false, code });
       expect(bodies).toHaveLength(calls);
-      expect(never).toHaveLength(0); // only a bad answer gets the other model
     },
     15_000,
   );
+
+  test("the log says the number, and nothing else from the answer", async () => {
+    const { model } = claudeAnswering(400, "invalid_request_error");
+    await run(only(model));
+    expect(warn.mock.calls.flat().join()).toMatch(
+      /^AI task [a-z-]+: config \([\w_]+ 400\)$/,
+    );
+  });
+
+  test("the monthly cap is not the same as too many requests", async () => {
+    const { model } = claudeAnswering(
+      429,
+      "rate_limit_error",
+      "enforced_spend_limit_reached",
+    );
+    expect(await run(only(model))).toEqual({
+      ok: false,
+      code: "budget_reached",
+    });
+  }, 15_000);
 
   test("no key: no call and a plain code", async () => {
     expect(await run({ ai: null })).toEqual({ ok: false, code: "config" });
@@ -105,21 +126,23 @@ describe("what goes wrong", () => {
 });
 
 describe("the second try", () => {
-  test("another model answers when the first one did not keep the schema", async () => {
-    const [first, second] = [answers(["not json"]), says({ ok: true })];
-    const result = await run({ ai: { first, second } });
+  test("the same question once more when the answer did not keep the schema", async () => {
+    const model = answers(["not json", '{"ok":true}']);
+    const result = await run(only(model));
     expect(result.ok && result.value).toEqual({ ok: true });
-    expect(second.doGenerateCalls).toHaveLength(1);
+    expect(model.doGenerateCalls).toHaveLength(2);
   });
-  test("both fail: the first code stays", async () => {
-    const ai = {
-      first: answers(["no"], "content-filter"),
-      second: answers(["no"]),
-    };
-    expect(await run({ ai })).toEqual({ ok: false, code: "refused" });
+  test("two bad answers are enough", async () => {
+    const model = answers(["no"]);
+    expect(await run(only(model))).toEqual({ ok: false, code: "bad_output" });
+    expect(model.doGenerateCalls).toHaveLength(2);
+  });
+  test("a refusal is not asked again", async () => {
+    const model = answers(["no"], "content-filter");
+    expect(await run(only(model))).toEqual({ ok: false, code: "refused" });
+    expect(model.doGenerateCalls).toHaveLength(1);
   });
   test("not without time to read an answer", async () => {
-    const second = says({ ok: true });
     const slow = new MockLanguageModelV4({
       doGenerate: async () => {
         vi.setSystemTime(Date.now() + 230_000);
@@ -127,10 +150,10 @@ describe("the second try", () => {
       },
     });
     vi.useFakeTimers({ toFake: ["Date"] });
-    const result = await run({ ai: { first: slow, second } });
+    const result = await run(only(slow));
     vi.useRealTimers();
     expect(result).toEqual({ ok: false, code: "bad_output" });
-    expect(second.doGenerateCalls).toHaveLength(0);
+    expect(slow.doGenerateCalls).toHaveLength(1);
   });
 });
 
@@ -140,24 +163,41 @@ describe("what is sent", () => {
     mediaType: "image/jpeg" as const,
   };
 
-  test("zero retention, the fallback model, no tools, no web address", async () => {
-    const { bodies, model } = gatewayAnswering(400, "invalid_request_error");
+  test("the photos themselves, the shape of the answer, no tools, no web address", async () => {
+    const { bodies, model } = claudeAnswering(400, "invalid_request_error");
     await readPhotos(
       "read-label",
       { photos: [photo, photo], text: null },
       only(model),
     );
-    const body = z
+    const { messages, output_config, ...rest } = z
       .looseObject({
-        providerOptions: z.object({ gateway: z.record(z.string(), z.json()) }),
+        messages: z.array(z.object({ content: z.array(z.json()) })),
+        output_config: z.looseObject({ format: z.looseObject({}) }),
       })
       .parse(JSON.parse(bodies[0] ?? "{}"));
-    expect(body.providerOptions.gateway).toEqual({
-      zeroDataRetention: true,
-      disallowPromptTraining: true,
-      models: [MODELS.fallback],
+    expect(rest).toMatchObject({ model: MODEL, fallbacks: "default" });
+    expect(rest).not.toHaveProperty("tools");
+    expect(rest).not.toHaveProperty("tool_choice");
+    expect(output_config).toMatchObject({
+      effort: "medium",
+      format: { type: "json_schema" },
     });
-    expect(body.tools ?? []).toEqual([]);
+    const image = {
+      type: "image",
+      source: { type: "base64", media_type: "image/jpeg", data: "/9j/2Q==" },
+    };
+    expect(messages).toEqual([
+      {
+        content: [
+          { type: "text", text: "Photo 1:" },
+          image,
+          { type: "text", text: "Photo 2:" },
+          image,
+          { type: "text", text: "Fill the schema." },
+        ],
+      },
+    ]);
   });
 
   test("a number stands before each photo, and the words come after all of them", async () => {

@@ -44,9 +44,21 @@ trap 'exit 0' INT TERM
 
 if ! answers $APP/icon.svg; then
   listens $APP && stop_with "Another program uses port 3000: close it, then run pnpm demo again."
-  # Without a key for the AI, photos and links get fixed sample answers.
-  grep -qs '^AI_GATEWAY_API_KEY=.' .env.local || export MEALS_SAMPLE_AI=1
-  "$node" node_modules/next/dist/bin/next dev --hostname 127.0.0.1 --port 3000 >> "$LOG" 2>&1 &
+  # A key for the AI stays in 1Password: .env.1password, which git ignores, only says where it is, for example
+  #   ANTHROPIC_API_KEY="op://Private/My key/credential"
+  # 1Password asks for your OK and hands the key to the app, not to a file. Without a key, photos get fixed sample answers.
+  with_key=()
+  if [ -f .env.1password ]; then
+    echo "1Password may ask for your OK now."
+    if op run --env-file=.env.1password -- true 2>> "$LOG"; then
+      with_key=(op run --env-file=.env.1password --)
+      echo "Claude reads photos and recipes. Each one costs a little."
+    else
+      echo "No key from 1Password: photos get fixed sample answers. Run pnpm demo again to try once more."
+    fi
+  fi
+  [ ${#with_key[@]} -gt 0 ] || grep -qs '^ANTHROPIC_API_KEY=.' .env.local || export MEALS_SAMPLE_AI=1
+  ${with_key[@]+"${with_key[@]}"} "$node" node_modules/next/dist/bin/next dev --hostname 127.0.0.1 --port 3000 >> "$LOG" 2>&1 &
   started+=($!)
 fi
 if ! listens $HELPER/favicon.ico; then

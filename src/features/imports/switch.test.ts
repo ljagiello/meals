@@ -71,8 +71,7 @@ beforeEach(() => {
   database.url = LOCAL;
   vi.stubEnv("MEALS_SAMPLE_AI", "1");
   vi.stubEnv("VERCEL", undefined);
-  vi.stubEnv("AI_GATEWAY_API_KEY", "");
-  vi.stubEnv("VERCEL_OIDC_TOKEN", "");
+  vi.stubEnv("ANTHROPIC_API_KEY", "");
   return () => vi.unstubAllEnvs();
 });
 

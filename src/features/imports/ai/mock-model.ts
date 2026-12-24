@@ -1,6 +1,6 @@
 // A model for tests: answers with the given texts, one per call. Nothing leaves the machine.
+import type { LanguageModel } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
-import type { Ai } from "./ai-task.ts";
 
 const usage = {
   inputTokens: {
@@ -31,6 +31,4 @@ export const answers = (texts: string[], finish: Finish = "stop") => {
 };
 export const says = (...values: unknown[]) =>
   answers(values.map((value) => JSON.stringify(value)));
-export const only = (first: Ai["first"]): { ai: Ai } => ({
-  ai: { first, second: null },
-});
+export const only = (ai: LanguageModel) => ({ ai });

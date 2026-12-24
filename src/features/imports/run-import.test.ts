@@ -69,12 +69,8 @@ const page = (over: Record<string, unknown>) =>
   });
 const model = (task: TaskId, over: Record<string, unknown>) =>
   world({
-    ai: () => ({
-      first: answers([
-        JSON.stringify({ ...Object(SAMPLE_ANSWERS[task]), ...over }),
-      ]),
-      second: null,
-    }),
+    ai: () =>
+      answers([JSON.stringify({ ...Object(SAMPLE_ANSWERS[task]), ...over })]),
   });
 
 beforeEach(() => {
