@@ -170,14 +170,14 @@ This is the state after Lukasz had tried the first version ([`DECISIONS.md`](pla
 
 | What | Result |
 |---|---|
-| Built from nothing: a copy of the committed files, no database, then `pnpm install` and `pnpm demo` | Works, and Ctrl+C leaves nothing running |
+| Built from nothing: a copy of the committed files, no database, then `pnpm install` and `pnpm demo` | Works, with food in all four shops |
 | Lint, types, production build | Clean. No secret key in the files that go to the browser |
 | Logic and components | 1,544 tests pass |
 | Database functions and access rules, on Postgres 17 and 19 | 240 tests pass. For the changes of a meal, every rule was broken on purpose once, and the tests noticed each |
-| Screens on a phone-sized Chrome, two phones at once, who gets in; against the production build | All 286 tests pass in one run |
+| Screens on a phone-sized Chrome, two phones at once, who gets in; against the production build | All 286 tests pass in one run. After that only the words for small amounts At home changed; the 81 tests of At home, Shopping, two phones and database access passed again |
 | Attacks on access, live updates and changes of a meal, in three rounds | Nobody gets in without an invited account, and another household can read or change nothing. The mistakes found are fixed, except for the limits in the README. Four later changes of the database (Undo of "Freeze", one name for one or many, which meal takes which food, an amount for every food) passed the access tests, but nobody has attacked them |
 | What a dish needs: the page of a dish, the list of recipes and the shopping list | The app and the database agree on every planned food in seven sample households, and a test compares them in twelve cases |
-| One whole day through all areas, calculated again from the raw recipes: buy, cook, serve, look at the numbers | After shopping, 68 of the 71 foods of four days are at home in the full amount, peel and core included (one 10 oz pack for 285 g counts as full), and three are only known to be there. A past day takes exactly its 25 foods out of the kitchen, and the calories on the page match to the rounding |
+| One whole day through all areas, calculated again from the raw recipes: buy, cook, serve, look at the numbers | After shopping, no food of the four days is short. Two past days each took exactly their 26 foods out of the kitchen, and the calories and protein on the page match to the rounding |
 | Portions, with the starter recipes and made-up targets, 300 random weeks | Calories in range on every day. Protein within 5 g on 97.7, 99.6 and 100 % of the days (adult 1, adult 2, teen) |
 | Look and wording, by a reviewer who had not built it | Three rounds with 15, 14 and 1 findings. All fixed except two small things left on purpose. The screens changed after that were looked at only by the people who built them and by the lead ([`DECISIONS.md`](plan/DECISIONS.md), point 53) |
 
