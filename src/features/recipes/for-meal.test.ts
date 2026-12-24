@@ -7,6 +7,7 @@ import {
   homeSummary,
   mealOfDish,
   sidesOf,
+  takesFood,
 } from "./for-meal";
 
 const TODAY = "2026-12-24";
@@ -45,6 +46,26 @@ test("the page is about the asked meal, else tonight's, else the next one to coo
   expect(idOf([lunch, tonight, friday])).toBe("tonight");
   expect(idOf([lunch, friday])).toBe("lunch");
   expect(idOf([{ ...lunch, isEaten: true }, friday])).toBe("friday");
+});
+
+test("nothing has to be there for a meal that is eaten, nor for leftovers", () => {
+  const glass = {
+    eaterId: "one",
+    grams: 250,
+    food: {
+      id: "milk",
+      name: "Milk",
+      pieceG: null,
+      densityGPerMl: null,
+      measures: [],
+    },
+  };
+  expect(takesFood(planned("tonight", TODAY))).toBe(true);
+  expect(takesFood(planned("tonight", TODAY, { isEaten: true }))).toBe(false);
+  expect(takesFood(planned("rest", TODAY, { leftoverOf: "pot" }))).toBe(false);
+  expect(
+    takesFood(planned("rest", TODAY, { leftoverOf: "pot", sides: [glass] })),
+  ).toBe(true);
 });
 
 test("leftovers are cooked and bought with the meal before", () => {

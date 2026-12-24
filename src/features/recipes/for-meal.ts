@@ -24,6 +24,14 @@ export function mealOfDish(
   );
 }
 
+/** Whether anything has to be there for it. Not if it is eaten, nor for leftovers without a glass beside them. */
+export const takesFood = ({
+  isEaten,
+  leftoverOf,
+  sides,
+}: Pick<PlannedMeal, "isEaten" | "leftoverOf" | "sides">): boolean =>
+  !isEaten && (leftoverOf === null || sides.length > 0);
+
 /** "45 minutes, for 3 on Saturday". A day more than a week away has its number, because there is a Saturday before it. */
 export function forWhom(
   minutes: number | null,

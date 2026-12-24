@@ -545,6 +545,82 @@ test("the ingredients do not wait for what is at home, and no row moves when it 
   }
 });
 
+test("without a signal the ingredients stand there without remarks, and with it they come", async ({
+  page,
+  context,
+}) => {
+  const list = rows(page, "Ingredients");
+  const known = [
+    "150 gPurple riceto buy",
+    "600 mlAlmond creamto buy",
+    "300 gSugar snapsto buy",
+    "1 glassAyranfor Teento buy",
+  ];
+  const plain = known.map((row) => row.replace("to buy", ""));
+  const forEverybody = [
+    "300 gPurple rice",
+    "400 mlAlmond cream",
+    "200 gSugar snaps",
+  ];
+  for (const { missing, shown, line } of [
+    {
+      missing: /\/rest\/v1\/(planned_uses|stock_amounts)/,
+      shown: plain,
+      line: "25 minutes, for 2 tonight",
+    },
+    // Not even whether it is planned.
+    {
+      missing: /\/rest\/v1\/(planned_meals|planned_uses|stock_amounts)/,
+      shown: forEverybody,
+      line: "25 minutes, for 3",
+    },
+  ]) {
+    let lose = () => {};
+    const lost = new Promise<void>((resolve) => {
+      lose = resolve;
+    });
+    await page.route(missing, async (route) => {
+      await lost;
+      await route.abort("internetdisconnected");
+    });
+    const asked = page.waitForRequest(missing);
+    await page.goto(`/recipes/${dish.recipe}`);
+    await asked;
+    await context.setOffline(true);
+    lose();
+    await expect(list).toHaveText(shown, { timeout: 12_000 }); // a lost request is repeated for about 7 seconds
+    await expect(page.getByText(line, { exact: true })).toBeVisible();
+    await page.waitForTimeout(1500);
+    await expect(list).toHaveText(shown);
+    await checkLook(page);
+    await page.unroute(missing);
+    await context.setOffline(false);
+    await expect(list).toHaveText(known);
+    await expect(page.getByText("25 minutes, for 2 tonight")).toBeVisible();
+  }
+});
+
+test("a dinner that is eaten needs nothing any more", async ({ page }) => {
+  await db
+    .from("planned_meals")
+    .update({ status: "cooked" })
+    .eq("id", dish.meal)
+    .throwOnError();
+  const planning = page.waitForResponse(/\/rest\/v1\/planned_uses/);
+  await page.goto(`/recipes/${dish.recipe}?meal=${dish.meal}`);
+  await planning;
+  await expect(page.getByText("25 minutes, for 2 tonight")).toBeVisible();
+  await expect(rows(page, "Ingredients")).toHaveText([
+    "150 gPurple rice",
+    "600 mlAlmond cream",
+    "300 gSugar snaps",
+    "1 glassAyranfor Teen",
+  ]);
+  // No empty line where the summary would stand.
+  await expect(page.locator("main > .row")).toHaveCount(0);
+  await checkLook(page);
+});
+
 test("a recipe can rest or leave the list, and both can be undone", async ({
   page,
 }) => {

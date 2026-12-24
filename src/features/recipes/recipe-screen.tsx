@@ -24,6 +24,7 @@ import {
   homeSummary,
   mealOfDish,
   sidesOf,
+  takesFood,
 } from "./for-meal";
 import { IngredientList, SideList } from "./ingredient-list";
 import { NotLoaded } from "./not-loaded";
@@ -107,7 +108,9 @@ function Recipe({
           {forWhom(recipe.totalMinutes, people, meal, today)}
         </p>
       </div>
-      <Summary needs={needs} isPlanned={meal !== null} />
+      {meal && !takesFood(meal) ? null : (
+        <Summary needs={needs} isPlanned={meal !== null} />
+      )}
       <section className="section" aria-label="Ingredients">
         <IngredientList lines={lines} answerIn={recipe.id} remarks={remarks} />
         {meal ? (
