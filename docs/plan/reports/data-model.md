@@ -395,7 +395,7 @@ If nobody counts anything, "check" is left for the foods a meal needs in bulk, s
   - Another dish needs a known amount of it: the row shows that amount and "or more".
 - **Ticks survive every plan change.** If more is needed, the line opens again with the rest. An untick then goes back to what was bought before.
 - **Hand-written lines** that nobody ticked move to the next list.
-- **What an item is for** is worked out on the phone, by `mealsFor()` in `src/domain/shopping.ts` with `whatFor()` from `needs.ts`: the meals on the days of the list that would miss the food without what this list has brought (stock minus `bought_g`). So a tick changes nothing. Item and stock are read in one statement, and the phone keeps the answer with the list.
+- **What an item is for** is worked out on the phone, by `mealsFor()` in `src/domain/needs.ts`: the meals on the days of the list that would miss the food without what this list has brought (stock minus `bought_g`, as one plain amount). So a tick changes nothing. Under "Maybe at home" the doubt itself counts, as on the page of a dish. Item and stock are read in one statement, and the phone keeps the answer with the list.
 - **The name beside a shop** comes from `shopping_visits`: the store and time of each adult's last tick. The page ignores it after two hours, and for an account that is not linked to a person.
 - **Without a signal** ticks and other changes wait on the phone, also through a reload, and any signed-in page sends them in order. That is why each of them can be sent twice (section 3).
 - The four stores are created with the household. More are one row each. There are no prices, and the app never says that a store has an item today.

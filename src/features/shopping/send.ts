@@ -1,7 +1,7 @@
-import type { MealUse } from "@/domain/needs";
+import { type MealUse, mealsFor } from "@/domain/needs";
 import {
   type Change,
-  mealsFor,
+  ForMeal,
   type ShopLine,
   type Shopping,
 } from "@/domain/shopping";
@@ -137,7 +137,9 @@ export async function fetchShopping(
         return {
           ...line,
           isStaple: food?.is_staple ?? false,
-          meals: mealsFor(line, list?.dates ?? [], uses, stock),
+          meals: ForMeal.array().parse(
+            mealsFor(line, list?.dates ?? [], uses, stock),
+          ),
         };
       }),
     visits: (answerOf(visits) ?? []).map((v) => ({

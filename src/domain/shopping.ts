@@ -2,7 +2,6 @@
 // the only place that knows plan and stock. Here: grouping, amounts for the shelf, and changes that show before they are sent.
 import { z } from "zod";
 import { Slot } from "./drafts.ts";
-import { type InStock, type MealUse, whatFor } from "./needs.ts";
 import { besideAmount, countText, packWord, sizeText } from "./size-text.ts";
 import { nameOfOne } from "./step-text.ts";
 
@@ -124,58 +123,6 @@ export function groupLines(lines: ShopLine[], shops: Shop[]) {
     maybe: inOrder(lines.filter((l) => lineView(l) === "check")),
     notNeeded: inOrder(lines.filter((l) => lineView(l) === "not_needed")),
   };
-}
-
-/* ---------- what it is for ---------- */
-
-/**
- * What was at home without what this list has brought, as one plain amount. A tick changes how sure the amount is and when the food was
- * last seen, but never this sum, so an item is for the same meals before and after it.
- */
-function without(boughtG: number, stock: InStock[]): InStock[] {
-  const grams =
-    stock.reduce((sum, { estG, lowG }) => sum + (estG ?? lowG), 0) - boughtG;
-  const [first] = stock;
-  return first && grams > 0
-    ? [
-        {
-          productId: first.productId,
-          estG: grams,
-          lowG: grams,
-          highG: grams,
-          isLow: false,
-          isStale: false,
-        },
-      ]
-    : [];
-}
-
-/** The meals on the days of the list that miss this food if nobody buys it. The meals before them take first, on other days too. */
-export function mealsFor(
-  line: Pick<
-    ShopLine,
-    "productId" | "source" | "state" | "boughtG" | "checkedAt"
-  >,
-  dates: string[],
-  uses: MealUse[],
-  stock: InStock[],
-): ForMeal[] {
-  const { productId, source, state, boughtG, checkedAt } = line;
-  if (productId === null) return [];
-  // Bought, and nobody knows how much. The plan asks for such a food only when none is there.
-  const isAllNew = checkedAt !== null && boughtG === 0 && source !== "manual";
-  const before = isAllNew ? [] : without(boughtG, stock);
-  // Nobody ticks what is maybe at home. There the doubt itself counts.
-  const there = state === "check" ? stock : before;
-  return whatFor(productId, uses, there, 0)
-    .filter(({ date }) => dates.includes(date))
-    .map(({ mealId, date, slot, dish, canDoWithout }) => ({
-      mealId,
-      date,
-      slot,
-      dish,
-      canDoWithout,
-    }));
 }
 
 /* ---------- how much ---------- */

@@ -7,10 +7,12 @@ import { PGlite } from "pglite17";
 import { FOODS } from "../../src/content/foods.ts";
 import {
   type InStock,
+  type ListItem,
   type MealUse,
+  mealsFor,
   needsByMeal,
 } from "../../src/domain/needs.ts";
-import { mealsFor, tickTotal } from "../../src/domain/shopping.ts";
+import { tickTotal } from "../../src/domain/shopping.ts";
 import { nameOfOne } from "../../src/domain/step-text.ts";
 
 const ME = randomUUID();
@@ -279,12 +281,6 @@ describe("what a dish needs: the app says the same as the list", () => {
       "missing",
     ],
     ["half a pack", 200, null, { level: "half" }, "check"],
-    // One pack of 500 g that nobody counted: half of it is sure, and there may be more than one.
-    ["nobody counted, half of it is enough", 250, null, {}, "have"],
-    ["nobody counted, all of it is needed", 400, null, {}, "check"],
-    ["nobody counted, more than one is needed", 1200, null, {}, "check"],
-    ["nobody counted, half of it is enough for both", 120, 120, {}, "have"],
-    ["nobody counted, all of it is needed for both", 200, 200, {}, "check"],
     ["used up", 300, null, { amount: 0 }, "missing"],
     ["to taste, never written down", "to taste", null, null, "check"],
     ["nobody knows how much, none there", "open", null, null, "missing"],
@@ -308,23 +304,6 @@ describe("what a dish needs: the app says the same as the list", () => {
       );
     });
 
-  test("a guess that the meals used up", async () => {
-    await plan("dinner", [[chicken, 100]]);
-    await as("select set_stock($1)", [
-      { product_id: chicken, location: "fridge" },
-    ]);
-    assert.deepEqual(
-      [await inTheDatabase(chicken), await inTheApp(chicken)],
-      ["have", "have"],
-    );
-    await as("select private.change_stock($1, 'fridge', -2000, true)", chicken);
-    assert.equal((await stock(chicken))?.amount, 50);
-    assert.deepEqual(
-      [await inTheDatabase(chicken), await inTheApp(chicken)],
-      ["check", "check"],
-    );
-  });
-
   test("a canceled meal takes nothing", async () => {
     await plan("dinner", [[chicken, 300]]);
     await as("update planned_meals set status = 'cancelled'");
@@ -344,16 +323,14 @@ describe("what an item is for: the same before and after the tick", () => {
     const line = found as ForTick | undefined;
     if (!line) return undefined;
     const { uses, there } = await planAndStock();
-    const own = there.filter(({ productId }) => productId === chicken);
-    const meals = mealsFor(line, [today], uses, own);
+    const meals = mealsFor(line, [today], uses, there);
     return {
       line,
       meals: meals.map(({ slot }) => slot),
       total: tickTotal(line),
     };
   };
-  type ForTick = Parameters<typeof mealsFor>[0] &
-    Parameters<typeof tickTotal>[0] & { id: string };
+  type ForTick = ListItem & Parameters<typeof tickTotal>[0] & { id: string };
   type Case = {
     lunch?: Amount;
     dinner?: Amount;
@@ -416,6 +393,26 @@ describe("what an item is for: the same before and after the tick", () => {
       lunch: 300,
       dinner: "open",
       meals: ["lunch", "dinner"],
+    },
+    "one pack that nobody counted, and somebody says it is gone": {
+      lunch: 200,
+      dinner: 300,
+      there: {},
+      isAsked: true,
+      meals: ["lunch", "dinner"],
+    },
+    "nobody counted it, no pack size, and it is gone": {
+      dinner: 300,
+      there: {},
+      hasNoPack: true,
+      isAsked: true,
+      meals: ["dinner"],
+    },
+    "nobody counted it, and somebody wants more": {
+      dinner: 200,
+      there: {},
+      isTyped: true,
+      meals: [],
     },
     "always kept and nearly empty, but enough for dinner": {
       dinner: 50,

@@ -178,19 +178,15 @@ export const canDoWithout = (use: Use, dish: Use[]): boolean =>
 /* ---------- what a line of the shopping list is for ---------- */
 
 export type WhatFor = MealUse & { canDoWithout: boolean };
-/**
- * The meals that miss this food if nobody buys it. `boughtG` = what this list has brought already: the answer is the same before and
- * after the tick, so no row changes under the finger.
- */
+/** The meals that miss this food with what is at home now, in order. What was bought since is at home, so a tick changes the answer. */
 export function whatFor(
   productId: string,
   uses: MealUse[],
   stock: InStock[],
-  boughtG: number,
 ): WhatFor[] {
   const { byMeal } = needsByMeal(
     uses.filter((use) => use.productId === productId),
-    stock.filter((row) => row.productId === productId).map(without(boughtG)),
+    stock.filter((row) => row.productId === productId),
   );
   const dishes = Map.groupBy(uses, ({ mealId }) => mealId);
   return uses
@@ -205,17 +201,61 @@ export function whatFor(
       canDoWithout: canDoWithout(use, dishes.get(use.mealId) ?? []),
     }));
 }
-/** The first place gives, then the next. */
-function without(grams: number) {
-  let left = grams;
-  return (row: InStock): InStock => {
-    const minus = Math.min(left, row.estG ?? row.lowG);
-    left -= minus;
-    return {
-      ...row,
-      estG: row.estG === null ? null : row.estG - minus,
-      lowG: Math.max(0, row.lowG - minus),
-      highG: row.highG === null ? null : row.highG - minus,
-    };
-  };
+
+/** What a line of the list says about itself. */
+export type ListItem = {
+  /** null = typed by somebody, and not a food of this household. */
+  productId: string | null;
+  source: "plan" | "staple" | "manual";
+  /** check = maybe at home. */
+  state: "buy" | "check";
+  /** What this list has brought already. */
+  boughtG: number;
+  checkedAt: string | null;
+};
+/**
+ * The meals on the days of the list that miss an item if nobody buys it: the same before and after the tick, so no row changes under the
+ * finger. The meals before them take first, on other days too.
+ */
+export const mealsFor = (
+  item: ListItem,
+  dates: string[],
+  uses: MealUse[],
+  stock: InStock[],
+): WhatFor[] =>
+  item.productId === null
+    ? []
+    : whatFor(
+        item.productId,
+        uses,
+        // Nobody ticks what is maybe at home. There the doubt itself counts.
+        item.state === "check" ? stock : beforeTheList(item, stock),
+      ).filter(({ date }) => dates.includes(date));
+
+/**
+ * What was at home without what this list has brought, as one plain amount. A tick makes an old amount fresh, a guess a count and a nearly
+ * empty pack a full one, so the rows cannot be compared; what it never changes is the sum of the best guesses less what was bought.
+ */
+function beforeTheList(
+  { productId, source, boughtG, checkedAt }: ListItem,
+  stock: InStock[],
+): InStock[] {
+  // Bought, and nobody knows how much. The plan asks to buy such a food only when none is there.
+  if (checkedAt !== null && boughtG === 0 && source !== "manual") return [];
+  const own = stock.filter((row) => row.productId === productId);
+  const grams =
+    own.reduce((sum, { estG, lowG }) => sum + (estG ?? lowG), 0) - boughtG;
+  const [first] = own;
+  return first && grams > 0
+    ? [
+        {
+          productId: first.productId,
+          estG: grams,
+          lowG: grams,
+          highG: grams,
+          isLow: false,
+          isStale: false,
+        },
+      ]
+    : [];
 }
