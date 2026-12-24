@@ -1823,7 +1823,7 @@ for (const [label, make] of [
       near(await grams("chicken"), 2000 - need, 1, "so the meal was cooked");
       assert.equal(await grams("egg"), 500);
     });
-    test("confirm with little or unknown stock: never below zero, no number is made up, a big use asks for a look, undo restores it exactly", async () => {
+    test("confirm with little or uncounted stock: never below zero, a guess counts as half, a big use asks for a look, undo restores it exactly", async () => {
       await clean();
       await stock("chicken", { amount: 100, unit: "g" });
       await stock("rice", { location: "cupboard" });
@@ -1836,19 +1836,29 @@ for (const [label, make] of [
         );
       assert.deepEqual(
         await row("rice"),
-        { amount: null, level: null, est_g: null, low: 453.5, is_stale: false },
-        "half of a 907 g bag",
+        {
+          amount: "907.00",
+          level: null,
+          est_g: "907.00",
+          low: 453.5,
+          is_stale: false,
+        },
+        "one 907 g bag is a guess, and half of it counts",
       );
-      assert.equal((await row("tomato")).low, 250, "no pack size known");
+      assert.deepEqual(
+        [(await row("tomato")).amount, (await row("tomato")).low],
+        [null, 250],
+        "no pack size known",
+      );
       const m = await plan("chickenRice", today, "dinner", WHO),
         needs = Number((await check("rice"))?.need_g),
         before = [await row("rice"), await row("tomato")];
       assert.equal((await check("rice"))?.state, "have");
-      assert.equal((await check("rice"))?.have_g, null);
+      assert.equal(Number((await check("rice"))?.have_g), 907);
       await eat(m);
       assert.equal(await grams("chicken"), 0);
       const r = await row("rice");
-      assert.equal(r.amount, null);
+      near(Number(r.amount), 907 - needs, 0.2, "what is left of the guess");
       near(Number(r.low), 453.5 - needs, 0.2, "lower bound");
       assert.equal(
         r.is_stale,
@@ -3030,12 +3040,9 @@ for (const [label, make] of [
       await plan("chickenRice", day(-1), "dinner", WHO);
       assert.ok(
         (await num("select low_g from stock_amounts")) < 453,
-        "food without an amount: only the lower bound moves",
+        "food that nobody counted: the lower bound moves",
       );
-      assert.equal(
-        await num("select count(*) from stock_items where amount is not null"),
-        0,
-      );
+      assert.ok((await grams("rice")) < 907, "and so does the guess");
     });
     test("have / check / missing: rough amounts, staples, food set aside for earlier meals, past meals that used some", async () => {
       await clean();
@@ -3232,8 +3239,8 @@ for (const [label, make] of [
             [P("beans")],
           )
         ).rows,
-        [{ amount: null, level: null }],
-        "was used up, is there again",
+        [{ amount: "425.00", level: null }],
+        "was used up, is there again: one can",
       );
       await stock("oats", { location: "cupboard", needs_check: true });
       assert.equal(

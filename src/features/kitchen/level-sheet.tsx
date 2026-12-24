@@ -1,12 +1,16 @@
 "use client";
 
 import Link from "next/link";
+import type { StockAmount } from "@/domain/drafts";
+import { AddField } from "@/ui/field";
 import { CheckRow, Choices } from "@/ui/row";
 import { Sheet } from "@/ui/sheet";
-import { LEVELS, levelAmount, levelOf, type StockRow } from "./stock";
+import { useToast } from "@/ui/toast";
+import { amountText, choicesFor, nameText, readAmount } from "./amounts";
+import { afterSet, type StockRow } from "./stock";
 import { useSetStock } from "./use-stock";
 
-/** How much is left: Plenty, Half, Low, Gone. One tap answers and closes. */
+/** How much there is: at most five amounts of this food, and a field for any other. One answer closes it. */
 export function LevelSheet({
   row,
   open,
@@ -20,29 +24,48 @@ export function LevelSheet({
   link?: boolean;
 }) {
   const setStock = useSetStock();
+  const toast = useToast();
   if (!row) return null;
   const { name } = row.food;
+  const { choices, checked } = choicesFor(row);
+  const say = (amount: StockAmount, text: string) => {
+    setStock({ row, amount, text });
+    onClose();
+  };
   return (
     <Sheet open={open} onClose={onClose} title={name}>
       <Choices label={name}>
-        {LEVELS.map((level) => (
+        {choices.map(({ text, amount }) => (
           <CheckRow
-            key={level}
+            key={text}
             role="radio"
-            checked={levelOf(row) === level}
-            onToggle={() => {
-              setStock({
-                row,
-                amount: levelAmount(row, level),
-                text: `${name}: ${level.toLowerCase()}`,
-              });
-              onClose();
-            }}
+            checked={text === checked}
+            onToggle={() =>
+              say(
+                amount,
+                `${name}: ${text.replace(/^[AG](?=[a-z])/, (c) => c.toLowerCase())}`,
+              )
+            }
           >
-            {level}
+            {text}
           </CheckRow>
         ))}
       </Choices>
+      <AddField
+        label="Another amount"
+        placeholder="Another amount"
+        onSubmit={(typed) => {
+          const amount = readAmount(typed, row);
+          if (!amount)
+            return toast({ text: `Type it like "${choices[1]?.text}".` });
+          const now = {
+            ...row,
+            state: afterSet(row, amount, ""),
+            isLow: false,
+          };
+          say(amount, `${nameText(now)}: ${amountText(now) || "gone"}`);
+        }}
+      />
       {link ? (
         <div className="pl-axis">
           <Link

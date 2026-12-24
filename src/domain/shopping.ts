@@ -3,7 +3,7 @@
 import { z } from "zod";
 import { Slot } from "./drafts.ts";
 import { type InStock, type MealUse, whatFor } from "./needs.ts";
-import { isSoldByVolume, sizeText } from "./size-text.ts";
+import { besideAmount, countText, packWord, sizeText } from "./size-text.ts";
 import { nameOfOne } from "./step-text.ts";
 
 export const AISLES = [
@@ -243,11 +243,8 @@ function shelfText(l: Amount, g: number): string {
     const packs = count(l.packG);
     return packs > 9 ? `${packs} pk` : plural(packs, "pack");
   }
-  // Broth stands next to the cans and comes in cartons.
-  if (l.packG !== null && !isSoldByVolume(l)) {
-    if (l.aisle === "canned") return plural(count(l.packG), "can");
-    if (l.aisle === "bakery") return String(count(l.packG));
-  }
+  const word = packWord(l);
+  if (l.packG !== null && word) return countText(count(l.packG), word);
   return sizeText(l, g);
 }
 
@@ -276,10 +273,10 @@ export const isAtLeast = (l: ShopLine): boolean =>
  */
 export function nameText(l: ShopLine): string {
   const amount = amountText(l);
-  if (/ cans?$/.test(amount))
-    return l.label.replace(CANNED, (_, first: string) => first.toUpperCase());
   const isOne = !l.note && isCounted(l) && amount === "1";
-  return isOne && l.pieceG !== l.packG ? nameOfOne(l.label) : l.label;
+  return isOne && l.pieceG !== l.packG
+    ? nameOfOne(l.label)
+    : besideAmount(l.label, amount);
 }
 
 /* ---------- something written by hand ---------- */

@@ -8,9 +8,10 @@ import { useRefetchOnChange } from "@/lib/live-query";
 import { Heading, Page } from "@/ui/page";
 import { Row } from "@/ui/row";
 import { AddFood } from "./add-food";
+import { amountText, nameText } from "./amounts";
 import { LevelSheet } from "./level-sheet";
-import { amountText, homeSections, nameText, type StockRow } from "./stock";
-import { useSheet } from "./use-sheet";
+import { homeSections, type StockRow } from "./stock";
+import { useHeld, useSheet } from "./use-sheet";
 import { useKitchen } from "./use-stock";
 
 const TABLES = ["stock_items", "shopping_items", "planned_meals"] as const;
@@ -18,9 +19,10 @@ const TABLES = ["stock_items", "shopping_items", "planned_meals"] as const;
 /** What there is: food to use soon, then the fridge, the freezer and the cupboard. */
 export function HomeScreen() {
   const { today, timezone } = useHousehold();
-  const { data, isError, isPaused, refetch } = useKitchen();
+  const { data: latest, isError, isPaused, refetch } = useKitchen();
   useRefetchOnChange("kitchen", TABLES);
   const level = useSheet<StockRow>();
+  const data = useHeld(latest, level.open);
   const sections = data
     ? homeSections(data.rows, data.needs, data.notNeeded, today, timezone)
     : [];
@@ -42,17 +44,22 @@ export function HomeScreen() {
       {sections.map(({ name, lines }) => (
         <section className="section" key={name} aria-label={name}>
           <Heading>{name}</Heading>
-          {lines.map(({ row, ask, note }) => (
-            <Row
-              key={`${row.food.id} ${row.location}`}
-              left={amountText(row)}
-              note={note}
-              action={ask ? "Still there?" : undefined}
-              onClick={() => level.show(row)}
-            >
-              {nameText(row)}
-            </Row>
-          ))}
+          {lines.map(({ row, ask, note }) => {
+            const amount = amountText(row);
+            return (
+              <Row
+                key={`${row.food.id} ${row.location}`}
+                left={amount}
+                note={amount ? note : null}
+                action={
+                  amount ? ask && "Still there?" : "How much?" // one question at a time, and its sheet has "Gone", too
+                }
+                onClick={() => level.show(row)}
+              >
+                {nameText(row)}
+              </Row>
+            );
+          })}
         </section>
       ))}
       <LevelSheet

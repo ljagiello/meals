@@ -19,7 +19,6 @@ import type { SavedFood } from "./foods";
 import { ImportPhoto } from "./import-photo";
 import {
   type Answer,
-  amountWord,
   askAboutMisfits,
   choicesOf,
   type Found,
@@ -27,13 +26,13 @@ import {
   foundName,
   morePacks,
   named,
-  nameWith,
   notSavedText,
   questionOf,
   questionText,
   reviewInput,
   reviewOrder,
   tapped,
+  wordsOf,
 } from "./review";
 import { THERE } from "./stock";
 import { useSheet } from "./use-sheet";
@@ -172,12 +171,14 @@ function Review({
           const now = answers[index];
           if (!item || !now) return null;
           const question = questionOf(item, now);
-          const name = now.what?.name ?? foundName(item);
+          const { amount, name } = now.what
+            ? wordsOf(item, now.what, now.amount, foods)
+            : { amount: "", name: foundName(item) };
           if (question)
             return (
               <Row
                 key={index}
-                action={questionText(item, question)}
+                action={questionText(item, question, foods)}
                 onClick={() =>
                   question === "amount" && item.suggested
                     ? answer(index, {
@@ -195,10 +196,10 @@ function Review({
               key={index}
               checked={now.include}
               onToggle={() => answer(index, tapped(item, now))}
-              left={amountWord(now.amount)}
+              left={amount}
               note={now.what?.kind === "new" ? "new" : undefined}
             >
-              {nameWith(name, now.amount)}
+              {name}
             </CheckRow>
           );
         })}

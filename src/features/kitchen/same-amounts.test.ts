@@ -1,11 +1,11 @@
 import { expect, test } from "vitest";
-import { FOODS, type StarterFood } from "@/content/foods";
+import { FOOD_KEYS, starterProduct } from "@/content/starter";
 import {
   amountText as onTheList,
   type ShopLine,
   tickTotal,
 } from "@/domain/shopping";
-import { amountText as atHome } from "./stock";
+import { amountText } from "./amounts";
 
 const line = (over: Partial<ShopLine>): ShopLine => ({
   label: "Pork tenderloin",
@@ -34,7 +34,7 @@ const home = (
   { label, aisle, packG, pieceG, densityGPerMl }: ShopLine,
   grams: number,
 ) =>
-  atHome({
+  amountText({
     food: {
       id: "p",
       name: label,
@@ -66,23 +66,24 @@ test("2 lb on the list are 2 lb at home, not 1.9", () => {
   expect(home(pork, tickTotal(pork))).toBe("2 lb");
 });
 
-// Both round with sizeText(). Pieces, cans and loaves are decided before that, in each of them.
 test("what the list says is what At home says after the tick, for every starter food", () => {
-  const foods: StarterFood[] = Object.values(FOODS);
   const compared = { pieces: 0, cans: 0, loaves: 0, sizes: 0 };
-  for (const { name, aisle, pack, density, measures } of foods) {
-    const pieceG = measures?.piece ?? null;
+  for (const key of FOOD_KEYS) {
+    const food = starterProduct(key, crypto.randomUUID());
+    const { name, aisle, packG, pieceG, densityGPerMl } = food;
     const shopLine = line({
       label: name,
       aisle,
-      packG: pack ?? null,
+      packG,
       pieceG,
-      densityGPerMl: density ?? null,
-      needG: pack ?? (pieceG ? 3 * pieceG : 855),
+      densityGPerMl,
+      needG: packG ?? (pieceG ? 3 * pieceG : 855),
     });
     const list = onTheList(shopLine);
+    const atHome = home(shopLine, tickTotal(shopLine));
     // Different on purpose: a pack of bagels is 6 bagels at home, and a quart of broth is one carton.
-    if (list.endsWith("pack") || (aisle === "canned" && density)) continue;
+    if (list.endsWith("pack") || (aisle === "canned" && densityGPerMl))
+      continue;
     const kind = pieceG
       ? "pieces"
       : aisle === "canned"
@@ -90,10 +91,7 @@ test("what the list says is what At home says after the tick, for every starter 
         : aisle === "bakery"
           ? "loaves"
           : "sizes";
-    // "2 cans" on the list, "2" at home.
-    expect(home(shopLine, tickTotal(shopLine)), name).toBe(
-      list.replace(/ cans?$/, ""),
-    );
+    expect(atHome, name).toBe(list);
     compared[kind]++;
   }
   for (const [kind, count] of Object.entries(compared))

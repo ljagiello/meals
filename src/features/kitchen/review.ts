@@ -7,13 +7,13 @@ import {
   SOURCE_STRENGTH,
   type StockAmount,
 } from "@/domain/drafts";
-import { nameOfOne } from "@/domain/step-text";
 import { aliasKey, nameKey, scannedName } from "@/features/imports/alias";
 import { newFood } from "@/features/imports/food-facts";
 import type { FoundItem } from "@/features/imports/stored-draft";
 import { listOf } from "@/features/meals/words";
+import { wordsFor } from "./amounts";
 import { capital, exactFood, type SavedFood } from "./foods";
-import { THERE } from "./stock";
+import { type FoodInfo, THERE } from "./stock";
 
 export type Found = FoundItem & {
   /** The label in the photo cannot belong to the saved food that was matched. */
@@ -164,29 +164,39 @@ export function notSavedText(items: Found[], answers: Answer[]): string | null {
   );
 }
 
-const tidy = (n: number): string => String(Math.round(n * 10) / 10);
+/** An amount and the name beside it, as At home says them later: "2 cans" and "Black beans". Empty if nobody said how much. */
+export function wordsOf(
+  { match, draft }: Found,
+  what: Identity,
+  amount: StockAmount,
+  foods: SavedFood[],
+): { amount: string; name: string } {
+  const read = match.kind === "new" ? match.product : null;
+  const food: FoodInfo = (what.kind === "saved" &&
+    foods.find(({ id }) => id === what.id)) || {
+    id: "",
+    aisle: read?.aisle ?? draft.aisle,
+    foodGroup: "other",
+    packG: read?.packG ?? null,
+    pieceG: read?.pieceG ?? null,
+    densityGPerMl: read?.densityGPerMl ?? null,
+    name: what.name,
+  };
+  return wordsFor({ ...food, name: what.name }, amount);
+}
 
-/** "10", "half". */
-export const amountWord = ({ amount, level }: StockAmount): string =>
-  amount !== null
-    ? tidy(amount)
-    : level === "half" || level === "low"
-      ? level
-      : "";
-
-/** The name beside that amount: "1" and "Lemon". */
-export const nameWith = (name: string, amount: StockAmount): string =>
-  amount.unit === "piece" && amountWord(amount) === "1"
-    ? nameOfOne(name)
-    : name;
-
-export function questionText(item: Found, question: Question): string {
-  if (question === "which") return "Which one?";
-  if (question === "packs") return "Seen twice";
+export function questionText(
+  item: Found,
+  question: Question,
+  foods: SavedFood[],
+): string {
   const { suggested } = item;
-  if (suggested?.level === "low") return "Nearly empty?";
-  if (suggested?.level === "half") return "Half left?";
-  return `${suggested ? amountWord(suggested) : ""} left?`;
+  const { what } = firstAnswer(item);
+  if (question === "which" || !what) return "Which one?";
+  if (question === "packs") return "Seen twice";
+  if (!suggested || suggested.level === "low") return "Nearly empty?";
+  if (suggested.level === "half") return "Half left?";
+  return `${wordsOf(item, what, suggested, foods).amount} left?`;
 }
 
 /** More than one pack: the counts of all photos together, if each photo gave one. */

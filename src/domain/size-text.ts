@@ -11,10 +11,23 @@ type Sized = {
 /** Many foods have a density, because recipes measure them in cups. Only these are sold by volume. */
 const LIQUID =
   /\b(milk|buttermilk|kefir|cream|half and half|oil|vinegar|broth|stock|juice|cider)\b/i;
+/** "Oat milk", "Milk 2%", but not "Milk bread" and not "Sardines in olive oil". */
+const SURELY_LIQUID = new RegExp(
+  `^(?!.* in ).*${LIQUID.source}( \\d+ ?%)?$`,
+  "i",
+);
 const NOT_LIQUID =
   /\b(cream cheese|sour cream|ice cream|milk chocolate|powder|powdered)\b/i;
+/** Of a food that somebody just typed in, nobody knows the density. A liquid is close to water. Cans stay cans. */
+export const densityOf = (food: Sized): number | null =>
+  food.densityGPerMl ??
+  (food.aisle !== "canned" &&
+  SURELY_LIQUID.test(food.label) &&
+  !NOT_LIQUID.test(food.label)
+    ? 1
+    : null);
 export const isSoldByVolume = (food: Sized): boolean =>
-  food.densityGPerMl !== null &&
+  densityOf(food) !== null &&
   (food.aisle === "drinks" ||
     (LIQUID.test(food.label) && !NOT_LIQUID.test(food.label)));
 
@@ -65,15 +78,12 @@ function volumeText(
 
 /** "2 lb", "12 oz", "½ gal". At most 8 characters: the column is 60 px wide. */
 export function sizeText(food: Sized, g: number): string {
-  const { aisle, packG, densityGPerMl } = food;
+  const { aisle, packG } = food;
+  const density = densityOf(food);
   const isWhole =
     packG !== null && near(g / packG, Math.round(g / packG), 0.02);
-  if (densityGPerMl !== null && isSoldByVolume(food))
-    return volumeText(
-      g / densityGPerMl,
-      packG && packG / densityGPerMl,
-      isWhole,
-    );
+  if (density !== null && isSoldByVolume(food))
+    return volumeText(g / density, packG && packG / density, isWhole);
   // Tubs, jars and bottles say ounces.
   const ounces = aisle === "dairy_eggs" || aisle === "spices_sauces";
   // The rest of a big bag of rice is "4.25 lb" and not "71 oz".
@@ -92,7 +102,7 @@ export function packWord(food: Omit<Sized, "packG">): PackWord | null {
     ? "loaf"
     : "pack";
 }
-/** "2 cans", "1 loaf", "½ pack". `n` in halves. */
+/** "2 cans", "1 loaf", "½ pack". */
 export function countText(n: number, word: PackWord): string {
   const many = word === "loaf" ? "loaves" : `${word}s`;
   return `${withParts(n)} ${n > 1 ? many : word}`;

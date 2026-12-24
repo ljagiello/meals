@@ -1,15 +1,11 @@
 import { describe, expect, test } from "vitest";
-import { nameWith } from "./review";
+import { amountText } from "./amounts";
 import {
   afterSet,
   agoText,
-  amountText,
   daysSince,
   homeSections,
-  levelAmount,
-  levelOf,
   type Need,
-  nameText,
   type StockRow,
   type StockState,
   THERE,
@@ -55,131 +51,66 @@ const row = (
   },
 });
 
-describe("the left column", () => {
-  const eggs = { food: { pieceG: 50, packG: 600 } };
-  test.each<[string, StockRow]>([
-    ["", row("Spinach")],
-    ["half", row("Milk", { level: "half" })],
-    ["low", row("Yogurt", { level: "low" })],
-    ["", row("Juice", { level: "full" })],
-    ["12", row("Eggs", { amount: 600, unit: "g" }, eggs)],
-    ["4", row("Eggs", { amount: 4, unit: "piece" }, eggs)],
-    ["2", row("Eggs", { amount: 100, unit: "g" }, { ...eggs, isLow: true })],
-    ["3", row("Tuna", { amount: 3, unit: "pack" })],
-    ["1½", row("Tuna", { amount: 1.4, unit: "pack" })],
-    ["half", row("Tuna", { amount: 0.5, unit: "pack" })],
-    [
-      "2",
-      row(
-        "Beans",
-        { amount: 850, unit: "g" },
-        { food: { aisle: "canned", packG: 425 } },
-      ),
-    ],
-    ["1.5 lb", row("Chicken", { amount: 680, unit: "g" })],
-    ["4 oz", row("Feta", { amount: 100, unit: "g" })],
-    ["1 oz", row("Marjoram", { amount: 10, unit: "g" })],
-    [
-      "1",
-      row(
-        "Rye bread",
-        { amount: 454, unit: "g" },
-        { food: { aisle: "bakery", packG: 454 } },
-      ),
-    ],
-    ["low", row("Rice", { amount: 100, unit: "g" }, { isLow: true })],
-    [
-      "½ gal",
-      row(
-        "Milk",
-        { amount: 1950, unit: "g" },
-        { food: { densityGPerMl: 1.03 } },
-      ),
-    ],
-    ["", row("Nothing", { amount: 0, unit: "g" })],
-  ])("%s", (text, food) => expect(amountText(food)).toBe(text));
-});
-
-test("one lemon is a Lemon, but one pack of mushrooms is not a Mushroom", () => {
-  const lemons = { food: { pieceG: 60 } };
-  const names = [
-    row("Lemons", { amount: 1, unit: "piece" }, lemons),
-    row("Lemons", { amount: 60, unit: "g" }, lemons),
-    row("Lemons", { amount: 2, unit: "piece" }, lemons),
-    row("Lemons", {}, lemons),
-    row("Mushrooms", { amount: 1, unit: "pack" }),
-    row(
-      "Eggs",
-      { amount: 1, unit: "pack" },
-      { food: { pieceG: 50, packG: 600 } },
-    ),
-    row(
-      "Canned black beans",
-      { amount: 425, unit: "g" },
-      { food: { aisle: "canned", packG: 425 } },
-    ),
-    row(
-      "Chives",
-      { amount: 1, unit: "piece" },
-      { food: { pieceG: 20, packG: 20 } },
-    ),
-  ].map((food) => `${amountText(food)} ${nameText(food)}`.trim());
-  expect(names).toEqual([
-    "1 Lemon",
-    "1 Lemon",
-    "2 Lemons",
-    "Lemons",
-    "1 Mushrooms",
-    "1 Eggs", // a carton
-    "1 Canned black beans",
-    "1 Chives",
-  ]);
-  // The review of the photos says the same.
-  expect(nameWith("Lemons", { ...THERE, amount: 1, unit: "piece" })).toBe(
-    "Lemon",
-  );
-  expect(nameWith("Lemons", { ...THERE, amount: 1, unit: "pack" })).toBe(
-    "Lemons",
-  );
-});
-
-describe("the four answers", () => {
-  test("Plenty keeps a counted amount and replaces everything else", () => {
-    expect(
-      levelAmount(row("Rice", { amount: 2000, unit: "g" }), "Plenty"),
-    ).toEqual(THERE);
-    for (const other of [
-      row("Milk"),
-      row("Milk", { level: "low" }),
-      row("Milk", { amount: 0, unit: "g" }),
-      row("Milk", { amount: 50, unit: "g" }, { isLow: true }),
+describe("what the database will have after a tap", () => {
+  const PACK = { food: { packG: 1950 } };
+  const guess = {
+    amount: 1950,
+    unit: "g",
+    level: null,
+    is_rough: true,
+    at_least_g: 975,
+  };
+  test("it is there: one usual pack, a guess", () => {
+    for (const before of [
+      row("Milk", {}, PACK),
+      row("Milk", { amount: 0, unit: "g" }, PACK),
+      { ...row("Milk", {}, PACK), state: null },
+      // A guess that the meals used up.
+      row("Milk", { amount: 195, unit: "g", at_least_g: 0 }, PACK),
     ])
-      expect(levelAmount(other, "Plenty").level).toBe("full");
+      expect(afterSet(before, THERE, noon(TODAY))).toMatchObject(guess);
+    // This one has a pack of its own.
+    expect(
+      afterSet(row("Milk", { pack_g: 301 }, PACK), THERE, noon(TODAY)),
+    ).toMatchObject({ amount: 301, at_least_g: 150.5, pack_g: 301 });
   });
-  test("what the screen shows after a tap is what the tap said", () => {
-    const milk = row("Milk", { level: "half", needs_check: true });
-    for (const level of ["Plenty", "Half", "Low", "Gone"] as const) {
-      const after = afterSet(milk, levelAmount(milk, level), noon(TODAY));
-      expect(levelOf({ ...milk, state: after })).toBe(level);
-      expect(after.needs_check).toBe(false);
-    }
-  });
-  test("seen again: the amount stays, only the date is new", () => {
-    const rice = row("Rice", {
-      amount: 2000,
-      unit: "g",
-      last_seen_at: noon("2026-03-01"),
-    });
-    expect(afterSet(rice, THERE, noon(TODAY))).toEqual({
-      ...rice.state,
-      last_seen_at: noon(TODAY),
-    });
-  });
-  test("seen again after it was gone: it is there, nobody knows how much", () => {
-    const gone = row("Rice", { amount: 0, unit: "g" });
-    expect(afterSet(gone, THERE, noon(TODAY))).toMatchObject({
+  test("it is there, and nobody knows a pack: no amount is made up", () =>
+    expect(afterSet(row("Milk"), THERE, noon(TODAY))).toMatchObject({
       amount: null,
       level: null,
+      at_least_g: null,
+    }));
+  test("seen again: a known amount stays, only the date is new", () => {
+    for (const known of [
+      { amount: 2000, unit: "g" },
+      { level: "low" },
+      { amount: 1200, unit: "g", at_least_g: 200 },
+    ]) {
+      const rice = row(
+        "Rice",
+        { ...known, last_seen_at: noon("2026-03-01"), needs_check: true },
+        PACK,
+      );
+      expect(afterSet(rice, THERE, noon(TODAY))).toEqual({
+        ...rice.state,
+        needs_check: false,
+        last_seen_at: noon(TODAY),
+      });
+    }
+  });
+  test("an amount that somebody says replaces a guess", () => {
+    const milk = row("Milk", { ...guess, needs_check: true }, PACK);
+    expect(
+      afterSet(
+        milk,
+        { ...THERE, amount: 975, unit: "g", isRough: false },
+        noon(TODAY),
+      ),
+    ).toMatchObject({
+      amount: 975,
+      is_rough: false,
+      at_least_g: null,
+      needs_check: false,
     });
   });
 });
@@ -298,6 +229,27 @@ describe("the page", () => {
         "Harissa",
         "Pickles",
       ],
+    ]);
+  });
+
+  test("Still there? for a guess that the meals used up, not on the day somebody saw it", () => {
+    const usedUp = { amount: 195, unit: "g", at_least_g: 0 };
+    const milk = { isStale: true, food: { packG: 1950, aisle: "other" } };
+    const lines = homeSections(
+      [
+        row("Milk", { ...usedUp, ...seen("2026-03-19") }, milk),
+        row("Oat milk", usedUp, milk),
+      ],
+      new Map(),
+      new Set(),
+      TODAY,
+      ZONE,
+    ).flatMap((section) => section.lines);
+    expect(
+      lines.map((line) => [line.row.food.name, amountText(line.row), line.ask]),
+    ).toEqual([
+      ["Milk", "low", true],
+      ["Oat milk", "low", false],
     ]);
   });
 

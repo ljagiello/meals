@@ -586,7 +586,7 @@ describe("nobody knows how much a recipe takes", () => {
     });
   });
 
-  test("a tick brings some of it home, without a number; an untick takes it back", async () => {
+  test("a tick brings home one usual pack, a guess; an untick takes it back", async () => {
     await plan("dinner", [[chicken, "open"]]);
     await list();
     // As the phone sends it: 0 bought, because the line shows no amount.
@@ -602,7 +602,7 @@ describe("nobody knows how much a recipe takes", () => {
       open: true,
       ticked: true,
     });
-    assert.deepEqual(await stock(chicken), { amount: null, unit: null });
+    assert.deepEqual(await stock(chicken), { amount: 500, unit: "g" });
     await tick(false);
     assert.equal((await look(chicken)).ticked, false);
     assert.equal(await stock(chicken), undefined);

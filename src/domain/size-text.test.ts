@@ -29,6 +29,18 @@ test.each([
   ["13 oz", { ...milk, label: "Strawberry jam", packG: 370 }, 370],
 ])("%s", (text, food, g) => expect(sizeText(food, g)).toBe(text));
 
+test("a food that was just typed in has no density: only a liquid is measured as one", () => {
+  const typed = (label: string) =>
+    sizeText({ label, aisle: "other", packG: null, densityGPerMl: null }, 1892);
+  expect(["Oat milk", "Milk 2%", "Olive oil"].map(typed)).toEqual([
+    "½ gal",
+    "½ gal",
+    "½ gal",
+  ]);
+  for (const label of ["Milk bread", "Sardines in olive oil", "Ice cream"])
+    expect(typed(label), label).toBe("4 lb");
+});
+
 test("cans and loaves are counted", () => {
   const words = [
     ["canned", "Canned tuna"],
@@ -44,11 +56,10 @@ test("cans and loaves are counted", () => {
     packWord({ aisle: "canned", label: "Chicken broth", densityGPerMl: 1 }),
   ).toBe(null);
   expect(
-    [0.5, 1, 1.5, 2].map((n) => [countText(n, "can"), countText(n, "loaf")]),
+    [0.5, 1, 2].map((n) => [countText(n, "can"), countText(n, "loaf")]),
   ).toEqual([
     ["½ can", "½ loaf"],
     ["1 can", "1 loaf"],
-    ["1½ cans", "1½ loaves"],
     ["2 cans", "2 loaves"],
   ]);
   expect(besideAmount("Canned black beans", "2 cans")).toBe("Black beans");

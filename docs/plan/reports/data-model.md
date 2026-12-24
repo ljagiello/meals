@@ -352,30 +352,30 @@ These are all combinations of six sample recipes, also the lean ones together. T
 
 ## 6. Stock and shopping
 
-**What is stored:** one row per product and place (fridge, freezer, cupboard). Normally it only says "it is there". Optional: grams, pieces, packs, or a level (full, half, nearly empty).
+**What is stored:** one row per product and place (fridge, freezer, cupboard). It says how much: grams, pieces, packs, or a level (full, half, nearly empty). "It is there", said without an amount, is one usual pack: a guess. Then `is_rough` is true, and `at_least_g` beside the amount holds what the plan may rely on, half a pack at first. Only a food whose pack size nobody knows has no amount; the app asks for it.
 
 | Event | Effect on stock |
 |---|---|
-| Photo scan | The food is there. A count from the photo is a suggestion until someone taps it. Without one, an amount known from before stays. Everything not in the photo stays |
+| Photo scan, typed in, "Still there?" | The food is there. A count from the photo is a suggestion until someone taps it. Without one, an amount known from before stays, else it is one usual pack, a guess. Everything not in the photo stays |
 | The same food in two photos | The higher count, never the sum |
 | New food seen only in photos with more than 5 items | Saved as "needs a look" |
-| Line ticked | Adds what was bought, including the surplus of a big pack. If nobody knows how much: "it is there" |
-| Line unticked | Back to the total before that tick. After "it is there", the stock is as it was before |
+| Line ticked | Adds what was bought, including the surplus of a big pack. If nobody knows how much: one usual pack more, a guess |
+| Line unticked | Back to the total before that tick. After a guess, the stock is as it was before |
 | "Freeze the rest?" | That much moves to the freezer. Undo puts every place back exactly as it was |
-| "I already have this" | It is there, at least as much as needed. A known amount that is enough stays |
+| "I already have this" | It is there, at least as much as needed: a guess in whole packs, unless a known amount is enough. That one stays |
 | "Buy" | There is none left |
-| Day over, or meal recorded | Takes the ingredients once. A known amount becomes a rough one (+-30%). An unknown one stays unknown; only the part the plan may rely on shrinks |
+| Day over, or meal recorded | Takes the ingredients once. A known amount becomes a rough one (+-30%). Of a guess, the amount and the part the plan may rely on shrink; neither goes below zero, and a little of the amount stays, because a meal that needed more says nothing about what is left. Then the app asks "Still there?" |
 | Correction: another dish, ate elsewhere, canceled | The food comes back, and the right dish is taken |
 | Food counted after the meal | That count is the truth. The meal, a correction or an undo no longer changes it |
 | Meal canceled after shopping | Food stays in stock. The line moves to "Bought, not needed now", and recipes that use the food score higher |
 
 **have / check / missing** (`home_check`) for the chosen days plus staples:
-- **have:** seen recently, and even the low guess is enough (5% short is fine). Without an amount, that means the plan needs **at most half a pack**, or 250 g if the pack size is unknown.
+- **have:** seen recently, and even the low guess is enough (5% short is fine). If nobody counted it, that means the plan needs **at most half a pack**, or 250 g if the pack size is unknown.
 - **missing:** known to be gone, or even the high guess is too little. A staple also when nearly empty. A food that was never recorded is missing if the plan needs it and it is not a staple. A pinch "to taste" is only a "check".
 - **check:** everything in between. Also a staple that was never recorded, or a pinch of something, food that meals used a lot of, and food not seen for 7 days (fridge) or 60 days (freezer, cupboard).
 - Food for planned days that are not on the list but come before its last day is set aside first.
 
-Without any amounts, "check" is left for the foods a meal needs in bulk, such as meat, eggs, pasta and bread. Half a pack is my judgment; adjust it after some use.
+If nobody counts anything, "check" is left for the foods a meal needs in bulk, such as meat, eggs, pasta and bread. Half a pack is my judgment; adjust it after some use.
 
 **The list**
 - **One common list.** It exists only when someone asks for it, and at most one is open. It stores the exact days, so a day can be left out. Whoever ticks an item ticks it for both.

@@ -875,14 +875,14 @@ isOneToOne: false
                   ]
                 },"stock_uses": {
                   Row: {
-                    "household_id": string,"id": string,"intake_meal_id": string | null,"location": string,"planned_meal_id": string | null,"product_id": string,"taken_g": number,"used_at": string
+                    "household_id": string,"id": string,"intake_meal_id": string | null,"location": string,"lowered_g": number,"planned_meal_id": string | null,"product_id": string,"taken_g": number,"used_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "household_id"?: string,"id"?: string,"intake_meal_id"?: string | null,"location": string,"planned_meal_id"?: string | null,"product_id": string,"taken_g": number,"used_at"?: string
+                    "household_id"?: string,"id"?: string,"intake_meal_id"?: string | null,"location": string,"lowered_g"?: number,"planned_meal_id"?: string | null,"product_id": string,"taken_g": number,"used_at"?: string
                   }
                   Update: {
-                    "household_id"?: string,"id"?: string,"intake_meal_id"?: string | null,"location"?: string,"planned_meal_id"?: string | null,"product_id"?: string,"taken_g"?: number,"used_at"?: string
+                    "household_id"?: string,"id"?: string,"intake_meal_id"?: string | null,"location"?: string,"lowered_g"?: number,"planned_meal_id"?: string | null,"product_id"?: string,"taken_g"?: number,"used_at"?: string
                   }
                   Relationships: [
                     {

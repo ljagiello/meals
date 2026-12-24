@@ -7,16 +7,10 @@ import { useRefetchOnChange } from "@/lib/live-query";
 import { BackBar, Page } from "@/ui/page";
 import { CheckRow, Choices, Row } from "@/ui/row";
 import { Sheet } from "@/ui/sheet";
+import { amountText } from "./amounts";
 import { LevelSheet } from "./level-sheet";
-import {
-  agoText,
-  amountText,
-  daysSince,
-  isThere,
-  PLACES,
-  type StockRow,
-} from "./stock";
-import { useSheet } from "./use-sheet";
+import { agoText, daysSince, isThere, PLACES, type StockRow } from "./stock";
+import { useHeld, useSheet } from "./use-sheet";
 import { type FoodPage, useFood, useSetFood } from "./use-stock";
 
 const TABLES = ["stock_items"] as const;
@@ -72,10 +66,11 @@ function Facts({ page }: { page: FoodPage }) {
     row.state
       ? `seen ${agoText(daysSince(row.state.last_seen_at, today, timezone))}`
       : null;
+  const rows = useHeld(page.rows, level.open);
   const there = PLACES.flatMap((place) =>
-    page.rows.filter((row) => row.location === place.location && isThere(row)),
+    rows.filter((row) => row.location === place.location && isThere(row)),
   );
-  const gone = page.rows.find((row) => row.location === location);
+  const gone = rows.find((row) => row.location === location);
   const nowhere: StockRow = gone ?? {
     food,
     location,
@@ -92,16 +87,20 @@ function Facts({ page }: { page: FoodPage }) {
         {brand ? <p className="pt-1.5 text-soft">{brand}</p> : null}
       </div>
       <section className="section">
-        {there.map((row) => (
-          <Row
-            key={row.location}
-            left={amountText(row)}
-            note={seen(row)}
-            onClick={() => level.show(row)}
-          >
-            In the {placeName(row.location)?.toLowerCase()}
-          </Row>
-        ))}
+        {there.map((row) => {
+          const amount = amountText(row);
+          return (
+            <Row
+              key={row.location}
+              left={amount}
+              note={amount ? seen(row) : null}
+              action={amount ? undefined : "How much?"}
+              onClick={() => level.show(row)}
+            >
+              In the {placeName(row.location)?.toLowerCase()}
+            </Row>
+          );
+        })}
         {there.length === 0 ? (
           <Row note={seen(nowhere)} onClick={() => level.show(nowhere)}>
             Not at home

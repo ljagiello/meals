@@ -105,11 +105,11 @@ describe("the amount in the left column", () => {
         pieceG: 45,
       },
     ],
-    ["1", { aisle: "bakery", label: "Bread", packG: 680 }],
+    ["1 loaf", { aisle: "bakery", label: "Bread", packG: 680 }],
     // One head, one bunch: the piece is the pack.
     ["1", { ...produce, label: "Garlic", needG: 20, packG: 50, pieceG: 50 }],
     ["2", { ...produce, label: "Parsley", needG: 90, packG: 60, pieceG: 60 }],
-    ["1", { aisle: "bakery", label: "Bread", packG: 680, pieceG: 680 }],
+    ["1 loaf", { aisle: "bakery", label: "Bread", packG: 680, pieceG: 680 }],
     ["1 can", { aisle: "canned", label: "Corn", packG: 500, pieceG: 500 }],
     // Broth stands with the cans and comes in cartons.
     ["1 qt", { ...broth, needG: 500 }],
@@ -130,7 +130,7 @@ describe("the amount in the left column", () => {
     ["1 Baguette", { aisle: "bakery", label: "Baguettes", pieceG: 500 }],
     // A bunch, a loaf, a pack and a can are one, what is in them is not.
     ["1 Chives", { ...produce, label: "Chives", needG: 9, ...bunch }],
-    ["1 Rolls", { aisle: "bakery", label: "Rolls", packG: 500 }],
+    ["1 pack Rolls", { aisle: "bakery", label: "Rolls", packG: 500 }],
     ["1 pack Rolls", { aisle: "bakery", label: "Rolls", ...pack }],
     ["1 can Beans", { aisle: "canned", label: "Beans", packG: 500 }],
     // Written by hand: as it was written.

@@ -21,6 +21,7 @@ import {
   reviewInput,
   reviewOrder,
   tapped,
+  wordsOf,
 } from "./review";
 import { THERE } from "./stock";
 
@@ -29,6 +30,11 @@ const uuid = (n: number) =>
 const saved = (n: number, name: string, over: Partial<SavedFood> = {}) => ({
   id: uuid(n),
   name,
+  aisle: "dairy_eggs",
+  foodGroup: "other",
+  packG: null,
+  pieceG: null,
+  densityGPerMl: null,
   location: "fridge" as const,
   aliases: [],
   barcode: null,
@@ -120,7 +126,7 @@ describe("what is asked", () => {
   test("one question per food", () => {
     const ask = (item: Found, over?: Partial<Answer>) => {
       const question = questionOf(item, answer(item, over));
-      return question && questionText(item, question);
+      return question && questionText(item, question, FOODS);
     };
     expect(ask(cheese)).toBe("Which one?");
     expect(ask(eggs)).toBe("10 left?");
@@ -129,6 +135,55 @@ describe("what is asked", () => {
     expect(ask(found("spinach"))).toBeNull();
     const half = { suggested: { ...THERE, level: "half" as const } };
     expect(ask(found("milk", half))).toBe("Half left?");
+  });
+  test("an amount has the words of the food: never a bare number that could mean anything", () => {
+    const three = { ...THERE, amount: 3, unit: "pack" as const };
+    const beans = found("canned black beans", {
+      suggested: three,
+      match: {
+        kind: "new",
+        product: newFood({
+          id: uuid(100),
+          name: "Canned black beans",
+          aisle: "canned",
+          packG: 425,
+        }),
+      },
+    });
+    const milk = found("milk", {
+      ...known(8, "Milk"),
+      suggested: three,
+    });
+    const foods = [
+      ...FOODS,
+      saved(8, "Milk", { packG: 1950, densityGPerMl: 1.03 }),
+    ];
+    const say = (item: Found, amount = three) => {
+      const { what } = firstAnswer(item);
+      if (!what) throw new Error("nobody knows what it is");
+      const words = wordsOf(item, what, amount, foods);
+      return [
+        questionText(item, "amount", foods),
+        `${words.amount} ${words.name}`.trim(),
+      ];
+    };
+    expect(say(beans)).toEqual(["3 cans left?", "3 cans Black beans"]);
+    expect(say(milk)).toEqual(["1½ gal left?", "1½ gal Milk"]);
+    const kimchi = found("kimchi", { suggested: three });
+    expect(say(kimchi)).toEqual(["3 packs left?", "3 packs Kimchi"]);
+    // Nobody said how much: what is known from before stays, so no number is shown.
+    expect(wordsOf(milk, { kind: "new", name: "Milk" }, THERE, foods)).toEqual({
+      amount: "",
+      name: "Milk",
+    });
+    expect(
+      wordsOf(
+        eggs,
+        { kind: "new", name: "Lemons" },
+        { ...THERE, amount: 1, unit: "piece" },
+        [],
+      ),
+    ).toEqual({ amount: "1", name: "Lemon" });
   });
   test("one closed pack is no question: it is there", () => {
     const one = { ...THERE, amount: 1, unit: "pack" as const };

@@ -6,12 +6,23 @@ import { Row } from "@/ui/row";
 import { Sheet } from "@/ui/sheet";
 import { useToast } from "@/ui/toast";
 import { capital, exactFood, type SavedFood, similarFoods } from "./foods";
-import { PLACES, type StockRow, THERE } from "./stock";
+import { type FoodInfo, PLACES, type StockRow, THERE } from "./stock";
 import { useSheet } from "./use-sheet";
 import { useKitchen, useSavedFoods, useSetStock } from "./use-stock";
 
 const placeName = (location: Location) =>
   PLACES.find((place) => place.location === location)?.name.toLowerCase();
+
+/** A food that nobody has saved yet: only its name is known. */
+const newFood = (name: string): FoodInfo => ({
+  id: crypto.randomUUID(),
+  name,
+  aisle: "other",
+  foodGroup: "other",
+  packG: null,
+  pieceG: null,
+  densityGPerMl: null,
+});
 
 /** Types a food in without a photo. A saved food is there with one tap on "done"; otherwise the sheet asks which one, or where a new one is. */
 export function AddFood() {
@@ -24,7 +35,7 @@ export function AddFood() {
 
   const add = (
     rows: StockRow[],
-    food: { id: string; name: string },
+    food: FoodInfo,
     location: Location,
     isNew = false,
   ) => {
@@ -33,14 +44,7 @@ export function AddFood() {
     );
     setStock({
       row: known ?? {
-        food: {
-          ...food,
-          aisle: "other",
-          foodGroup: "other",
-          packG: null,
-          pieceG: null,
-          densityGPerMl: null,
-        },
+        food,
         location,
         state: null,
         isLow: false,
@@ -97,14 +101,7 @@ export function AddFood() {
           {PLACES.map(({ location }) => (
             <Row
               key={location}
-              onClick={() =>
-                add(
-                  [],
-                  { id: crypto.randomUUID(), name: typed },
-                  location,
-                  true,
-                )
-              }
+              onClick={() => add([], newFood(typed), location, true)}
             >
               In the {placeName(location)}
             </Row>

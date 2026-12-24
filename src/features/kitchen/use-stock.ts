@@ -140,15 +140,14 @@ export const useSavedFoods = () =>
       const { data, error } = await createClient()
         .from("products")
         .select(
-          "id, name, location, barcode, nutrition_source, protein_g, carbs_g, fat_g, product_aliases(alias)",
+          `${FOOD}, location, barcode, nutrition_source, protein_g, carbs_g, fat_g, product_aliases(alias)`,
         )
         .is("archived_at", null)
         .eq("never_buy", false)
         .order("name");
       if (error) throw error;
       return data.map((food) => ({
-        id: food.id,
-        name: food.name,
+        ...foodInfo(food),
         location: food.location as Location,
         aliases: food.product_aliases.map((row) => row.alias),
         barcode: food.barcode,
@@ -226,7 +225,7 @@ type Change = {
   amount: StockAmount;
   /** A food that does not exist yet. */
   isNew?: boolean;
-  /** What the message says: "Milk: low". */
+  /** What the message says: "Milk: ½ gal". */
   text: string;
 };
 
@@ -348,12 +347,12 @@ export type FoodChange = {
   storeId?: string;
 };
 
-/** Name, place, usual shop and "Always keep" of one food. Each of them changes back with the same tap, so there is no Undo. */
 /** Another food has this name already. Final: sending it again cannot help. */
 class NameTaken extends Error {
   readonly code = "23505";
 }
 
+/** Name, place, usual shop and "Always keep" of one food. Each of them changes back with the same tap, so there is no Undo. */
 export function useSetFood(productId: string) {
   const client = useQueryClient();
   const settle = useSettle("kitchen");

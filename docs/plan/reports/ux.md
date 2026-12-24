@@ -32,7 +32,7 @@ Three tabs: Meals, Shopping, At home. Tonight and the next days share the Meals 
 | **Recipe** | Deciding and cooking | Ingredients, each "at home" or "to buy", steps, source. Then what each person gets from it: calories, protein, carbs, fat. Tonight's dish has Start cooking and Serve, any other has Plan it. Last, a closed Nutrition section | "Not for a while" and "Remove from Recipes", which stand at the end of Edit |
 | **Add a recipe** | Getting a recipe in | One field for a link, a dish or a wish, with the camera beside it | Five separate choices |
 | **Shopping** | Buying what is missing | Section 4 | Prices, claims about a shop's stock |
-| **At home** | Knowing what there is | "Use soon", then fridge, freezer, cupboard. "Still there?" and "nearly empty" only where true | Expiry countdowns |
+| **At home** | Knowing what there is | "Use soon", then fridge, freezer, cupboard. Always how much: "½ gal", "2 cans", "12", "low". "How much?" and "Still there?" only where true | Expiry countdowns |
 | **Food** | One food | Amount if known, last seen, usual shop, "Always keep". Last, a closed Nutrition section with its source | |
 | **Household** | Rare changes | Names, who is usually out, shops in order, time zone, sign out | Targets |
 
@@ -126,11 +126,17 @@ Three tabs: Meals, Shopping, At home. Tonight and the next days share the Meals 
 2. Photos upload as they are taken. Reading starts only with "Read 6 photos". It may take up to 4 minutes; people can leave the page.
 3. The review keeps their own photo in view. Order: unsure, new, already known.
 
-- A food is saved as "there", without an amount. "10 left?" counts only when tapped.
+- A food is saved as "there": one usual pack, a guess. "10 left?" and "2 cans left?" count only when tapped.
 - **Unsure** means doubt about what it is. Choices: a similar food the household already has, or "Change the name". Unanswered, it is not saved (mine).
 - **Seen twice:** "Same pack, or more than one?" No answer is needed.
 - A new food seen only on a crowded shelf (more than 5 items in one photo) starts as "Still there?".
 - Food that is not in the photos stays as it was. Missing nutrition is not mentioned.
+
+**How much there is (owner)**
+- "Whole milk" says nothing, so every row says how much, in the words of Shopping: "½ gal", "1.5 lb", "2 cans" beside "Black beans", "1 loaf". Only things that are counted have a bare number: "12" and "Eggs", "3" and "Lemons".
+- Whoever says "it is there" without an amount means one usual pack. That is a guess: planning and shopping rely on half of it. If nobody knows a pack either, the row asks "How much?" on the right.
+- Meals take from it. What is left never goes below zero, and if they needed more than there can be, the row says "low" and, from the day after somebody last saw it, asks "Still there?".
+- A tap on a row asks with real amounts, at most five, made from the pack or the piece: milk "1 gal, ½ gal, ¼ gal, Almost none, Gone", eggs "24, 12, 6, 2, Gone", meat in pounds. Today's amount is among them and checked. "Another amount" takes "1.5 lb", "500 g" or "2 cans". One tap answers, with Undo, and no row moves while the sheet is open.
 
 **Recipes**
 - **Search** shows saved recipes first, then up to five web pages with site name. All can be imported; the time may be missing.

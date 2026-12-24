@@ -53,13 +53,19 @@ type Stock = {
   /** Days since somebody saw it. */
   seen?: number;
 };
+/** Half a gallon a carton. */
+const CARTON = 1892;
 /** A food of its own for one test, so that tests do not depend on each other. */
-async function food(name: string, stock: Stock | null = {}): Promise<string> {
+async function food(
+  name: string,
+  stock: Stock | null = {},
+  packG: number | null = null,
+): Promise<string> {
   const id = randomUUID();
   const { location = "fridge", aisle, seen = 0, ...amount } = stock ?? {};
   await db
     .rpc("save_product", {
-      p: productJson(newFood({ id, name, location, aisle })),
+      p: productJson(newFood({ id, name, location, aisle, packG })),
     })
     .throwOnError();
   if (!stock) return id;
@@ -80,44 +86,132 @@ const stockOf = async (productId: string) =>
   (
     await db
       .from("stock_items")
-      .select("location, amount, level")
+      .select("location, amount, level, at_least_g")
       .eq("product_id", productId)
       .throwOnError()
   ).data;
 
 // ---- at home ------------------------------------------------------------------------------------------------------------
 
-test("one tap says how much is left, Undo brings back exactly what was known", async ({
+test("nobody counted: it says one usual pack. One tap says how much is left, Undo brings back exactly what was known", async ({
   page,
 }) => {
-  const id = await food("Loquat kefir");
+  const id = await food("Loquat kefir", {}, CARTON);
+  const guess = [
+    { location: "fridge", amount: CARTON, level: null, at_least_g: CARTON / 2 },
+  ];
+  expect(await stockOf(id)).toEqual(guess);
   await page.goto("/home");
   const row = page.getByRole("button", { name: "Loquat kefir" });
-  await expect(row).toBeVisible();
+  await expect(row).toHaveText("½ galLoquat kefir");
   await checkLook(page);
 
   await row.click();
   const sheet = page.getByRole("dialog", { name: "Loquat kefir" });
-  await expect(sheet.getByRole("radio", { checked: true })).toHaveCount(0);
+  await expect(sheet.getByRole("radio")).toHaveText([
+    "1 gal",
+    "½ gal",
+    "¼ gal",
+    "Almost none",
+    "Gone",
+  ]);
+  await expect(sheet.getByRole("radio", { checked: true })).toHaveText("½ gal");
   await checkLook(page);
-  await sheet.getByRole("radio", { name: "Low" }).click();
+  await sheet.getByRole("radio", { name: "¼ gal" }).click();
   await expect(sheet).toBeHidden();
-  await expect(row).toHaveText("lowLoquat kefir");
+  await expect(page.getByText("Loquat kefir: ¼ gal")).toBeVisible();
+  await expect(row).toHaveText("¼ galLoquat kefir");
   await expect
     .poll(() => stockOf(id))
-    .toEqual([{ location: "fridge", amount: null, level: "low" }]);
+    .toEqual([
+      {
+        location: "fridge",
+        amount: CARTON / 2,
+        level: null,
+        at_least_g: null,
+      },
+    ]);
 
   await page.getByRole("button", { name: "Undo" }).click();
-  await expect(row).toHaveText("Loquat kefir");
-  await expect
-    .poll(() => stockOf(id))
-    .toEqual([{ location: "fridge", amount: null, level: null }]);
+  await expect(row).toHaveText("½ galLoquat kefir");
+  await expect.poll(() => stockOf(id)).toEqual(guess);
 
   await row.click();
   await sheet.getByRole("radio", { name: "Gone" }).click();
   await expect(row).toBeHidden();
   await page.getByRole("button", { name: "Undo" }).click();
-  await expect(row).toBeVisible();
+  await expect(row).toHaveText("½ galLoquat kefir");
+  await expect.poll(() => stockOf(id)).toEqual(guess);
+});
+
+test("nobody knows a pack: the row asks how much, and any amount can be typed", async ({
+  page,
+}) => {
+  const id = await food("Rabbit legs", { aisle: "meat_fish" });
+  await page.goto("/home");
+  const row = page.getByRole("button", { name: "Rabbit legs" });
+  await expect(row).toHaveText("Rabbit legsHow much?");
+  await checkLook(page);
+  await row.click();
+  const sheet = page.getByRole("dialog", { name: "Rabbit legs" });
+  await expect(sheet.getByRole("radio")).toHaveText([
+    "3 lb",
+    "2 lb",
+    "1 lb",
+    "8 oz",
+    "Gone",
+  ]);
+  await expect(sheet.getByRole("radio", { checked: true })).toHaveCount(0);
+
+  const other = sheet.getByRole("textbox", { name: "Another amount" });
+  await other.fill("some");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText('Type it like "2 lb".')).toBeVisible();
+  await expect(sheet).toBeVisible();
+  expect(await stockOf(id)).toMatchObject([{ amount: null }]);
+
+  await other.fill("1.5 lb");
+  await page.keyboard.press("Enter");
+  await expect(sheet).toBeHidden();
+  await expect(row).toHaveText("1.5 lbRabbit legs");
+  await expect.poll(() => stockOf(id)).toMatchObject([{ amount: 680.4 }]);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(row).toHaveText("Rabbit legsHow much?");
+  await expect
+    .poll(() => stockOf(id))
+    .toMatchObject([{ amount: null, at_least_g: null }]);
+});
+
+test("no row moves while the sheet is open", async ({ page }) => {
+  const [first, second] = [
+    await food("Loquat jam", { amount: 300, unit: "g" }),
+    await food("Loquat kefir", {}, CARTON),
+  ];
+  expect(second).not.toBe(first);
+  await page.goto("/home");
+  // The sheet hides the page behind it from the roles.
+  const behind = (name: string) => page.locator(".row", { hasText: name });
+  await expect(behind("Loquat jam")).toBeVisible();
+  await behind("Loquat kefir").click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  const before = await behind("Loquat kefir").boundingBox();
+
+  const read = page.waitForResponse(
+    (response) =>
+      response.url().includes("/rest/v1/stock_items?") && response.ok(),
+  );
+  await db
+    .rpc("set_stock", {
+      p: [{ product_id: first, location: "fridge", amount: 0, unit: "g" }],
+    })
+    .throwOnError();
+  await read;
+  await page.waitForTimeout(500);
+  await expect(behind("Loquat jam")).toBeAttached();
+  expect(await behind("Loquat kefir").boundingBox()).toEqual(before);
+
+  await page.keyboard.press("Escape");
+  await expect(behind("Loquat jam")).toHaveCount(0);
 });
 
 test("a failed write says so, and the row shows the truth again", async ({
@@ -126,14 +220,14 @@ test("a failed write says so, and the row shows the truth again", async ({
   const id = await food("Loquat kefir", { level: "half" });
   await page.goto("/home");
   const row = page.getByRole("button", { name: "Loquat kefir" });
-  await expect(row).toHaveText("halfLoquat kefir");
+  await expect(row).toHaveText("½ packLoquat kefir");
   await page.route("**/rpc/set_stock", (route) =>
     route.fulfill({ status: 400, json: { code: "P0001", message: "refused" } }),
   );
   await row.click();
   await page.getByRole("radio", { name: "Gone" }).click();
   await expect(page.getByText("Not saved. Try again.")).toBeVisible();
-  await expect(row).toHaveText("halfLoquat kefir");
+  await expect(row).toHaveText("½ packLoquat kefir");
   expect(await stockOf(id)).toMatchObject([{ level: "half" }]);
 });
 
@@ -149,7 +243,7 @@ test("the other phone sees at once that something is gone, and Undo does not ove
   if (!mine || !theirs) throw new Error("two phones");
   await expect(theirs).toBeVisible();
   await mine.click();
-  await page.getByRole("radio", { name: "Low" }).click();
+  await page.getByRole("radio", { name: "Almost none" }).click();
   await expect(theirs).toHaveText("lowLoquat kefir");
   await theirs.click();
   await secondPhone.getByRole("radio", { name: "Gone" }).click();
@@ -162,11 +256,11 @@ test("the other phone sees at once that something is gone, and Undo does not ove
   expect(await stockOf(id)).toMatchObject([{ amount: 0 }]);
 });
 
-test("Gone on one phone is gone on the other within seconds, and Undo brings it back there without an amount", async ({
+test("Gone on one phone is gone on the other within seconds, and Undo brings back the same amount there", async ({
   page,
   secondPhone,
 }) => {
-  const id = await food("Loquat kefir");
+  const id = await food("Loquat kefir", {}, CARTON);
   // The page also refetches for other reasons, so the message about this change is what counts.
   const heard: string[] = [];
   secondPhone.on("websocket", (socket) =>
@@ -192,21 +286,22 @@ test("Gone on one phone is gone on the other within seconds, and Undo brings it 
 
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(theirs).toBeVisible({ timeout: 5000 });
-  await expect(theirs).toHaveText("Loquat kefir"); // no amount, no level, no question
-  await expect(mine).toHaveText("Loquat kefir");
+  await expect(theirs).toHaveText("½ galLoquat kefir");
+  await expect(mine).toHaveText("½ galLoquat kefir");
   await expect.poll(changes).toBe(2);
   expect(await stockOf(id)).toEqual([
-    { location: "fridge", amount: null, level: null },
+    { location: "fridge", amount: CARTON, level: null, at_least_g: CARTON / 2 },
   ]);
 });
 
 test("Use soon: bought but not needed, then the oldest; Still there? for food nobody saw for a week", async ({
   page,
 }) => {
-  const rabbit = await food("Rabbit legs", { aisle: "meat_fish" });
-  await food("Smoked pike", { aisle: "meat_fish", seen: 4 });
-  await food("Baby sorrel", { aisle: "produce", seen: 9 });
-  await food("Loquat jam", { seen: 70, location: "cupboard" });
+  const pound = 454;
+  const rabbit = await food("Rabbit legs", { aisle: "meat_fish" }, pound);
+  await food("Smoked pike", { aisle: "meat_fish", seen: 4 }, pound);
+  await food("Baby sorrel", { aisle: "produce", seen: 9 }, pound);
+  await food("Loquat jam", { seen: 70, location: "cupboard" }, pound);
   const { data: own } = await db
     .from("households")
     .select("timezone")
@@ -234,27 +329,27 @@ test("Use soon: bought but not needed, then the oldest; Still there? for food no
   // The sample may have food to use soon, too. Only the order of ours counts.
   const ours = /Rabbit legs|Baby sorrel|Smoked pike/;
   await expect(soon.getByRole("button").filter({ hasText: ours })).toHaveText([
-    "Rabbit legsnot needed now",
-    "Baby sorrelStill there?",
-    "Smoked pikeseen 4 days ago",
+    "1 lbRabbit legsnot needed now",
+    "1 lbBaby sorrelStill there?",
+    "1 lbSmoked pikeseen 4 days ago",
   ]);
   await expect(
     page.getByRole("region", { name: "Cupboard" }).getByRole("button", {
       name: "Loquat jam",
     }),
-  ).toHaveText("Loquat jamStill there?");
+  ).toHaveText("16 ozLoquat jamStill there?");
   await expect(page.getByRole("button", { name: "Rabbit legs" })).toHaveCount(
     1,
   );
   await checkLook(page);
 
   await soon.getByRole("button", { name: "Baby sorrel" }).click();
-  await page.getByRole("radio", { name: "Plenty" }).click();
+  await page.getByRole("radio", { name: "1 lb", exact: true }).click();
   await expect(
     page
       .getByRole("region", { name: "Fridge" })
       .getByRole("button", { name: "Baby sorrel" }),
-  ).toHaveText("Baby sorrel");
+  ).toHaveText("1 lbBaby sorrel");
 });
 
 // ---- typing food in -------------------------------------------------------------------------------------------------------
@@ -262,15 +357,17 @@ test("Use soon: bought but not needed, then the oldest; Still there? for food no
 test("adds a saved food by name, and Undo takes it out again", async ({
   page,
 }) => {
-  const id = await food("Loquat juice", null);
+  const id = await food("Loquat juice", null, CARTON);
   await page.goto("/home");
   await page.getByRole("textbox", { name: "Add food" }).fill("loquat juice");
   await page.keyboard.press("Enter");
   await expect(page.getByText("Loquat juice, in the fridge")).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "Loquat juice" }),
-  ).toBeVisible();
-  await expect.poll(() => stockOf(id)).toMatchObject([{ location: "fridge" }]);
+  await expect(page.getByRole("button", { name: "Loquat juice" })).toHaveText(
+    "½ galLoquat juice",
+  );
+  await expect
+    .poll(() => stockOf(id))
+    .toMatchObject([{ location: "fridge", amount: CARTON }]);
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(page.getByRole("button", { name: "Loquat juice" })).toBeHidden();
   await expect.poll(() => stockOf(id)).toEqual([]);

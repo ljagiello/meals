@@ -4,6 +4,11 @@ import { exactFood, type SavedFood, similarFoods } from "./foods";
 const food = (name: string, ...aliases: string[]): SavedFood => ({
   id: name,
   name,
+  aisle: "other",
+  foodGroup: "other",
+  packG: null,
+  pieceG: null,
+  densityGPerMl: null,
   location: "fridge",
   aliases,
   barcode: null,

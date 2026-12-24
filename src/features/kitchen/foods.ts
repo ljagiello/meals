@@ -1,10 +1,9 @@
 // Finding a saved food by the words somebody typed. Pure.
 import type { Location, NutritionSource, Per100g } from "@/domain/drafts";
 import { nameKey, nameWords } from "@/features/imports/alias";
+import type { FoodInfo } from "./stock";
 
-export type SavedFood = {
-  id: string;
-  name: string;
+export type SavedFood = FoodInfo & {
   location: Location;
   /** Other names that led to it before, in lower case. */
   aliases: string[];

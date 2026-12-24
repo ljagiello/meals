@@ -1,8 +1,6 @@
 // What is at home, as the screens show it. Pure: no React, no database.
 
 import type { Location, StockAmount } from "@/domain/drafts";
-import { sizeText } from "@/domain/size-text";
-import { nameOfOne } from "@/domain/step-text";
 import { type IsoDate, todayIn } from "@/lib/dates";
 
 export const PLACES: { location: Location; name: string }[] = [
@@ -11,7 +9,7 @@ export const PLACES: { location: Location; name: string }[] = [
   { location: "cupboard", name: "Cupboard" },
 ];
 
-/** The stored form of an amount. Undo puts exactly this back. */
+/** The stored form of an amount. Undo puts exactly this back. `at_least_g` beside an amount = a guess, nobody counted. */
 export type StockState = {
   amount: number | null;
   unit: string | null;
@@ -48,104 +46,40 @@ export type StockRow = {
 export const isThere = (row: StockRow): boolean =>
   row.state !== null && row.state.amount !== 0;
 
-function packs(n: number): string {
-  if (n < 0.3) return "low";
-  if (n < 0.75) return "half";
-  const halves = Math.round(n * 2);
-  return halves % 2 ? `${(halves - 1) / 2}½` : String(halves / 2);
-}
+// ---- saying it --------------------------------------------------------------------------------------------------------
 
-/** The left column: a number, "half" or "low". Empty = it is there, nobody counted, which is the normal case. */
-export function amountText({ food, state, isLow }: StockRow): string {
-  if (!state || state.amount === 0) return "";
-  if (state.amount === null)
-    return state.level === "half" || state.level === "low" ? state.level : "";
-  const packG = state.pack_g ?? food.packG;
-  if (state.unit === "pack") return packs(state.amount);
-  const pieces = piecesOf(food, state);
-  if (pieces !== null) return pieces < 0.5 ? "low" : String(Math.round(pieces));
-  if (isLow) return "low";
-  // Cans and loaves.
-  if ((food.aisle === "canned" || food.aisle === "bakery") && packG)
-    return packs(state.amount / packG);
-  return sizeText({ ...food, label: food.name, packG }, state.amount);
-}
-
-/** How many there are, if this food is counted by the piece and not in packs or by weight. */
-const piecesOf = (food: FoodInfo, { amount, unit }: StockState) =>
-  amount === null || unit === "pack"
-    ? null
-    : unit === "piece"
-      ? amount
-      : food.pieceG
-        ? amount / food.pieceG
-        : null;
-
-/** The name beside the amount: "1" and "Lemon", "2" and "Lemons". One pack of mushrooms, or a bunch of chives, is not one of them. */
-export function nameText(row: StockRow): string {
-  const { food, state } = row;
-  const isBunch = food.pieceG !== null && food.pieceG === food.packG;
-  return state &&
-    piecesOf(food, state) !== null &&
-    !isBunch &&
-    amountText(row) === "1"
-    ? nameOfOne(food.name)
-    : food.name;
-}
-
-// ---- the four answers ------------------------------------------------------------------------------------------------
-
-export const LEVELS = ["Plenty", "Half", "Low", "Gone"] as const;
-export type Level = (typeof LEVELS)[number];
-
-const amount = (a: Partial<StockAmount>): StockAmount => ({
+/** It is there. An amount known from before stays; else it is one usual pack, a guess. */
+export const THERE: StockAmount = {
   amount: null,
   unit: null,
   level: null,
   packG: null,
   isRough: true,
-  ...a,
-});
-/** It is there. An amount known from before stays. */
-export const THERE = amount({});
-
-/** The answer that is true now, for the check in the sheet. */
-export function levelOf({ state }: StockRow): Level | null {
-  if (!state) return null;
-  if (state.amount === 0) return "Gone";
-  if (state.level === "full") return "Plenty";
-  if (state.level === "half") return "Half";
-  return state.level === "low" ? "Low" : null;
-}
-
-/** What to send. "Plenty" keeps a number somebody counted: two pounds of rice do not turn into "one pack". */
-export function levelAmount(row: StockRow, level: Level): StockAmount {
-  if (level === "Gone") return amount({ amount: 0, unit: "g", isRough: false });
-  if (level === "Half") return amount({ level: "half" });
-  if (level === "Low") return amount({ level: "low" });
-  const counted = row.state?.amount ?? 0;
-  return counted > 0 && !row.isLow ? THERE : amount({ level: "full" });
-}
+};
 
 /** The row as the database will have it after set_stock(), so the screen can show it at once and Undo knows what to expect. */
 export function afterSet(
-  { state }: StockRow,
+  { state, food }: StockRow,
   a: StockAmount,
   now: string,
 ): StockState {
   const says = a.amount !== null || a.level !== null;
-  const known =
+  const isKnown =
     state !== null &&
-    ((state.amount !== null && state.amount > 0) || state.level !== null);
-  if (!says && known)
+    ((state.amount !== null && state.amount > 0) || state.level !== null) &&
+    // A guess that meals used up, and there it is.
+    !(state.at_least_g !== null && state.at_least_g <= 0);
+  if (!says && isKnown)
     return { ...state, needs_check: false, last_seen_at: now };
+  const pack_g = a.packG ?? state?.pack_g ?? null;
+  const pack = says ? null : (pack_g ?? food.packG);
   return {
-    amount: a.amount,
-    unit: a.unit,
+    amount: pack ?? a.amount,
+    unit: pack === null ? a.unit : "g",
     level: a.level,
-    pack_g: a.packG ?? state?.pack_g ?? null,
-    is_rough: a.isRough,
-    at_least_g: null,
+    pack_g,
+    is_rough: pack === null ? a.isRough : true,
+    at_least_g: pack === null ? null : Math.round(pack * 5) / 10,
     needs_check: false,
     last_seen_at: now,
     counted_at: now,
