@@ -167,6 +167,29 @@ describe("amounts that the source does not say", () => {
       ["salt", 0.25, "tsp", "line", "1/4 tsp salt"],
     ]);
   });
+  test("a pinch of something new is no question, whatever it may weigh", () => {
+    const pinch = { quantity: 1, unit: "pinch" as const };
+    const review = reviewDraft(
+      draft([
+        row("salt", {
+          ...pinch,
+          originalText: "szczypta soli",
+          gramsPerUnitEstimate: 0.3,
+        }),
+        row("sumac", {
+          ...pinch,
+          originalText: "pinch of sumac",
+          gramsPerUnitEstimate: 0.4,
+        }),
+      ]),
+      own(),
+      { from: "photo" },
+    );
+    expect(shown(review)).toEqual([
+      ["salt", 1, "pinch", "none", "szczypta soli"],
+      ["sumac", 1, "pinch", "none", "pinch of sumac"],
+    ]);
+  });
   test("a guessed weight does not matter for a food that is known", () => {
     const onion = {
       ...saved("Onions"),
