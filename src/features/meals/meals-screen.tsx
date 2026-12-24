@@ -15,6 +15,7 @@ import { useHour } from "@/lib/use-today";
 import { Page } from "@/ui/page";
 import { Row } from "@/ui/row";
 import { ChangeMealSheet, type MealAt } from "./change-meal";
+import { DayName, SlotName } from "./day-name";
 import {
   allOfToday,
   comingDays,
@@ -57,9 +58,8 @@ export function MealsScreen() {
   const planDays =
     situation.meals.length > 0 ? "Plan more days" : "Plan some days";
   const changeDinner = () => open(today, { slot: "dinner", meal: dinner });
-  const row = (date: string, row: DayRow, isFirst: boolean, isOver = false) => (
+  const row = (date: string, row: DayRow, isOver = false) => (
     <MealRow
-      left={!isFirst ? null : date === today ? "Today" : shortDay(date)}
       day={date === today ? "Today" : longDay(date)}
       row={row}
       isOver={isOver}
@@ -78,14 +78,14 @@ export function MealsScreen() {
         className={`day wrap-break-word ${onPhone.length > 0 ? "" : "not-wide:hidden"}`}
         aria-label="Today"
       >
-        <DayName>Today</DayName>
+        <DayName isInTable>Today</DayName>
         {wholeToday.map(({ isOver, ...meal }) => (
           <div
             key={meal.slot}
             data-slot={meal.slot}
             className={onPhone.includes(meal.slot) ? "" : "not-wide:hidden"}
           >
-            {row(today, meal, meal.slot === onPhone[0], isOver)}
+            {row(today, meal, isOver)}
           </div>
         ))}
       </section>
@@ -99,10 +99,10 @@ export function MealsScreen() {
           className="day wrap-break-word"
           aria-label={longDay(date)}
         >
-          <DayName>{shortDay(date)}</DayName>
-          {rows.map((meal, i) => (
+          <DayName isInTable>{shortDay(date)}</DayName>
+          {rows.map((meal) => (
             <div key={meal.slot} data-slot={meal.slot}>
-              {row(date, meal, i === 0)}
+              {row(date, meal)}
             </div>
           ))}
         </section>
@@ -110,7 +110,10 @@ export function MealsScreen() {
         []
       ) : (
         <div key={date} className="day">
-          <DayName>{shortDay(date)}</DayName>
+          {/* On the phone the day stands in the row itself: there is only one. */}
+          <div className="not-wide:hidden">
+            <DayName isInTable>{shortDay(date)}</DayName>
+          </div>
           <div data-slot="breakfast">
             <Row
               left={shortDay(date)}
@@ -199,12 +202,6 @@ export function MealsScreen() {
   );
 }
 
-/** Above its column on a laptop. On the phone it stands on the left of the first meal. */
-const DayName = ({ children }: { children: ReactNode }) => (
-  <b className="not-wide:hidden" aria-hidden="true">
-    {children}
-  </b>
-);
 const Title = ({ children }: { children: ReactNode }) => <h1>{children}</h1>;
 const MainButton = "main mt-[18px]";
 
@@ -303,14 +300,12 @@ function NoDinner({
 }
 
 function MealRow({
-  left,
   day,
   row: { slot, meal },
   isOver,
   note,
   onOpen,
 }: {
-  left: string | null;
   day: string;
   row: DayRow;
   isOver: boolean;
@@ -324,8 +319,7 @@ function MealRow({
   const name = !meal ? "Nothing planned" : isOut ? EATING_OUT : nameOf(meal);
   return (
     <Row
-      left={left}
-      leftStrong
+      left={<SlotName slot={slot} />}
       strong={slot === "dinner" && meal !== null && !isOut}
       dim={!meal || isOut}
       note={

@@ -906,6 +906,12 @@ async function looksRight(page: Page) {
   await page.setViewportSize(size);
 }
 
+const SLOT_NAMES = {
+  breakfast: "Breakfast",
+  lunch: "Lunch",
+  dinner: "Dinner",
+} as const;
+
 test.describe("Meals", () => {
   test("shows tonight, the coming days and the way to the rest", async ({
     page,
@@ -922,10 +928,14 @@ test.describe("Meals", () => {
     for (let n = 1; n <= COMING; n++)
       for (const slot of SLOTS)
         await expect(rowOf(page, day(n), slot)).toHaveText(
-          (slot === "breakfast" ? `${shortDay(day(n))} ` : "") +
-            nameOf(await mealOn(day(n), slot)),
+          `${SLOT_NAMES[slot]} ${nameOf(await mealOn(day(n), slot))}`,
           SEEN,
         );
+    // Every day once, above its meals.
+    for (let n = 1; n <= COMING; n++)
+      await expect(
+        page.locator("main").getByText(shortDay(day(n)), { exact: true }),
+      ).toBeVisible();
     await expect(
       page.getByRole("button", { name: "Plan more days" }),
     ).toHaveText(`${shortDay(day(COMING + 1))}Plan more days`);
@@ -964,7 +974,10 @@ test.describe("Meals", () => {
     ];
     await page.clock.install({ time: todayAt(9, 58) });
     await page.goto(HOME);
-    await expect(rows).toHaveText([`Today ${breakfast}`, lunch], SEEN);
+    await expect(rows).toHaveText(
+      [`Breakfast ${breakfast}`, `Lunch ${lunch}`],
+      SEEN,
+    );
     // Between tonight and tomorrow, and the dinner is not in it.
     await expect(page.locator("main section").nth(0)).toContainText("Tonight");
     await expect(page.locator("main section").nth(1)).toContainText("Today");
@@ -977,10 +990,10 @@ test.describe("Meals", () => {
     await page.clock.pauseAt(todayAt(9, 59));
     await expect(rows).toHaveCount(2);
     await page.clock.runFor(61_000);
-    await expect(rows).toHaveText([`Today ${lunch}`], SEEN);
+    await expect(rows).toHaveText([`Lunch ${lunch}`], SEEN);
     await looksRight(page);
     await page.clock.pauseAt(todayAt(13, 59));
-    await expect(rows).toHaveText([`Today ${lunch}`], SEEN);
+    await expect(rows).toHaveText([`Lunch ${lunch}`], SEEN);
     await page.clock.runFor(61_000);
     await expect(block).toHaveCount(0);
     await expect(
@@ -1032,7 +1045,7 @@ test.describe("Meals", () => {
       .eq("id", (await mealOn(today, "lunch")).plan.id)
       .throwOnError();
     await page.reload();
-    await expect(row).toHaveText("TodayNothing planned");
+    await expect(row).toHaveText("Lunch Nothing planned", SEEN);
     await looksRight(page);
     await row.click();
     const next = await otherName(page);
@@ -1098,7 +1111,10 @@ test.describe("Meals", () => {
     await expect(dish(page, name)).toBeChecked();
     await sheet(page).getByRole("button", { name: "Done" }).click();
     await expect(sheet(page)).toHaveCount(0);
-    await expect(rowOf(page, day(1), "dinner")).toHaveText(name, SEEN);
+    await expect(rowOf(page, day(1), "dinner")).toHaveText(
+      `Dinner ${name}`,
+      SEEN,
+    );
   });
 
   test("the dishes wait until it is known what is at home, and then no row moves, also with long names", async ({
@@ -1964,7 +1980,7 @@ test.describe("a past meal nobody planned", () => {
     const others = await allMeals();
     await page.goto("/earlier");
     const lunch = row(page, day(-1), "lunch");
-    await expect(lunch).toHaveText("Nothing planned");
+    await expect(lunch).toHaveText("Lunch Nothing planned", SEEN);
     await expect(lunch).toHaveAttribute("data-dim", "true");
     await expect(page.getByText("Nothing planned")).toHaveCount(1);
     await looksRight(page);
@@ -2023,7 +2039,8 @@ test.describe("a past meal nobody planned", () => {
     await expect(toast(page)).toContainText(`${who} ate out`);
     await done(page);
     await expect(row(page, day(-2), "dinner")).toHaveText(
-      `${words}without ${who}`,
+      `Dinner ${words} without ${who}`,
+      SEEN,
     );
     expect((await mealOn(day(-2))).plan).toMatchObject({
       recipeId: null,
@@ -2034,7 +2051,10 @@ test.describe("a past meal nobody planned", () => {
     await dish(page, "Ate out").click();
     await expect(toast(page)).toContainText("Eating out");
     await done(page);
-    await expect(row(page, day(-2), "lunch")).toHaveText("Eating out");
+    await expect(row(page, day(-2), "lunch")).toHaveText(
+      "Lunch Eating out",
+      SEEN,
+    );
     expect(isEveryoneOut(await mealOn(day(-2), "lunch"))).toBe(true);
     await expect(page.getByText("Nothing planned")).toHaveCount(1);
     await looksRight(page);
@@ -2050,7 +2070,10 @@ test.describe("a past meal nobody planned", () => {
     await expect(row(page, today, "lunch")).toHaveCount(0);
     await page.clock.pauseAt(todayAt(13, 59));
     await page.clock.runFor(61_000);
-    await expect(row(page, today, "lunch")).toHaveText("Nothing planned");
+    await expect(row(page, today, "lunch")).toHaveText(
+      "Lunch Nothing planned",
+      SEEN,
+    );
     await expect(row(page, today, "dinner")).toHaveCount(0);
     await page.clock.resume();
 
@@ -2063,7 +2086,10 @@ test.describe("a past meal nobody planned", () => {
     await expect(toast(page)).toContainText("Not saved");
     await expect(dish(page, name)).not.toBeChecked();
     await done(page);
-    await expect(row(page, today, "lunch")).toHaveText("Nothing planned");
+    await expect(row(page, today, "lunch")).toHaveText(
+      "Lunch Nothing planned",
+      SEEN,
+    );
   });
 });
 

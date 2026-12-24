@@ -17,6 +17,9 @@ const TOP_LINE = [
   "Household",
 ];
 const nav = (page: Page) => page.getByRole("navigation", { name: "Main" });
+/** Where somebody can read exactly this. */
+const words = (page: Page, text: string) =>
+  page.getByText(text, { exact: true }).filter({ visible: true });
 const place = async (locator: Locator) => {
   const box = await locator.boundingBox();
   if (!box) throw new Error("It cannot be seen");
@@ -75,7 +78,10 @@ test("a narrow window is the phone's page: three tabs at the bottom, one column"
   await expect(nav(page).getByRole("link")).toHaveCount(3);
   expect((await place(nav(page))).bottom).toBe(800);
   await expect(page.getByRole("link", { name: "Earlier meals" })).toBeVisible();
-  await expect(page.getByText("breakfast", { exact: true })).toBeHidden();
+  // "Breakfast" stands beside each dish, and not once more for a whole line.
+  const breakfasts = page.getByRole("button", { name: /, breakfast: / });
+  await expect(breakfasts).toHaveCount(await words(page, "breakfast").count());
+  await expect(breakfasts.first()).toContainText("breakfast");
   await checkLook(page);
   await page.goto("/recipes");
   await expect(page.getByRole("link", { name: "Back" })).toBeVisible();
@@ -93,7 +99,8 @@ test("Meals: days are columns, and breakfast, lunch and dinner are lines", async
   const boxes = await Promise.all(
     Array.from({ length: count }, (_, i) => place(dinners.nth(i))),
   );
-  const label = await place(page.getByText("dinner", { exact: true }));
+  // Once for the whole line. place() refuses a second one.
+  const label = await place(words(page, "dinner"));
   for (const [i, box] of boxes.entries()) {
     expect(box.y).toBeCloseTo(label.y, 0);
     expect(box.x).toBeGreaterThan(boxes[i - 1]?.right ?? label.x);

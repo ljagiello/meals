@@ -9,6 +9,7 @@ import { useHour } from "@/lib/use-today";
 import { BackBar, Columns, Heading, Page } from "@/ui/page";
 import { Row } from "@/ui/row";
 import { ChangeMealSheet, type MealAt } from "./change-meal";
+import { DayName, SlotName } from "./day-name";
 import { earlierDays } from "./days";
 import { EatSheet } from "./eat-sheet";
 import { EATING_OUT, isEveryoneOut, nameOf } from "./meal";
@@ -65,7 +66,8 @@ export function EarlierScreen() {
             className="day wrap-break-word"
             aria-label={date === today ? "Today" : longDay(date)}
           >
-            {rows.map(({ slot, meal }, i) => {
+            <DayName>{date === today ? "Today" : shortDay(date)}</DayName>
+            {rows.map(({ slot, meal }) => {
               const isOut = meal !== null && isEveryoneOut(meal);
               const name = !meal
                 ? "Nothing planned"
@@ -77,8 +79,7 @@ export function EarlierScreen() {
               return (
                 <Row
                   key={slot}
-                  left={i === 0 ? day : null}
-                  leftStrong
+                  left={<SlotName slot={slot} />}
                   strong={slot === "dinner" && meal !== null && !isOut}
                   dim={!meal || isOut}
                   note={note ? <Remark>{note}</Remark> : undefined}
