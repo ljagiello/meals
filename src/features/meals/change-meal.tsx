@@ -3,7 +3,6 @@
 import type { Route } from "next";
 import { type RefObject, useRef, useState } from "react";
 import type { Slot } from "@/domain/drafts";
-import { stockRemark } from "@/features/recipes/stock-remark";
 import { addDays, type IsoDate } from "@/lib/dates";
 import { useHousehold } from "@/lib/household";
 import { AddField } from "@/ui/field";
@@ -396,9 +395,7 @@ const DishRow = ({
     aria-label={[name, left, under, note].filter(Boolean).join(", ")}
     onToggle={onToggle}
   >
-    {note ? (
-      <span className="note float-right pl-3.5">{stockRemark(note)}</span>
-    ) : null}
+    {note ? <span className="note float-right pl-3.5">{note}</span> : null}
     {name}
   </CheckRow>
 );

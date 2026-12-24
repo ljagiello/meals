@@ -1255,12 +1255,6 @@ test.describe("Meals", () => {
     for (const one of await sheet(page).locator(".under:visible").all())
       await expect(one).not.toHaveText("");
     expect(await remarksIn(page)).toHaveLength(5);
-    // "3 to buy" is as dark as the name, so that it is found without reading every row.
-    const color = (part: Locator) =>
-      part.evaluate((element) => getComputedStyle(element).color);
-    expect(await color(chosen.locator(".note *"))).toBe(
-      await color(chosen.locator(".what")),
-    );
     await done(page);
 
     await rowOf(page, day(1), "dinner").click();
