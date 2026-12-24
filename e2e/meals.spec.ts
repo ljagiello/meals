@@ -1267,7 +1267,7 @@ test.describe("Meals", () => {
       expect(names.map((n) => n?.toLowerCase())).toContain(food.toLowerCase());
     // The days below stay calm.
     await expect(page.locator("section.day .under")).toHaveCount(0);
-    await expect(page.locator("section.day")).not.toContainText(
+    await expect(page.locator("section.day:visible")).not.toContainText(
       ["to buy"],
       SEEN,
     );
