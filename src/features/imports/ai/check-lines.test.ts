@@ -272,6 +272,7 @@ test("what one of them can weigh", () => {
     ["tbsp", 8],
     ["can", 400],
     ["bunch", 60],
+    ["pinch", 0.3],
   ] as const)
     expect(saneWeight(unit, grams), `${grams} g per ${unit}`).toBe(grams);
   for (const [unit, grams] of [

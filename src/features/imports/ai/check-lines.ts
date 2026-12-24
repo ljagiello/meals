@@ -194,6 +194,7 @@ const ONE_WEIGHS: Partial<Record<Unit, [number, number]>> = {
   scoop: [1, 200],
   bunch: [2, 1000],
   handful: [1, 200],
+  pinch: [0.01, 3],
 };
 /** null = no guess, or one that cannot be true. Popped corn weighs 0.03 g per ml, honey 1.4. */
 export function saneWeight(unit: Unit, grams: number | null): number | null {
