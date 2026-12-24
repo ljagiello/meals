@@ -62,6 +62,10 @@ test("cans and loaves are counted", () => {
     ["1 can", "1 loaf"],
     ["2 cans", "2 loaves"],
   ]);
+  expect([countText(12, "can"), countText(12, "loaf")]).toEqual([
+    "12 cans",
+    "12 pk",
+  ]);
   expect(besideAmount("Canned black beans", "2 cans")).toBe("Black beans");
   expect(besideAmount("Canned black beans", "low")).toBe("Canned black beans");
 });

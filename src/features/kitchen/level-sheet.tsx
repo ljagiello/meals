@@ -57,7 +57,7 @@ export function LevelSheet({
         onSubmit={(typed) => {
           const amount = readAmount(typed, row);
           if (!amount)
-            return toast({ text: `Type it like "${choices[1]?.text}".` });
+            return toast({ text: `Type it like "${choices[0]?.text}".` });
           const now = {
             ...row,
             state: afterSet(row, amount, ""),

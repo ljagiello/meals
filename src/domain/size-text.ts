@@ -102,8 +102,9 @@ export function packWord(food: Omit<Sized, "packG">): PackWord | null {
     ? "loaf"
     : "pack";
 }
-/** "2 cans", "1 loaf", "½ pack". */
+/** "2 cans", "1 loaf", "½ pack". "10 loaves" is too long for the column. */
 export function countText(n: number, word: PackWord): string {
+  if (n > 9 && word !== "can") return `${n} pk`;
   const many = word === "loaf" ? "loaves" : `${word}s`;
   return `${withParts(n)} ${n > 1 ? many : word}`;
 }

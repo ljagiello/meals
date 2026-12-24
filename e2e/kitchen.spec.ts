@@ -166,7 +166,7 @@ test("nobody knows a pack: the row asks how much, and any amount can be typed", 
   const other = sheet.getByRole("textbox", { name: "Another amount" });
   await other.fill("some");
   await page.keyboard.press("Enter");
-  await expect(page.getByText('Type it like "2 lb".')).toBeVisible();
+  await expect(page.getByText('Type it like "3 lb".')).toBeVisible();
   await expect(sheet).toBeVisible();
   expect(await stockOf(id)).toMatchObject([{ amount: null }]);
 
