@@ -31,9 +31,9 @@ export function isOutAtHome(
 
 /**
  * Grams. Part of what the next days need is here, the rest has to be bought. Butter, soy sauce and peanut butter are nearly used up.
- * Jars nobody weighs have no amount: there is some. Without them, half of the first shopping list would be spices.
+ * The jars at the end are there so that the first shopping list is not full of spices.
  */
-const KITCHEN: [food: FoodKey, grams: number | null, location?: Location][] = [
+const KITCHEN: [food: FoodKey, grams: number, location?: Location][] = [
   ["eggs", 500],
   ["milk", 1000],
   ["greekYogurt", 450],
@@ -60,18 +60,18 @@ const KITCHEN: [food: FoodKey, grams: number | null, location?: Location][] = [
   ["oliveOil", 300],
   ["soySauce", 40],
   ["peanutButter", 50],
-  ["canolaOil", null],
-  ["mustard", null],
-  ["sugar", null],
-  ["honey", null],
-  ["bakingPowder", null],
-  ["salt", null],
-  ["blackPepper", null],
-  ["paprika", null],
-  ["cumin", null],
-  ["chiliPowder", null],
-  ["cinnamon", null],
-  ["thyme", null],
+  ["canolaOil", 700],
+  ["mustard", 170],
+  ["sugar", 900],
+  ["honey", 250],
+  ["bakingPowder", 120],
+  ["salt", 400],
+  ["blackPepper", 40],
+  ["paprika", 30],
+  ["cumin", 25],
+  ["chiliPowder", 50],
+  ["cinnamon", 30],
+  ["thyme", 10],
 ];
 export const homeKitchen = (idOf: (name: string) => string): Food["atHome"] =>
   KITCHEN.map(([food, grams, location = foodOf(food).location]) => [
