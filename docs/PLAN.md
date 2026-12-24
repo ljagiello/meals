@@ -171,7 +171,7 @@ This is the state after Lukasz had tried the first version ([`DECISIONS.md`](pla
 |---|---|
 | Built from nothing: a copy of the committed files, no database, then `pnpm install` and `pnpm demo` | Works, with food in all four shops |
 | Lint, types, production build | Clean. No secret key in the files that go to the browser |
-| Logic and components | 1,550 tests pass |
+| Logic and components | 1,551 tests pass |
 | Database functions and access rules, on Postgres 17 and 19 | 240 tests pass. For the changes of a meal, every rule was broken on purpose once, and the tests noticed each |
 | Screens on a phone-sized Chrome and at laptop size, two phones at once, who gets in; against the production build | All 299 tests pass in one run, on a copy of the committed files. At laptop size: every page in the top line, a dish and cooking at five widths from 960 to 1,920 px, and the main steps with mouse and keyboard. The laptop version was seen only by the lead who built it, and only in Chrome |
 | The phone after the laptop version was built | 16 pages of the old and the new version, compared as pictures at 390 and at 940 px: not one pixel differs. The markup below did change: words only a laptop shows are in the page too, hidden. Nine tests that read hidden words were corrected |
@@ -181,7 +181,7 @@ This is the state after Lukasz had tried the first version ([`DECISIONS.md`](pla
 | Portions, with the starter recipes and made-up targets, 300 random weeks | Calories in range on every day. Protein within 5 g on 97.7, 99.6 and 100 % of the days (adult 1, adult 2, teen) |
 | Look and wording, by a reviewer who had not built it | Three rounds with 15, 14 and 1 findings. All fixed except two small things left on purpose. The screens changed after that were looked at only by the people who built them and by the lead ([`DECISIONS.md`](plan/DECISIONS.md), point 53) |
 
-**With the real Claude, a first look on 24 December:** each kind of request once or a few times, with pictures drawn for it: a cookbook page, a Polish recipe in a handwriting font with an amount under a stain, a Polish label, a shelf. Everything was read correctly, and the amount under the stain was asked about each time. Searching, opening a result and writing a recipe worked too, in 4 to 12 seconds. The tests themselves go on using fixed sample answers. How well Claude reads your labels, your fridge and real handwriting, nobody knows yet.
+**With the real Claude, a first look on 24 December:** each kind of request once or a few times, with pictures drawn for it: a cookbook page, a Polish recipe in a handwriting font with an amount under a stain, a Polish label, a shelf. The amounts and foods were right, and the amount under the stain was asked about each time. Two small things showed up: a pinch of salt got a needless question, which is fixed, and a carton printed "12 eggs" came back as one carton without the 12, because a pack size can only be a weight or a volume. Searching, opening a result and writing a recipe worked too, in 4 to 12 seconds. The tests themselves go on using fixed sample answers. How well Claude reads your labels, your fridge and real handwriting, nobody knows yet.
 
 **Never tested:** a hosted Supabase project, real Google accounts, Vercel, Safari, a real iPhone with its camera and its photo format, VoiceOver, and the checks on GitHub. Nothing has been pushed. The steps in [`setup/README.md`](setup/README.md) say where each of these is looked at first.
 

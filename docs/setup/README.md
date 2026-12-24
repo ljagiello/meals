@@ -38,13 +38,15 @@ Two files help: [`owner-snippets.sql`](owner-snippets.sql) (snippets A to D) and
    |---|---|
    | `NEXT_PUBLIC_SUPABASE_URL` | `https://<ref>.supabase.co` |
    | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Supabase > Settings > API keys, the **publishable** one. Never the secret one |
+   | `ANTHROPIC_API_KEY` | The key for Claude from 1Password. Mark it as **Sensitive**. Without it, photos, the web search and typed meals don't work; everything can still be typed in |
    | `OPEN_FOOD_FACTS_CONTACT` | Optional, for barcodes: an email alias of your choice |
 
-10. **Required: a monthly budget for AI.** Buy AI Gateway credits. Then open AI Gateway > Budgets, choose **Projects**, and add a budget for this project, refreshed **monthly** ($20 is the suggestion). Leave Auto-reload off.
-    - **Why it is required:** the app has no limit per day. This budget is the only limit on what photos and recipe links can cost.
-    - **It must be a budget for the project (or the team).** The app calls the gateway without a key, and a budget for a key or a person doesn't count those calls.
-    - When it is used up, the gateway refuses, and everything can still be typed in. The last request may go slightly over ([Vercel](https://vercel.com/docs/ai-gateway/observability-and-spend/budgets)).
-    - **Check:** after the first photo, the amount spent beside the budget is no longer zero.
+10. **Required: a monthly limit for AI.** In the Claude Console, open [Spend limits](https://platform.claude.com/spending/spend-limits). Under **Workspace limits**, choose the workspace of the key and set a **Monthly spend limit** ($20 is the suggestion).
+    - **Why it is required:** the app has no limit per day. This is the only limit on what photos, recipes and searches can cost.
+    - **Better with a workspace of its own:** the limit then counts only this app, and the key can do nothing else. On the default workspace it might not count everything ([Anthropic](https://platform.claude.com/docs/en/manage-claude/workspaces)).
+    - When it is used up, Claude refuses, and everything can still be typed in.
+    - **Check:** after the first photo, the amount spent is no longer zero.
+    - If the key has an end date, note it: from that day on, photos stop working until Vercel has a new one.
 11. Add the domain `meals.jagiello.dev`, then create the CNAME that Vercel shows in Cloudflare, with the proxy **off**.
 
 ## First login
