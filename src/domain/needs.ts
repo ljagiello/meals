@@ -54,12 +54,11 @@ function stateOf(use: Use, rows: InStock[], before: number): FoodState {
   const low = rows.reduce((sum, r) => sum + (r.isStale ? 0 : r.lowG), 0);
   const isOpenEnded = rows.some(({ highG }) => highG === null);
   const high = rows.reduce((sum, { highG }) => sum + (highG ?? 0), 0);
-  const wanted = 0.95 * grams;
-  if (grams > 0 && !isOpenEnded && Math.max(0, high - taken) < wanted)
-    return "buy";
+  // 5% less will do, of everything together: the list counts the same way.
+  const wanted = 0.95 * (taken + grams);
+  if (grams > 0 && !isOpenEnded && high < wanted) return "buy";
   if (use.isStaple && there.every(({ isLow }) => isLow)) return "buy";
-  if (isUnsure || (grams > 0 && Math.max(0, low - taken) < wanted))
-    return "maybe";
+  if (isUnsure || (grams > 0 && low < wanted)) return "maybe";
   return there.every(({ isStale }) => isStale) ? "maybe" : "home";
 }
 
@@ -153,6 +152,7 @@ function shares(uses: Use[]): Map<string, number> {
   );
 }
 
+const isMeat = ({ aisle }: Use) => aisle === "meat_fish";
 /** "Ground beef, corn tortillas, cabbage": what somebody who does not know the dish wants to hear first. */
 export function madeOf(uses: Use[], count = 3): string {
   const share = shares(uses);
@@ -162,6 +162,8 @@ export function madeOf(uses: Use[], count = 3): string {
       (a, b) => (share.get(b.productId) ?? 0) - (share.get(a.productId) ?? 0),
     )
     .slice(0, count)
+    // Nobody calls it a dish of potatoes with salmon.
+    .toSorted((a, b) => Number(isMeat(b)) - Number(isMeat(a)))
     .map(({ name }) => name.replace(/^canned /i, ""));
   const text = names.join(", ").toLowerCase();
   return text.charAt(0).toUpperCase() + text.slice(1);

@@ -56,6 +56,7 @@ test("a food is at home if there is enough of it after the meals before", () => 
   expect(state(use("Rice", 300), [there("Rice", 500)], 300)).toBe("buy");
   expect(state(use("Rice", 300), [])).toBe("buy");
   expect(state(use("Rice", 300), [there("Rice", 0)])).toBe("buy");
+  expect(state(use("Rice", 300), [there("Rice", 575)], 300)).toBe("home");
   const twoPlaces = [there("Rice", 200), there("Rice", 100)];
   expect(state(use("Rice", 300), twoPlaces)).toBe("home");
 });
@@ -122,6 +123,11 @@ test("says what a dish is made of: the big things, no spices, nothing from the s
   expect(madeOf(tacos)).toBe("Ground beef, corn tortillas, black beans");
   expect(madeOf(tacos, 1)).toBe("Ground beef");
   expect(madeOf([])).toBe("");
+  const salmon = [
+    use("Potatoes", 1000, { kcal: 77, aisle: "produce" }),
+    use("Salmon fillet", 600, { kcal: 180, aisle: "meat_fish" }),
+  ];
+  expect(madeOf(salmon)).toBe("Salmon fillet, potatoes");
 });
 
 test("a dish can do without herbs and sides, not without its beef or its cumin", () => {

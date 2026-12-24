@@ -265,6 +265,20 @@ describe("what a dish needs: the app says the same as the list", () => {
       { amount: 400, is_rough: false },
       "missing",
     ],
+    [
+      "a little short of both",
+      300,
+      300,
+      { amount: 575, is_rough: false },
+      "have",
+    ],
+    [
+      "too short of both",
+      300,
+      300,
+      { amount: 565, is_rough: false },
+      "missing",
+    ],
     ["enough for both", 300, 300, { amount: 600, is_rough: false }, "have"],
     [
       "a guess that may do",
