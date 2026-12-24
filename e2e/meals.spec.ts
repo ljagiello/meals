@@ -828,6 +828,8 @@ const dish = (page: Page, name: string): Locator =>
   sheet(page).getByRole("radio", { name });
 const done = (page: Page) =>
   sheet(page).getByRole("button", { name: "Done" }).click();
+/** Only what this screen shows: what a dish is made of stands in the rows of the days too, but only a laptop shows it there. */
+const SEEN = { useInnerText: true };
 const rowOf = (page: Page, date: IsoDate, slot: Slot) =>
   page.getByRole("button", { name: `${longDay(date)}, ${slot}:` });
 const nameOfRecipe = (id: string | null) => {
@@ -920,8 +922,9 @@ test.describe("Meals", () => {
     for (let n = 1; n <= COMING; n++)
       for (const slot of SLOTS)
         await expect(rowOf(page, day(n), slot)).toHaveText(
-          (slot === "breakfast" ? shortDay(day(n)) : "") +
+          (slot === "breakfast" ? `${shortDay(day(n))} ` : "") +
             nameOf(await mealOn(day(n), slot)),
+          SEEN,
         );
     await expect(
       page.getByRole("button", { name: "Plan more days" }),
@@ -961,7 +964,7 @@ test.describe("Meals", () => {
     ];
     await page.clock.install({ time: todayAt(9, 58) });
     await page.goto(HOME);
-    await expect(rows).toHaveText([`Today${breakfast}`, lunch]);
+    await expect(rows).toHaveText([`Today ${breakfast}`, lunch], SEEN);
     // Between tonight and tomorrow, and the dinner is not in it.
     await expect(page.locator("main section").nth(0)).toContainText("Tonight");
     await expect(page.locator("main section").nth(1)).toContainText("Today");
@@ -974,13 +977,15 @@ test.describe("Meals", () => {
     await page.clock.pauseAt(todayAt(9, 59));
     await expect(rows).toHaveCount(2);
     await page.clock.runFor(61_000);
-    await expect(rows).toHaveText([`Today${lunch}`]);
+    await expect(rows).toHaveText([`Today ${lunch}`], SEEN);
     await looksRight(page);
     await page.clock.pauseAt(todayAt(13, 59));
-    await expect(rows).toHaveText([`Today${lunch}`]);
+    await expect(rows).toHaveText([`Today ${lunch}`], SEEN);
     await page.clock.runFor(61_000);
     await expect(block).toHaveCount(0);
-    await expect(page.locator("main").getByText("Today")).toHaveCount(0);
+    await expect(
+      page.locator("main").getByText("Today").filter({ visible: true }),
+    ).toHaveCount(0);
     await expect(page.locator("main h1")).toHaveText(
       nameOf(await mealOn(today)),
     );
@@ -1093,7 +1098,7 @@ test.describe("Meals", () => {
     await expect(dish(page, name)).toBeChecked();
     await sheet(page).getByRole("button", { name: "Done" }).click();
     await expect(sheet(page)).toHaveCount(0);
-    await expect(rowOf(page, day(1), "dinner")).toHaveText(name);
+    await expect(rowOf(page, day(1), "dinner")).toHaveText(name, SEEN);
   });
 
   test("the dishes wait until it is known what is at home, and then no row moves, also with long names", async ({
@@ -1262,7 +1267,10 @@ test.describe("Meals", () => {
       expect(names.map((n) => n?.toLowerCase())).toContain(food.toLowerCase());
     // The days below stay calm.
     await expect(page.locator("section.day .under")).toHaveCount(0);
-    await expect(page.locator("section.day")).not.toContainText(["to buy"]);
+    await expect(page.locator("section.day")).not.toContainText(
+      ["to buy"],
+      SEEN,
+    );
     await looksRight(page);
 
     // The sheet says the same about the same dish.
@@ -1637,7 +1645,7 @@ test("the name of a dish is never cut: beside a long remark it goes on in a seco
     for (const size of [SMALL, phone]) {
       await page.setViewportSize(size);
       const name = row.locator(".what");
-      await expect(name).toHaveText(LONG);
+      await expect(name).toHaveText(LONG, SEEN);
       expect(one(await name.boundingBox()).height).toBeGreaterThan(40);
       const cut = await page
         .locator("section.day .what")

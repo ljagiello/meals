@@ -469,7 +469,7 @@ test("words: saved recipes, the web, AI, or typed in", async ({ page }) => {
   await look(page, "ai-review");
   // Closed, so that nobody has to read it.
   await expect(page.getByText("Protein per serving")).toBeHidden();
-  await page.getByText("Nutrition", { exact: true }).click();
+  await page.locator("main").getByText("Nutrition", { exact: true }).click();
   await look(page, "ai-nutrition", { nutrition: true });
 
   // The sheet of the page that was left does not stand open.
@@ -634,7 +634,7 @@ test("a label of a food that has another name here", async ({
   await page.unroute("**/rpc/save_import");
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page).toHaveURL(new RegExp(`/home/${id}$`));
-  await page.getByText("Nutrition", { exact: true }).click();
+  await page.locator("main").getByText("Nutrition", { exact: true }).click();
   await expect(page.getByText(/^12 g/).first()).toBeVisible();
   const { data } = await db
     .from("products")

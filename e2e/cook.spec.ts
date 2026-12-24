@@ -511,7 +511,7 @@ test("the ingredients do not wait for what is at home, and no row moves when it 
   const places = () =>
     page
       .locator(
-        "main > .row, [aria-label=Ingredients] .row, [aria-label=Steps] .row",
+        ".beside > :first-child > .row, [aria-label=Ingredients] .row, [aria-label=Steps] .row",
       )
       .evaluateAll((all) =>
         all.map((one) => {
@@ -637,7 +637,7 @@ test("a dinner that is eaten needs nothing any more", async ({ page }) => {
     "1 glassAyranfor Teen",
   ]);
   // No empty line where the summary would stand.
-  await expect(page.locator("main > .row")).toHaveCount(0);
+  await expect(page.locator(".beside > :first-child > .row")).toHaveCount(0);
   await checkLook(page);
 });
 
@@ -658,7 +658,7 @@ test("leftovers: the page says where they come from, and of their food nothing i
     await expect(
       page.getByText(`25 minutes, for 3 on ${day(later)}`),
     ).toBeVisible();
-    await expect(page.locator("main > .row")).toHaveText(
+    await expect(page.locator(".beside > :first-child > .row")).toHaveText(
       `Leftovers from ${from}`,
     );
     // Only the glass beside them is not cooked yet.

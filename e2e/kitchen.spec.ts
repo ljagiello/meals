@@ -853,7 +853,7 @@ test("photos in a row: a failed one is sent again alone, the others survive a re
 }) => {
   await page.goto("/home/photos");
   const file = asFile(await photo(page));
-  const button = page.locator("label.main");
+  const button = page.locator("label.main:visible");
   await expect(button).toBeVisible();
   const place = await button.boundingBox();
   await page.setInputFiles(CAMERA, file);
