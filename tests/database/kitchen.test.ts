@@ -322,7 +322,15 @@ test("rows from before get an amount: what meals took since is known", async () 
   await put(rice, 1200, "freezer");
   await put(pork, null);
   await eat(pork, 511, meal, old.as);
+  /** What the plan may rely on. The conversion must not make anything look more certain. */
+  const certain = () =>
+    old.as(
+      `select product_id, location, low_g::float8 as low, high_g::float8 as high, is_low, is_stale from stock_amounts order by product_id, location`,
+    );
+  const before = await certain();
+  assert.equal(before.length, 4);
   await old.db.exec(readFileSync(new URL(THIS, SQL), "utf8"));
+  assert.deepEqual(await certain(), before);
   const now = (product: string, location?: string) =>
     row(product, location, old.as);
   assert.deepEqual(await now(rice), {

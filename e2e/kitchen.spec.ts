@@ -15,6 +15,7 @@ const test = signedInTest("kitchen");
 const MADE = [
   "Loquat juice",
   "Loquat kefir",
+  "Loquat parsley",
   "Smoked pike",
   "Baby sorrel",
   "Rabbit legs",
@@ -180,6 +181,37 @@ test("nobody knows a pack: the row asks how much, and any amount can be typed", 
   await expect
     .poll(() => stockOf(id))
     .toMatchObject([{ amount: null, at_least_g: null }]);
+});
+
+test("one what? A bunch of herbs has a word for it, on the list and on its own page", async ({
+  page,
+}) => {
+  const id = randomUUID();
+  const name = "Loquat parsley";
+  await db
+    .rpc("save_product", {
+      p: productJson({
+        ...newFood({ id, name, aisle: "produce", packG: 60 }),
+        pieceG: 60,
+      }),
+    })
+    .throwOnError();
+  await db
+    .rpc("set_stock", { p: [{ product_id: id, location: "fridge" }] })
+    .throwOnError();
+  await page.goto("/home");
+  const row = page.getByRole("button", { name: /loquat parsley/i });
+  await expect(row).toHaveText("1 bunchLoquat parsley");
+  await row.click();
+  await page.getByRole("radio", { name: "2 bunches" }).click();
+  await expect(page.getByText("Loquat parsley: 2 bunches")).toBeVisible();
+  await expect(row).toHaveText("2bunches of loquat parsley");
+  await expect.poll(() => stockOf(id)).toMatchObject([{ amount: 120 }]);
+  await page.goto(`/home/${id}`);
+  await expect(
+    page.getByRole("button", { name: /in the fridge/ }),
+  ).toContainText("2bunches in the fridge");
+  await checkLook(page);
 });
 
 test("no row moves while the sheet is open", async ({ page }) => {

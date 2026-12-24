@@ -6,7 +6,7 @@ import { AddField } from "@/ui/field";
 import { CheckRow, Choices } from "@/ui/row";
 import { Sheet } from "@/ui/sheet";
 import { useToast } from "@/ui/toast";
-import { amountText, choicesFor, nameText, readAmount } from "./amounts";
+import { amountText, choicesFor, readAmount } from "./amounts";
 import { afterSet, type StockRow } from "./stock";
 import { useSetStock } from "./use-stock";
 
@@ -63,7 +63,7 @@ export function LevelSheet({
             state: afterSet(row, amount, ""),
             isLow: false,
           };
-          say(amount, `${nameText(now)}: ${amountText(now) || "gone"}`);
+          say(amount, `${name}: ${amountText(now) || "gone"}`);
         }}
       />
       {link ? (

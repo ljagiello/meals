@@ -134,7 +134,7 @@ Three tabs: Meals, Shopping, At home. Tonight and the next days share the Meals 
 - Food that is not in the photos stays as it was. Missing nutrition is not mentioned.
 
 **How much there is (owner)**
-- "Whole milk" says nothing, so every row says how much, in the words of Shopping: "½ gal", "1.5 lb", "2 cans" beside "Black beans", "1 loaf". Only things that are counted have a bare number: "12" and "Eggs", "3" and "Lemons".
+- "Whole milk" says nothing, so every row says how much, in the words of Shopping: "½ gal", "1.5 lb", "2 cans" beside "Black beans", "1 loaf". Only things that are counted one by one have a bare number: "12" and "Eggs", "3" and "Lemons". Of the others it says one what: "1 bunch" and "Cilantro", "1 head" and "Garlic". "2 bunches" is too long for the column and reads as in a recipe, "2" and "bunches of cilantro".
 - Whoever says "it is there" without an amount means one usual pack. That is a guess: planning and shopping rely on half of it. If nobody knows a pack either, the row asks "How much?" on the right.
 - Meals take from it. What is left never goes below zero, and if they needed more than there can be, the row says "low" and, from the day after somebody last saw it, asks "Still there?".
 - A tap on a row asks with real amounts, at most five, made from the pack or the piece: milk "1 gal, ½ gal, ¼ gal, Almost none, Gone", eggs "24, 12, 6, 2, Gone", meat in pounds. Today's amount is among them and checked. "Another amount" takes "1.5 lb", "500 g" or "2 cans". One tap answers, with Undo, and no row moves while the sheet is open.

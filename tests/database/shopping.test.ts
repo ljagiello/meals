@@ -324,6 +324,24 @@ describe("what a dish needs: the app says the same as the list", () => {
       );
     });
 
+  test("nobody counted, and a meal took some of it", async () => {
+    await plan("dinner", [[chicken, 200]]);
+    await as("select set_stock($1)", [
+      { product_id: chicken, location: "fridge" },
+    ]);
+    assert.deepEqual(
+      [await inTheDatabase(chicken), await inTheApp(chicken)],
+      ["have", "have"],
+    );
+    // 400 g may be left, but only 150 g of them are sure.
+    await as("select private.change_stock($1, 'fridge', -100, true)", chicken);
+    assert.equal((await stock(chicken))?.amount, 400);
+    assert.deepEqual(
+      [await inTheDatabase(chicken), await inTheApp(chicken)],
+      ["check", "check"],
+    );
+  });
+
   test("a guess that the meals used up", async () => {
     await plan("dinner", [[chicken, 100]]);
     await as("select set_stock($1)", [

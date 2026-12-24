@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { FOOD_KEYS, starterProduct } from "@/content/starter";
 import { StockAmount } from "@/domain/drafts";
-import { amountText, choicesFor, nameText, readAmount } from "./amounts";
+import { amountText, choicesFor, readAmount, rowText } from "./amounts";
 import { afterSet, type StockRow, type StockState, THERE } from "./stock";
 
 const row = (
@@ -82,7 +82,7 @@ describe("the left column", () => {
   ])("%s", (text, food) => expect(amountText(food)).toBe(text));
   test("nobody counts bay leaves", () => {
     const leaves = row("Bay leaves", { packG: 5, pieceG: 0.2 }, g(5));
-    expect(amountText(leaves)).toBe("1 oz");
+    expect(amountText(leaves)).toBe("1 pack");
   });
 });
 
@@ -96,7 +96,14 @@ test("the name fits the number beside it", () => {
       row("Canned black beans", BEANS, { level: "low" }),
       row("Mushrooms", {}, { amount: 1, unit: "pack" }),
       row("Chives", { pieceG: 20, packG: 20 }, { amount: 1, unit: "piece" }),
-    ].map((food) => `${amountText(food)} ${nameText(food)}`.trim()),
+      row("Cilantro", { pieceG: 60, packG: 60 }, g(120)),
+      row("Celery", { pieceG: 454, packG: 454 }, { level: "half" }),
+      row("Garlic", { pieceG: 50, packG: 50 }, g(50)),
+      row("Green cabbage", { pieceG: 1068 }, { amount: 2, unit: "piece" }),
+      row("Ginger", { pieceG: 60, packG: 60 }, g(60)),
+      row("Extra firm tofu", { pieceG: 397, packG: 397 }, g(397)),
+      row("Rye bread", BREAD, g(908)),
+    ].map((food) => `${rowText(food).amount} ${rowText(food).name}`.trim()),
   ).toEqual([
     "1 Lemon",
     "2 Lemons",
@@ -104,7 +111,15 @@ test("the name fits the number beside it", () => {
     "1 can Black beans",
     "low Canned black beans",
     "1 pack Mushrooms",
-    "1 Chives",
+    "1 bunch Chives",
+    // Two do not fit the column. A recipe says it like this, too.
+    "2 bunches of cilantro",
+    "½ bunch of celery",
+    "1 head Garlic",
+    "2 heads Green cabbage",
+    "1 piece Ginger",
+    "1 pack Extra firm tofu",
+    "2 loaves Rye bread",
   ]);
 });
 
@@ -130,6 +145,14 @@ describe("the sheet", () => {
     [row("Eggs", EGGS, g(1500)), "[30], 24, 12, 6, Gone"],
     [row("Lemons", LEMONS, g(180)), "4, [3], 2, 1, Gone"],
     [row("Beans", BEANS, g(850)), "4 cans, 3 cans, [2 cans], 1 can, Gone"],
+    [
+      row("Cilantro", { pieceG: 60, packG: 60 }, g(60)),
+      "2 bunches, [1 bunch], ½ bunch, Almost none, Gone",
+    ],
+    [
+      row("Green cabbage", { pieceG: 1068 }),
+      "2 heads, 1 head, ½ head, Almost none, Gone",
+    ],
     [row("Rye bread", BREAD), "2 loaves, 1 loaf, ½ loaf, Almost none, Gone"],
     [row("Pork", PORK), "3 lb, 2 lb, 1 lb, 8 oz, Gone"],
     [row("Pork", PORK, g(680)), "2 lb, [1.5 lb], 1 lb, 8 oz, Gone"],
@@ -217,6 +240,15 @@ describe("typed", () => {
     ["2 cans black beans", row("Canned black beans", BEANS), "2 cans"],
     ["3", row("Canned black beans", BEANS), "3 cans"],
     ["2 jars", row("Kimchi"), "2 packs"],
+    ["2 bunches", row("Cilantro", { pieceG: 60, packG: 60 }), "2 bunches"],
+    ["2 heads", row("Green cabbage", { pieceG: 1068 }), "2 heads"],
+    ["half", row("Garlic", { pieceG: 50, packG: 50 }), null],
+    ["1", row("Garlic", { pieceG: 50, packG: 50 }), "1 head"],
+    [
+      "2 pieces of ginger",
+      row("Ginger", { pieceG: 60, packG: 60 }),
+      "2 pieces",
+    ],
     ["6", row("Eggs", EGGS), "6"],
     ["a dozen", row("Eggs", EGGS), "12"],
     ["2 dozen eggs", row("Eggs", EGGS), "24"],

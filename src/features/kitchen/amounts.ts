@@ -2,12 +2,14 @@
 import { StockAmount } from "@/domain/drafts";
 import { toGrams } from "@/domain/normalize";
 import {
-  besideAmount,
   countText,
   densityOf,
+  inRow,
   isSoldByVolume,
   ML,
+  type PackWord,
   packWord,
+  pieceWord,
   sizeText,
 } from "@/domain/size-text";
 import { NUMBER, nameOfOne, parseNumber, unitOf } from "@/domain/step-text";
@@ -20,12 +22,6 @@ const sized = (food: FoodInfo) => ({ ...food, label: food.name });
 /** The size of one pack: of this one, or the usual one. */
 export const packOf = ({ food, state }: StockRow): number | null =>
   state?.pack_g ?? food.packG;
-
-/** Eggs, lemons and bagels have a number. Bay leaves do not: nobody counts them. */
-const pieceOf = ({ food, state }: StockRow): number | null =>
-  food.pieceG !== null && (food.pieceG >= 5 || state?.unit === "piece")
-    ? food.pieceG
-    : null;
 
 /** null = there is no telling. */
 function gramsOf(row: StockRow): number | null {
@@ -50,37 +46,62 @@ const isUsedUp = (row: StockRow): boolean => {
   );
 };
 
+/** Lemons are counted, cans and bunches have a word for one of them, and milk has a size. */
 type Kind = "pieces" | "packs" | "size";
-/** How this food is counted, and how much of it there is, counted like that. */
-function measured(row: StockRow): { kind: Kind; n: number | null } {
+type Measured = {
+  kind: Kind;
+  /** How much there is, counted like that. */
+  n: number | null;
+  /** What one of them is called. null = nobody knows more than "a pack". */
+  word: PackWord | null;
+  /** Its grams. */
+  each: number | null;
+};
+function measured(row: StockRow): Measured {
   const { food, state } = row;
-  const grams = gramsOf(row);
+  const { pieceG } = food;
   const packG = packOf(row);
-  const pieceG = pieceOf(row);
-  if (state?.unit === "piece") return { kind: "pieces", n: state.amount };
-  const word = packWord(sized(food));
-  // A loaf is a pack and a piece of bread.
-  if (pieceG !== null && !(word && pieceG === packG))
-    return { kind: "pieces", n: grams === null ? null : grams / pieceG };
-  if (packG !== null)
-    return word
-      ? { kind: "packs", n: grams === null ? null : grams / packG }
-      : { kind: "size", n: grams };
-  // Nobody knows the size of a pack. "½ pack" is all there is to say.
-  if (state?.unit === "pack") return { kind: "packs", n: state.amount };
-  if (state?.level === "full" || state?.level === "half")
-    return { kind: "packs", n: state.level === "full" ? 1 : 0.5 };
+  const grams = gramsOf(row);
+  const { amount = null, unit = null, level = null } = state ?? {};
+  // A head of garlic is a piece with a name. Eggs and lemons are only counted, and bay leaves not even that.
+  const pieceName = pieceWord(sized(food));
+  const isCounted = pieceG !== null && pieceG >= 5 && !pieceName;
+  if (isCounted || (unit === "piece" && !pieceName))
+    return {
+      kind: "pieces",
+      n: grams !== null && pieceG ? grams / pieceG : amount,
+      word: null,
+      each: pieceG,
+    };
+  const word =
+    packWord(sized(food)) ?? pieceName ?? (pieceG && packG ? "pack" : null);
+  const each = pieceName ? pieceG : packG;
+  // Without the size of a pack "½ pack" is all there is to say.
+  const said =
+    unit === "pack" || unit === "piece"
+      ? amount
+      : ({ full: 1, half: 0.5 }[level ?? ""] ?? null);
   const isWeighed =
     grams !== null ||
+    packG !== null ||
     isSoldByVolume(sized(food)) ||
     food.aisle === "meat_fish" ||
     food.aisle === "produce";
-  return { kind: isWeighed ? "size" : "packs", n: grams };
+  if (
+    (word && each !== null) ||
+    (grams === null && (word || said !== null || !isWeighed))
+  )
+    return {
+      kind: "packs",
+      n: grams !== null && each !== null ? grams / each : said,
+      word,
+      each,
+    };
+  return { kind: "size", n: grams, word: null, each: null };
 }
-function textOf(row: StockRow, kind: Kind, n: number): string {
-  const { food } = row;
+function textOf(row: StockRow, { kind, word }: Measured, n: number): string {
   if (kind === "size")
-    return sizeText({ ...sized(food), packG: packOf(row) }, n);
+    return sizeText({ ...sized(row.food), packG: packOf(row) }, n);
   // Rounded up like in Shopping.
   if (kind === "pieces")
     return n < 0.5 ? "low" : String(Math.max(1, Math.ceil(n - 0.05)));
@@ -88,7 +109,7 @@ function textOf(row: StockRow, kind: Kind, n: number): string {
     ? "low"
     : countText(
         n < 0.75 ? 0.5 : Math.round(n), // "1½ loaves" does not fit the column
-        packWord(sized(food)) ?? "pack",
+        word ?? "pack",
       );
 }
 
@@ -97,19 +118,16 @@ export function amountText(row: StockRow): string {
   const { state, isLow } = row;
   if (!state || state.amount === 0) return "";
   if (state.level === "low" || isUsedUp(row)) return "low";
-  const { kind, n } = measured(row);
-  if (n === null) return "";
-  return isLow && kind !== "pieces" ? "low" : textOf(row, kind, n);
+  const how = measured(row);
+  if (how.n === null) return "";
+  return isLow && how.kind !== "pieces" ? "low" : textOf(row, how, how.n);
 }
 
-/** The name beside the amount: "1" and "Lemon", "2" and "Lemons", "2 cans" and "Black beans". A bunch of chives is not one of them. */
-export function nameText(row: StockRow): string {
-  const { food } = row;
+/** One line of the list: "1" and "Lemon", "2" and "Lemons", "2 cans" and "Black beans", "2" and "bunches of cilantro". */
+export function rowText(row: StockRow): { amount: string; name: string } {
   const amount = amountText(row);
-  const isBunch = food.pieceG !== null && food.pieceG === food.packG;
-  return amount === "1" && !isBunch
-    ? nameOfOne(food.name)
-    : besideAmount(food.name, amount);
+  const { name } = row.food;
+  return inRow(amount, amount === "1" ? nameOfOne(name) : name);
 }
 
 /** The same for an amount that is not saved yet, in the review of the photos. */
@@ -134,7 +152,7 @@ export function wordsFor(
       counted_at: "",
     },
   };
-  return { amount: amountText(row), name: nameText(row) };
+  return rowText(row);
 }
 
 /* ---------- the sheet ---------- */
@@ -156,11 +174,10 @@ const NONE: Choice = {
 const GONE: Choice = { text: "Gone", amount: stock({ amount: 0, unit: "g" }) };
 
 /** What is usual for this food, most first. */
-function usual(row: StockRow, kind: Kind): number[] {
+function usual(row: StockRow, { kind, word, each }: Measured): number[] {
   const { food } = row;
   const packG = packOf(row);
   if (kind === "pieces") {
-    const each = food.pieceG ?? 0;
     const inPack = packG && each ? Math.round(packG / each) : 1;
     if (inPack > 1)
       return [
@@ -169,10 +186,9 @@ function usual(row: StockRow, kind: Kind): number[] {
         Math.ceil(inPack / 2),
         Math.max(1, Math.round(inPack / 6)),
       ];
-    return each >= 500 || packG === each ? [3, 2, 1] : [6, 4, 2, 1];
+    return each && each >= 500 ? [3, 2, 1] : [6, 4, 2, 1];
   }
-  if (kind === "packs")
-    return packWord(sized(food)) === "can" ? [4, 3, 2, 1] : [2, 1, 0.5];
+  if (kind === "packs") return word === "can" ? [4, 3, 2, 1] : [2, 1, 0.5];
   if (packG !== null) return [2 * packG, packG, packG / 2];
   if (isSoldByVolume(sized(food)))
     return [ML.gal, ML.gal / 2, ML.qt].map(
@@ -183,15 +199,14 @@ function usual(row: StockRow, kind: Kind): number[] {
     : [2 * LB, LB, LB / 2];
 }
 /** Pieces, cans and loaves are counted, the rest is looked at: a guess. */
-function saved(row: StockRow, kind: Kind, n: number): StockAmount {
+function saved({ kind, word, each }: Measured, n: number): StockAmount {
   if (kind === "pieces") return stock({ amount: n, unit: "piece" });
-  const isRough = kind === "size" || !packWord(sized(row.food)) || n < 1;
   if (kind === "size")
-    return stock({ amount: oneDecimal(n), unit: "g", isRough });
-  const packG = packOf(row);
-  return packG === null
+    return stock({ amount: oneDecimal(n), unit: "g", isRough: true });
+  const isRough = word === null || n < 1;
+  return each === null
     ? stock({ amount: n, unit: "pack", isRough })
-    : stock({ amount: oneDecimal(n * packG), unit: "g", isRough });
+    : stock({ amount: oneDecimal(n * each), unit: "g", isRough });
 }
 
 /** At most five answers, made from the pack or the piece, and the one that is true now. */
@@ -201,13 +216,14 @@ export function choicesFor(row: StockRow): {
   checked: string | null;
 } {
   const { state } = row;
-  const { kind, n } = measured(row);
+  const how = measured(row);
+  const { kind, n } = how;
   const now = amountText(row);
   const isLow = now === "low";
-  const sizes = usual(row, kind).map((size) => ({
+  const sizes = usual(row, how).map((size) => ({
     size,
-    text: textOf(row, kind, size),
-    amount: saved(row, kind, size),
+    text: textOf(row, how, size),
+    amount: saved(how, size),
   }));
   // Two, one and half a pack of 10 g are all "1 oz". Then one is meant.
   let shown = sizes.filter(
@@ -227,7 +243,7 @@ export function choicesFor(row: StockRow): {
               amount: state.amount,
               unit: StockAmount.shape.unit.parse(state.unit),
             }
-          : saved(row, kind, n)),
+          : saved(how, n)),
         isRough: kind === "size" ? (state?.is_rough ?? true) : false,
       }),
     };
@@ -260,7 +276,7 @@ const WORDS: [RegExp, "pack" | "piece" | "dozen" | keyof typeof ML][] = [
   [/^(qts?|quarts?)$/, "qt"],
   [/^(fl\.? ?oz|fluid ounces?)$/, "floz"],
   [
-    /^(packs?|packages?|packets?|pk|bags?|box(es)?|jars?|bottles?|cartons?|tubs?|cans?|tins?|loaf|loaves|bunch(es)?)$/,
+    /^(packs?|packages?|packets?|pk|bags?|box(es)?|jars?|bottles?|cartons?|tubs?|cans?|tins?|loaf|loaves|bunch(es)?|heads?)$/,
     "pack",
   ],
   [/^dozen$/, "dozen"],
@@ -294,28 +310,27 @@ export function readAmount(text: string, row: StockRow): StockAmount | null {
     g && g <= 100_000
       ? stock({ amount: Math.max(0.1, oneDecimal(g)), unit: "g" })
       : null;
-  const counted = (kind: Kind, count: number) =>
-    count <= 1000 ? { ...saved(row, kind, count), isRough: false } : null;
+  const how = measured(row);
+  const counted = (count: number, as = how) =>
+    count <= 1000 ? { ...saved(as, count), isRough: false } : null;
 
-  const { kind } = measured(row);
   if (isName(words))
-    return kind === "size" || (kind === "packs" && !packWord(sized(food)))
-      ? null // "2" of the milk: gallons or cartons?
-      : counted(kind, n);
+    return how.kind === "pieces" || how.word ? counted(n) : null; // "2" of the milk: gallons or cartons?
   const long = words.slice(0, 2).join(" ");
   const unit = /^(fl oz|fluid ounces?)$/.test(long) ? long : (words[0] ?? "");
   if (!isName(words.slice(unit === long && words.length > 1 ? 2 : 1)))
     return null;
   const density = densityOf(sized(food));
   const word = WORDS.find(([known]) => known.test(unit))?.[1];
-  if (word === "pack")
-    return packOf(row) === null
-      ? n <= 1000
-        ? stock({ amount: n, unit: "pack" })
-        : null
-      : grams(n * (packOf(row) ?? 0));
+  if (word === "pack") {
+    const each = packOf(row) ?? how.each;
+    return counted(n, { ...how, kind: "packs", each });
+  }
   if (word === "piece" || word === "dozen")
-    return counted("pieces", word === "dozen" ? 12 * n : n);
+    return counted(
+      word === "dozen" ? 12 * n : n,
+      how.kind === "packs" && how.word ? how : { ...how, kind: "pieces" },
+    );
   if (word) return grams(density && n * ML[word] * density);
   const known = unitOf(unit);
   if (!known) return null;

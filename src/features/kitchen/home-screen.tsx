@@ -8,7 +8,7 @@ import { useRefetchOnChange } from "@/lib/live-query";
 import { Heading, Page } from "@/ui/page";
 import { Row } from "@/ui/row";
 import { AddFood } from "./add-food";
-import { amountText, nameText } from "./amounts";
+import { rowText } from "./amounts";
 import { LevelSheet } from "./level-sheet";
 import { homeSections, type StockRow } from "./stock";
 import { useHeld, useSheet } from "./use-sheet";
@@ -45,7 +45,7 @@ export function HomeScreen() {
         <section className="section" key={name} aria-label={name}>
           <Heading>{name}</Heading>
           {lines.map(({ row, ask, note }) => {
-            const amount = amountText(row);
+            const { amount, name } = rowText(row);
             return (
               <Row
                 key={`${row.food.id} ${row.location}`}
@@ -56,7 +56,7 @@ export function HomeScreen() {
                 }
                 onClick={() => level.show(row)}
               >
-                {nameText(row)}
+                {name}
               </Row>
             );
           })}

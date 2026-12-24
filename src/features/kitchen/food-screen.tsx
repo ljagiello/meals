@@ -7,7 +7,7 @@ import { useRefetchOnChange } from "@/lib/live-query";
 import { BackBar, Page } from "@/ui/page";
 import { CheckRow, Choices, Row } from "@/ui/row";
 import { Sheet } from "@/ui/sheet";
-import { amountText } from "./amounts";
+import { amountText, rowText } from "./amounts";
 import { LevelSheet } from "./level-sheet";
 import { agoText, daysSince, isThere, PLACES, type StockRow } from "./stock";
 import { useHeld, useSheet } from "./use-sheet";
@@ -88,7 +88,9 @@ function Facts({ page }: { page: FoodPage }) {
       </div>
       <section className="section">
         {there.map((row) => {
-          const amount = amountText(row);
+          const { amount } = rowText(row);
+          // "2" and "bunches in the fridge", if "2 bunches" does not fit.
+          const word = amountText(row).slice(amount.length).trim();
           return (
             <Row
               key={row.location}
@@ -97,7 +99,8 @@ function Facts({ page }: { page: FoodPage }) {
               action={amount ? undefined : "How much?"}
               onClick={() => level.show(row)}
             >
-              In the {placeName(row.location)?.toLowerCase()}
+              {word ? `${word} in` : "In"} the{" "}
+              {placeName(row.location)?.toLowerCase()}
             </Row>
           );
         })}
