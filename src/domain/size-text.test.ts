@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { sizeText } from "./size-text";
+import { besideAmount, countText, packWord, sizeText } from "./size-text";
 
 const pork = {
   label: "Pork tenderloin",
@@ -19,7 +19,38 @@ test.each([
   ["10 lb", { ...pork, packG: 2268 }, 4536],
   ["4.25 lb", { ...pork, packG: 2268 }, 2000],
   ["½ gal", { ...milk, packG: 1950 }, 1950],
+  // The rest of a big one is said in quarters of a gallon.
+  ["¼ gal", { ...milk, packG: 1950 }, 975],
+  ["¾ gal", { ...milk, packG: 3900 }, 2900],
+  ["½ gal", { ...milk, packG: 1950 }, 1700],
+  ["12 fl oz", { ...milk, packG: 1950 }, 366],
   ["8 fl oz", milk, 245],
   // Its density is for cups in a recipe. The jar says ounces.
   ["13 oz", { ...milk, label: "Strawberry jam", packG: 370 }, 370],
 ])("%s", (text, food, g) => expect(sizeText(food, g)).toBe(text));
+
+test("cans and loaves are counted", () => {
+  const words = [
+    ["canned", "Canned tuna"],
+    ["bakery", "Rye bread"],
+    ["bakery", "Muffins"],
+    ["dry_goods", "Breadcrumbs"],
+  ].map(([aisle = "", label = ""]) =>
+    packWord({ aisle, label, densityGPerMl: null }),
+  );
+  expect(words).toEqual(["can", "loaf", "pack", null]);
+  // Broth stands next to the cans and comes in cartons.
+  expect(
+    packWord({ aisle: "canned", label: "Chicken broth", densityGPerMl: 1 }),
+  ).toBe(null);
+  expect(
+    [0.5, 1, 1.5, 2].map((n) => [countText(n, "can"), countText(n, "loaf")]),
+  ).toEqual([
+    ["½ can", "½ loaf"],
+    ["1 can", "1 loaf"],
+    ["1½ cans", "1½ loaves"],
+    ["2 cans", "2 loaves"],
+  ]);
+  expect(besideAmount("Canned black beans", "2 cans")).toBe("Black beans");
+  expect(besideAmount("Canned black beans", "low")).toBe("Canned black beans");
+});
