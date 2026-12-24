@@ -25,12 +25,12 @@ A private website where Lukasz and Ewa plan meals for themselves and Filip. What
 - Six colors, three text sizes, one font. They are in `src/app/globals.css`; every other color and size is switched off. Don't add any, and don't write hex values, `text-[..]` or arbitrary colors.
 - Build screens from `src/ui`: `Page`, `BackBar`, `Heading`, `End`, `Row`, `CheckRow`, `CheckName`, `Choices`, `Sheet`, `AddField`, `PhotoButton`, `ClosedSection`, `useToast`. Port the markup of the layout; don't design something new.
 - Every row hangs on one line: left when or how much, right what. Things of the same kind have the same size. No cards, badges, icons, shadows or extra boxes.
-- Few words. No explanations of buttons, no "are you sure?". A change applies at once and offers Undo.
+- Few words, but no open questions: always how much, what for, who, what is in it. No explanations of buttons, no "are you sure?". A change applies at once and offers Undo.
 - Everything that can be tapped is at least 44 px high.
 
 ## Words
 
-- "Protein", "kcal", "calories", "carbs", "fat", "target", "short" and "enough" appear only on the Nutrition page, in a label review and in a closed Nutrition section. No warnings, scores or badges about food anywhere.
+- "Protein", "kcal", "calories", "carbs", "fat", "target", "short" and "enough" appear only on the Nutrition page, in a label review, in "What each of you gets" at the end of a dish, and in a closed Nutrition section. No warnings, scores or badges about food anywhere.
 - US spelling. People are called by name, never by family role. Never write a town, an address or a location: this repo is public.
 - Seeds, tests and samples use "Adult 1", "Adult 2", "Teen" and round, made-up numbers.
 
@@ -41,6 +41,7 @@ A private website where Lukasz and Ewa plan meals for themselves and Filip. What
 - **Live screens** read and write with TanStack Query and the browser client (`@/lib/supabase/client`): query keys start with a `LiveKey`, mutations have a `mutationKey` that starts with the key and `scope: { id: key }`, `onSettled: useSettle(key)` (where people tap quickly `() => void settle()`, so that the next tap does not wait for the reload), an optimistic update, and `failureText()` for a failed write. No Server Actions there.
 - **Writes go through the database functions** with the JSON helpers in `src/domain/rpc.ts`. Table: `docs/plan/reports/data-model.md`, section 3. Pass the answer through `checkOutcome()`.
 - **One tap is one request.** Meals are changed only through `change_meal()` (`src/features/meals/changes.ts`): all steps are saved or none, and only if the meals it touches, those linked as leftovers included, are the ones the phone showed (`last_change`). Undo is such a change too. Only a typed meal sends a second one: the ordinary guess is saved at once, the closer one follows.
+- What a dish needs, what is at home and what an item is for: only `src/domain/needs.ts` and `useNeeds()`. Never work it out again.
 - `today` comes from `useHousehold()`, never from `new Date()`. Dates are `YYYY-MM-DD` strings (`@/lib/dates`).
 - On the server, the first line of every page is `requireMember()` (the signed-in layout does it), of every route handler `getMember()`.
 

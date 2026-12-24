@@ -107,6 +107,12 @@ isOneToOne: false
       foreignKeyName: "imports_product_id_fkey"
       columns: ["product_id"]
 isOneToOne: false
+      referencedRelation: "planned_uses"
+      referencedColumns: ["product_id"]
+    },{
+      foreignKeyName: "imports_product_id_fkey"
+      columns: ["product_id"]
+isOneToOne: false
       referencedRelation: "products"
       referencedColumns: ["id"]
     }
@@ -135,6 +141,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "intake_meals"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "intake_items_product_id_fkey"
+      columns: ["product_id"]
+isOneToOne: false
+      referencedRelation: "planned_uses"
+      referencedColumns: ["product_id"]
     },{
       foreignKeyName: "intake_items_product_id_fkey"
       columns: ["product_id"]
@@ -173,6 +185,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "planned_meals"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "intake_meals_planned_meal_id_fkey"
+      columns: ["planned_meal_id"]
+isOneToOne: false
+      referencedRelation: "planned_uses"
+      referencedColumns: ["planned_meal_id"]
     }
                   ]
                 },"planned_boosters": {
@@ -199,6 +217,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "planned_meal_eaters"
       referencedColumns: ["planned_meal_id","eater_id"]
+    },{
+      foreignKeyName: "planned_boosters_product_id_fkey"
+      columns: ["product_id"]
+isOneToOne: false
+      referencedRelation: "planned_uses"
+      referencedColumns: ["product_id"]
     },{
       foreignKeyName: "planned_boosters_product_id_fkey"
       columns: ["product_id"]
@@ -231,6 +255,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "planned_meals"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "planned_components_planned_meal_id_fkey"
+      columns: ["planned_meal_id"]
+isOneToOne: false
+      referencedRelation: "planned_uses"
+      referencedColumns: ["planned_meal_id"]
     },{
       foreignKeyName: "planned_components_recipe_component_id_fkey"
       columns: ["recipe_component_id"]
@@ -275,6 +305,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "planned_meals"
       referencedColumns: ["id","date","slot"]
+    },{
+      foreignKeyName: "planned_meal_eaters_planned_meal_id_date_slot_fkey"
+      columns: ["planned_meal_id","date","slot"]
+isOneToOne: false
+      referencedRelation: "planned_uses"
+      referencedColumns: ["planned_meal_id","date","slot"]
     }
                   ]
                 },"planned_meals": {
@@ -301,6 +337,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "planned_meals"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "planned_meals_leftover_of_fkey"
+      columns: ["leftover_of"]
+isOneToOne: false
+      referencedRelation: "planned_uses"
+      referencedColumns: ["planned_meal_id"]
     },{
       foreignKeyName: "planned_meals_recipe_id_fkey"
       columns: ["recipe_id"]
@@ -369,6 +411,12 @@ isOneToOne: false
       foreignKeyName: "product_aliases_product_id_fkey"
       columns: ["product_id"]
 isOneToOne: false
+      referencedRelation: "planned_uses"
+      referencedColumns: ["product_id"]
+    },{
+      foreignKeyName: "product_aliases_product_id_fkey"
+      columns: ["product_id"]
+isOneToOne: false
       referencedRelation: "products"
       referencedColumns: ["id"]
     }
@@ -395,6 +443,12 @@ isOneToOne: false
       foreignKeyName: "product_measures_product_id_fkey"
       columns: ["product_id"]
 isOneToOne: false
+      referencedRelation: "planned_uses"
+      referencedColumns: ["product_id"]
+    },{
+      foreignKeyName: "product_measures_product_id_fkey"
+      columns: ["product_id"]
+isOneToOne: false
       referencedRelation: "products"
       referencedColumns: ["id"]
     }
@@ -417,6 +471,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "households"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "product_stores_product_id_fkey"
+      columns: ["product_id"]
+isOneToOne: false
+      referencedRelation: "planned_uses"
+      referencedColumns: ["product_id"]
     },{
       foreignKeyName: "product_stores_product_id_fkey"
       columns: ["product_id"]
@@ -487,6 +547,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "households"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "reactions_product_id_fkey"
+      columns: ["product_id"]
+isOneToOne: false
+      referencedRelation: "planned_uses"
+      referencedColumns: ["product_id"]
     },{
       foreignKeyName: "reactions_product_id_fkey"
       columns: ["product_id"]
@@ -569,6 +635,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "households"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "recipe_ingredients_product_id_fkey"
+      columns: ["product_id"]
+isOneToOne: false
+      referencedRelation: "planned_uses"
+      referencedColumns: ["product_id"]
     },{
       foreignKeyName: "recipe_ingredients_product_id_fkey"
       columns: ["product_id"]
@@ -683,6 +755,12 @@ isOneToOne: false
       foreignKeyName: "shopping_items_product_id_fkey"
       columns: ["product_id"]
 isOneToOne: false
+      referencedRelation: "planned_uses"
+      referencedColumns: ["product_id"]
+    },{
+      foreignKeyName: "shopping_items_product_id_fkey"
+      columns: ["product_id"]
+isOneToOne: false
       referencedRelation: "products"
       referencedColumns: ["id"]
     },{
@@ -785,6 +863,12 @@ isOneToOne: false
       foreignKeyName: "stock_items_product_id_fkey"
       columns: ["product_id"]
 isOneToOne: false
+      referencedRelation: "planned_uses"
+      referencedColumns: ["product_id"]
+    },{
+      foreignKeyName: "stock_items_product_id_fkey"
+      columns: ["product_id"]
+isOneToOne: false
       referencedRelation: "products"
       referencedColumns: ["id"]
     }
@@ -819,6 +903,18 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "planned_meals"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "stock_uses_planned_meal_id_fkey"
+      columns: ["planned_meal_id"]
+isOneToOne: false
+      referencedRelation: "planned_uses"
+      referencedColumns: ["planned_meal_id"]
+    },{
+      foreignKeyName: "stock_uses_product_id_fkey"
+      columns: ["product_id"]
+isOneToOne: false
+      referencedRelation: "planned_uses"
+      referencedColumns: ["product_id"]
     },{
       foreignKeyName: "stock_uses_product_id_fkey"
       columns: ["product_id"]
@@ -902,6 +998,32 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"planned_uses": {
+                  Row: {
+                    "aisle": string,"date": string,"dish": string,"grams": number | null,"household_id": string,"is_open": boolean | null,"is_optional": boolean | null,"is_side": boolean | null,"is_staple": boolean,"kcal": number | null,"name": string,"planned_meal_id": string,"product_id": string,"recipe_id": string | null,"slot": string
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    {
+      foreignKeyName: "planned_meals_household_id_fkey"
+      columns: ["household_id"]
+isOneToOne: false
+      referencedRelation: "households"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "planned_meals_recipe_id_fkey"
+      columns: ["recipe_id"]
+isOneToOne: false
+      referencedRelation: "recipe_nutrition"
+      referencedColumns: ["recipe_id"]
+    },{
+      foreignKeyName: "planned_meals_recipe_id_fkey"
+      columns: ["recipe_id"]
+isOneToOne: false
+      referencedRelation: "recipes"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"recipe_nutrition": {
                   Row: {
                     "fat_g": number | null,"fiber_g": number | null,"fiber_partial": boolean | null,"household_id": string,"kcal": number | null,"last_cooked_on": string | null,"missing_count": number | null,"protein_g": number | null,"recipe_id": string,"total_carbs_g": number | null
@@ -938,6 +1060,12 @@ isOneToOne: false
       foreignKeyName: "shopping_items_product_id_fkey"
       columns: ["product_id"]
 isOneToOne: false
+      referencedRelation: "planned_uses"
+      referencedColumns: ["product_id"]
+    },{
+      foreignKeyName: "shopping_items_product_id_fkey"
+      columns: ["product_id"]
+isOneToOne: false
       referencedRelation: "products"
       referencedColumns: ["id"]
     }
@@ -954,6 +1082,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "households"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "stock_items_product_id_fkey"
+      columns: ["product_id"]
+isOneToOne: false
+      referencedRelation: "planned_uses"
+      referencedColumns: ["product_id"]
     },{
       foreignKeyName: "stock_items_product_id_fkey"
       columns: ["product_id"]

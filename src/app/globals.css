@@ -209,6 +209,16 @@
     white-space: normal;
     overflow-wrap: break-word;
   }
+  /* An inline block, because a line through a bought item must not go through what it is for. */
+  .row .under {
+    display: inline-block;
+    width: 100%;
+    vertical-align: top;
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 400;
+    color: var(--color-soft);
+  }
   /* As high as one line of text, so that a row with one line stays 44 px high. */
   .row[data-wrap] .check {
     margin: -2px 0;

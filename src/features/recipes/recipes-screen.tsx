@@ -2,6 +2,7 @@
 
 import type { Route } from "next";
 import { useState } from "react";
+import { madeOf } from "@/domain/needs";
 import { MEAL_TABLES } from "@/features/cook/planned-meal";
 import { AddRecipeField } from "@/features/imports/add-recipe-field";
 import { OpenImports } from "@/features/imports/open-imports";
@@ -9,6 +10,7 @@ import { useRefetchOnChange } from "@/lib/live-query";
 import { BackBar, Heading, Page } from "@/ui/page";
 import { Row } from "@/ui/row";
 import { NotLoaded } from "./not-loaded";
+import { homeRemark } from "./recipe-list";
 import { useRecipeList } from "./use-recipe-list";
 
 export function RecipesScreen() {
@@ -26,7 +28,8 @@ export function RecipesScreen() {
           key={row.id}
           href={`/recipes/${row.id}` as Route}
           left={row.minutes ? `${row.minutes} min` : ""}
-          note={row.allAtHome ? "all at home" : undefined}
+          under={madeOf(row.needs)}
+          note={homeRemark(row.needs)}
         >
           {row.name}
         </Row>

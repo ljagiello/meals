@@ -5,6 +5,11 @@ import { readdirSync, readFileSync } from "node:fs";
 import { before, beforeEach, describe, test } from "node:test";
 import { PGlite } from "pglite17";
 import { FOODS } from "../../src/content/foods.ts";
+import {
+  type InStock,
+  type MealUse,
+  needsByMeal,
+} from "../../src/domain/needs.ts";
 import { nameOfOne } from "../../src/domain/step-text.ts";
 
 const ME = randomUUID();
@@ -207,6 +212,95 @@ test("I already have this: an amount that is enough stays, however long ago it w
   await as("select answer_check($1, true, $2)", asked?.id, randomUUID());
   assert.deepEqual(await look(chicken), {});
   assert.deepEqual(await stock(chicken), { amount: 2000, unit: "g" });
+});
+
+/** The worst state of a food among the planned meals, as the app works it out from what the phone reads. */
+const inTheApp = async (food: string) => {
+  const uses = (await as(
+    `select planned_meal_id as "mealId", date::text as date, slot, dish, recipe_id as "recipeId", product_id as "productId", name, aisle,
+            kcal::float8 as kcal, grams::float8 as grams, is_open as "isOpen", is_staple as "isStaple", is_optional as "isOptional", is_side as "isSide"
+     from planned_uses`,
+  )) as MealUse[];
+  const there = (await as(
+    `select product_id as "productId", est_g::float8 as "estG", low_g::float8 as "lowG", high_g::float8 as "highG", is_low as "isLow", is_stale as "isStale"
+     from stock_amounts`,
+  )) as InStock[];
+  const states = [...needsByMeal(uses, there).byMeal.values()]
+    .flat()
+    .flatMap(({ productId, state }) => (productId === food ? [state] : []));
+  return states.includes("buy")
+    ? "missing"
+    : states.includes("maybe")
+      ? "check"
+      : states.length > 0
+        ? "have"
+        : undefined;
+};
+const inTheDatabase = async (food: string) =>
+  (
+    await as(
+      "select state from home_check($1::date[]) where product_id = $2",
+      [today],
+      food,
+    )
+  )[0]?.state;
+
+describe("what a dish needs: the app says the same as the list", () => {
+  type Stock = { amount?: number; level?: string; is_rough?: boolean };
+  const cases: [string, Amount, Amount | null, Stock | null, string][] = [
+    ["nothing there", 300, null, null, "missing"],
+    ["enough", 300, null, { amount: 300, is_rough: false }, "have"],
+    [
+      "enough for lunch only",
+      300,
+      300,
+      { amount: 400, is_rough: false },
+      "missing",
+    ],
+    ["enough for both", 300, 300, { amount: 600, is_rough: false }, "have"],
+    [
+      "a guess that may do",
+      300,
+      null,
+      { amount: 320, is_rough: true },
+      "check",
+    ],
+    [
+      "a guess that is too little",
+      300,
+      null,
+      { amount: 150, is_rough: true },
+      "missing",
+    ],
+    ["half a pack", 200, null, { level: "half" }, "check"],
+    ["used up", 300, null, { amount: 0 }, "missing"],
+    ["to taste, never written down", "to taste", null, null, "check"],
+    ["nobody knows how much, none there", "open", null, null, "missing"],
+  ];
+  for (const [name, dinner, lunch, there, state] of cases)
+    test(name, async () => {
+      await plan("dinner", [[chicken, dinner]]);
+      if (lunch !== null) await plan("lunch", [[chicken, lunch]]);
+      if (there)
+        await as("select set_stock($1)", [
+          {
+            product_id: chicken,
+            location: "fridge",
+            unit: there.amount === undefined ? null : "g",
+            ...there,
+          },
+        ]);
+      assert.deepEqual(
+        [await inTheDatabase(chicken), await inTheApp(chicken)],
+        [state, state],
+      );
+    });
+
+  test("a canceled meal takes nothing", async () => {
+    await plan("dinner", [[chicken, 300]]);
+    await as("update planned_meals set status = 'cancelled'");
+    assert.equal(await inTheApp(chicken), undefined);
+  });
 });
 
 describe("freeze the rest, and its Undo", () => {

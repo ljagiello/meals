@@ -1,14 +1,34 @@
 import { expect, test } from "vitest";
+import type { InStock, MealUse } from "@/domain/needs";
 import {
+  homeRemark,
+  type Line,
   type ListedRecipe,
   matching,
+  type RecipeRow,
   recipeRows,
-  type SoonMeal,
 } from "./recipe-list";
 
+const food = (productId: string, grams: number | null | "open") => ({
+  productId,
+  name: productId,
+  aisle: "other",
+  kcal: 100,
+  grams: grams === "open" ? null : grams,
+  isOpen: grams === "open",
+  isStaple: false,
+  isOptional: false,
+});
+type Takes = Record<string, number | null | "open">;
+const lines = (takes: Takes): Line[] =>
+  Object.entries(takes).map(([id, grams]) => ({
+    ...food(id, grams),
+    usableFraction: 1,
+    neverBuy: false,
+  }));
 const recipe = (
   id: string,
-  takes: Record<string, number | null | "open">,
+  takes: Takes,
   more: Partial<ListedRecipe> = {},
 ): ListedRecipe => ({
   id,
@@ -18,45 +38,51 @@ const recipe = (
   servings: 3,
   ratings: [],
   lastCookedOn: null,
-  parts: [
-    {
-      id: `${id}-part`,
-      takes: Object.entries(takes).map(([productId, grams]) => ({
-        productId,
-        grams: grams === "open" ? null : grams,
-        isOpen: grams === "open",
-        usableFraction: 1,
-        neverBuy: false,
-        optional: false,
-      })),
-    },
-  ],
+  lines: lines(takes),
   ...more,
 });
 const meal = (
   date: string,
   recipeId: string,
-  factor = 1,
-  slot: SoonMeal["slot"] = "dinner",
-): SoonMeal => ({
-  date,
-  slot,
-  recipeId,
-  factors: new Map([[`${recipeId}-part`, factor]]),
-});
-const there = (productId: string, lowG: number, isStale = false) => ({
+  takes: Takes = { rice: 300 },
+  slot: MealUse["slot"] = "dinner",
+): MealUse[] =>
+  Object.entries(takes).map(([id, grams]) => ({
+    ...food(id, grams),
+    isSide: false,
+    mealId: `${date} ${slot}`,
+    date,
+    slot,
+    dish: recipeId,
+    recipeId,
+  }));
+const there = (productId: string, grams: number, isStale = false): InStock => ({
   productId,
-  lowG,
+  estG: grams,
+  lowG: grams,
+  highG: grams,
+  isLow: false,
   isStale,
 });
 const rows = (
   recipes: ListedRecipe[],
-  soon: SoonMeal[] = [],
-  stock: ReturnType<typeof there>[] = [],
-) => recipeRows({ recipes, soon, stock, today: "2026-12-22", people: 3 });
+  planned: MealUse[][] = [],
+  stock: InStock[] = [],
+  insteadOf: string | null = null,
+) =>
+  recipeRows({
+    recipes,
+    planned: planned.flat(),
+    stock,
+    today: "2026-12-22",
+    people: 3,
+    insteadOf,
+  });
 const ids = (list: { id: string }[]) => list.map(({ id }) => id);
-const atHome = (list: { id: string; allAtHome: boolean }[]) =>
-  ids(list.filter(({ allAtHome }) => allAtHome));
+const remarks = (list: RecipeRow[]) =>
+  Object.fromEntries(list.map(({ id, needs }) => [id, homeRemark(needs)]));
+const atHome = (list: RecipeRow[]) =>
+  ids(list.filter(({ needs }) => homeRemark(needs) === "all at home"));
 
 test("planned soon first, in the order of the meals, then liked and not had lately", () => {
   const list = rows(
@@ -73,7 +99,7 @@ test("planned soon first, in the order of the meals, then liked and not had late
       meal("2026-12-25", "friday"),
       meal("2026-12-22", "tonight"),
       meal("2026-12-26", "tonight"),
-      meal("2026-12-22", "lunch", 1, "lunch"),
+      meal("2026-12-22", "lunch", { rice: 300 }, "lunch"),
       meal("2026-12-23", "archived"),
     ],
   );
@@ -114,7 +140,10 @@ test("food that an earlier meal takes is not at home for the next one", () => {
     "friday",
   ]);
   expect(atHome(rows(recipes, soon, [there("rice", 900)]))).toHaveLength(3);
-  const bigger = [meal("2026-12-22", "tonight", 2), ...soon.slice(1)];
+  const bigger = [
+    meal("2026-12-22", "tonight", { rice: 600 }),
+    ...soon.slice(1),
+  ];
   expect(atHome(rows(recipes, bigger, [there("rice", 500)]))).toEqual([]);
 });
 
@@ -129,9 +158,24 @@ test("while nobody knows how much a dish takes, it is not all at home, nor is a 
     "chicken",
     "salted",
   ]);
-  expect(atHome(rows(recipes, [meal("2026-12-22", "asks")], stock))).toEqual([
-    "salted",
-  ]);
+  const asked = meal("2026-12-22", "asks", { rice: 300, chicken: "open" });
+  expect(atHome(rows(recipes, [asked], stock))).toEqual(["salted"]);
+});
+
+test("says how many foods to buy, and a dish that takes the place of another one gets its food", () => {
+  const recipes = [
+    recipe("tonight", { rice: 300, beef: 500 }),
+    recipe("fried rice", { rice: 300, eggs: 200 }),
+  ];
+  const planned = [meal("2026-12-22", "tonight", { rice: 300, beef: 500 })];
+  const stock = [there("rice", 300), there("eggs", 600)];
+  expect(remarks(rows(recipes, planned, stock))).toEqual({
+    tonight: "1 to buy",
+    "fried rice": "1 to buy",
+  });
+  expect(
+    remarks(rows(recipes, planned, stock, "2026-12-22 dinner")),
+  ).toMatchObject({ "fried rice": "all at home" });
 });
 
 test("typing finds a recipe by any word of either name", () => {

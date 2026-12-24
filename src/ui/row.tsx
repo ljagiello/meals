@@ -6,7 +6,9 @@ type RowContent = {
   /** When or how much. Always present, also when empty, so the names line up. */
   left?: ReactNode;
   children: ReactNode;
-  /** One small remark on the right: "Ewa out", "all at home". */
+  /** One small line below the name: what a dish is made of, which meals an item is for. */
+  under?: ReactNode;
+  /** One small remark on the right: "without Ewa", "all at home". */
   note?: ReactNode;
   /** What a tap does, as a green word on the right: "Buy", "Move". */
   action?: ReactNode;
@@ -24,12 +26,25 @@ type RowProps = RowContent & {
   "aria-label"?: string;
 };
 
-const Content = ({ left, leftStrong, children, note, action }: RowContent) => (
+const Under = ({ children }: { children: ReactNode }) =>
+  children ? <span className="under">{children}</span> : null;
+
+const Content = ({
+  left,
+  leftStrong,
+  children,
+  under,
+  note,
+  action,
+}: RowContent) => (
   <>
     <span className="left" data-strong={leftStrong || undefined}>
       {left}
     </span>
-    <span className="what">{children}</span>
+    <span className="what">
+      {children}
+      <Under>{under}</Under>
+    </span>
     {note ? <span className="note">{note}</span> : null}
     {action ? <span className="do">{action}</span> : null}
   </>
@@ -81,6 +96,7 @@ export function CheckRow({
   onToggle,
   role = "checkbox",
   left,
+  under,
   note,
   children,
   "aria-label": label,
@@ -89,6 +105,7 @@ export function CheckRow({
   onToggle: () => void;
   role?: "checkbox" | "radio";
   left?: ReactNode;
+  under?: ReactNode;
   note?: ReactNode;
   children: ReactNode;
   "aria-label"?: string;
@@ -105,7 +122,10 @@ export function CheckRow({
       onClick={onToggle}
     >
       <span className="left">{left}</span>
-      <span className="what">{children}</span>
+      <span className="what">
+        {children}
+        <Under>{under}</Under>
+      </span>
       {note ? <span className="note">{note}</span> : null}
       <Tick />
     </button>

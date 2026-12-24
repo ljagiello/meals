@@ -1,15 +1,20 @@
-// The list of recipes: in which order, and which of them need no shopping. Pure.
-import { SLOTS, type Slot } from "@/domain/drafts";
+// The list of recipes: in which order, what each is made of and what has to be bought for it. Pure.
 import {
-  type Amounts,
-  addTo,
-  amountsOf,
+  type InStock,
   isAllAtHome,
-  type Stock,
-  surelyThere,
-  type Takes,
-} from "./at-home";
+  type MealUse,
+  type Need,
+  needsByMeal,
+  needsOfDish,
+  toBuy,
+  type Use,
+} from "@/domain/needs";
 
+/** One line of a recipe, for the recipe's own number of servings. */
+export type Line = Omit<Use, "isSide"> & {
+  usableFraction: number;
+  neverBuy: boolean;
+};
 export type ListedRecipe = {
   id: string;
   title: string;
@@ -19,22 +24,51 @@ export type ListedRecipe = {
   /** One rating per person, -1 to 2. */
   ratings: number[];
   lastCookedOn: string | null;
-  parts: { id: string; takes: Takes }[];
-};
-/** A meal from today on that will be cooked. */
-export type SoonMeal = {
-  date: string;
-  slot: Slot;
-  recipeId: string;
-  /** Recipe part -> how much of its amount is cooked. */
-  factors: Map<string, number>;
+  lines: Line[];
 };
 export type RecipeRow = {
   id: string;
   name: string;
   minutes: number | null;
-  allAtHome: boolean;
+  /** Its foods, for the next meal it is planned for, else for everybody. */
+  needs: Need[];
 };
+
+/** What a recipe takes for so many people, each food once. */
+export function usesOf(
+  { lines, servings }: Pick<ListedRecipe, "lines" | "servings">,
+  people: number,
+): Use[] {
+  const factor = people / servings;
+  const foods = Map.groupBy(
+    lines.filter(({ neverBuy }) => !neverBuy),
+    ({ productId }) => productId,
+  );
+  return [...foods.values()].flatMap((same) => {
+    const [first] = same;
+    if (!first) return [];
+    const { usableFraction, neverBuy: _, ...food } = first;
+    const known = same.flatMap(({ grams }) => (grams === null ? [] : [grams]));
+    return [
+      {
+        ...food,
+        grams: known.length
+          ? (known.reduce((a, b) => a + b, 0) * factor) / usableFraction
+          : null,
+        isOpen: same.some(({ isOpen }) => isOpen),
+        isOptional: same.every(({ isOptional }) => isOptional),
+        isSide: false,
+      },
+    ];
+  });
+}
+
+/** The remark beside a dish: "all at home", "3 to buy", or nothing if nobody can say. */
+export function homeRemark(needs: Need[]): string | undefined {
+  const missing = toBuy(needs);
+  if (missing > 0) return `${missing} to buy`;
+  return isAllAtHome(needs) ? "all at home" : undefined;
+}
 
 const DAYS = 30;
 const daysBetween = (from: string, to: string) =>
@@ -51,61 +85,50 @@ function appeal(recipe: ListedRecipe, today: string): number {
   return since / DAYS + liked / 2;
 }
 
-const takenBy = (recipe: ListedRecipe, meal: SoonMeal): Amounts =>
-  recipe.parts.reduce<Amounts>(
-    (sum, part) =>
-      addTo(sum, amountsOf(part.takes, meal.factors.get(part.id) ?? 1)),
-    new Map(),
-  );
-
 export function recipeRows(input: {
   recipes: ListedRecipe[];
-  soon: SoonMeal[];
-  stock: Stock;
+  planned: MealUse[];
+  stock: InStock[];
   today: string;
   /** How many people usually eat. */
   people: number;
+  /** The meal that gets another dish: its food is free again. */
+  insteadOf?: string | null;
 }): RecipeRow[] {
-  const { recipes, today, people } = input;
+  const { recipes, planned, stock, today, people, insteadOf = null } = input;
   const byId = new Map(recipes.map((recipe) => [recipe.id, recipe]));
-  const soon = input.soon.toSorted(
-    (a, b) =>
-      a.date.localeCompare(b.date) ||
-      SLOTS.indexOf(a.slot) - SLOTS.indexOf(b.slot),
+  // In the order of the meals, each recipe with the first one.
+  const next = new Map<string, Need[]>();
+  const recipeOf = new Map(
+    planned.map(({ mealId, recipeId }) => [mealId, recipeId]),
   );
-  const there = surelyThere(input.stock);
-  let before: Amounts = new Map();
-  const planned = new Map<string, boolean>();
-  for (const meal of soon) {
-    const recipe = byId.get(meal.recipeId);
-    if (!recipe) continue;
-    const needed = takenBy(recipe, meal);
-    if (!planned.has(recipe.id))
-      planned.set(recipe.id, isAllAtHome(needed, there, before));
-    before = addTo(before, needed);
+  for (const [mealId, needs] of needsByMeal(planned, stock).byMeal) {
+    const id = recipeOf.get(mealId);
+    if (id && !next.has(id)) next.set(id, needs);
   }
-  const row = (recipe: ListedRecipe, allAtHome: boolean): RecipeRow => ({
+  const row = (recipe: ListedRecipe, needs: Need[]): RecipeRow => ({
     id: recipe.id,
     name: recipe.shortTitle ?? recipe.title,
     minutes: recipe.minutes,
-    allAtHome,
+    needs,
   });
   return [
-    ...[...planned].flatMap(([id, allAtHome]) => {
+    ...[...next].flatMap(([id, needs]) => {
       const recipe = byId.get(id);
-      return recipe ? [row(recipe, allAtHome)] : [];
+      return recipe ? [row(recipe, needs)] : [];
     }),
     ...recipes
-      .filter((recipe) => !planned.has(recipe.id))
+      .filter((recipe) => !next.has(recipe.id))
       .toSorted(
         (a, b) =>
           appeal(b, today) - appeal(a, today) || a.title.localeCompare(b.title),
       )
-      .map((recipe) => {
-        const takes = recipe.parts.flatMap((part) => part.takes);
-        const needed = amountsOf(takes, people / recipe.servings);
-        return row(recipe, isAllAtHome(needed, there, before));
-      }),
+      .map((recipe) =>
+        row(
+          recipe,
+          needsOfDish(usesOf(recipe, people), planned, stock, insteadOf),
+        ),
+      ),
   ];
 }
 

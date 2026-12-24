@@ -13,9 +13,9 @@ This follows the calm layout (DECISIONS 44 and 46) and DECISIONS 36 to 42, which
 5. **One shared list,** by shop, then by aisle. Nothing is assigned to a person.
 6. **Doubt changes the name, not the decoration.** An unsure photo result says "cheese", not "cheddar, 60%".
 7. **AI and imports make drafts.** Only Save stores them.
-8. **Cut words.** Don't explain buttons, justify suggestions or repeat a status per person.
+8. **Cut words, not facts.** Don't explain buttons, justify suggestions or repeat a status per person. But never leave a question open: how much, what for, who, what is in it (owner).
 
-**Word rule.** "Protein", "kcal", "carbs", "target", "short" and "enough" appear only on the Nutrition page, in a label review and in an opened Nutrition section. The exception is "High protein", a recipe filter and an Ask AI switch, both off by default. A test should search all other screens.
+**Word rule.** "Protein", "kcal", "carbs", "target", "short" and "enough" appear only on the Nutrition page, in a label review, at the end of the page of a dish and in an opened Nutrition section. The exception is "High protein", a recipe filter and an Ask AI switch, both off by default. A test should search all other screens.
 
 ## 2. Places
 
@@ -24,12 +24,12 @@ Three tabs: Meals, Shopping, At home. Tonight and the next days share the Meals 
 | Place | Is for | Shows | Leaves out |
 |---|---|---|---|
 | **Meals** | Knowing what's for dinner, then seeing and changing the next days | Tonight's dish, minutes, who is out, Cook. Then three dish names per day, dinner in bold. The first empty day is one short row, "Plan more days". At the end: Earlier meals, Recipes, Nutrition | Badges, verdicts, "did you eat this?", month grid |
-| **Change a meal** | Swapping a meal nobody wants, or saying who is out | Today's choice and four others, "Eating out" for everyone, a search field, then the three names | Reasons, ingredient lists, questions about what they will eat |
+| **Change a meal** | Swapping a meal nobody wants, or saying who is out | Today's choice and four others, each with what it is made of and what has to be bought, "Eating out" for everyone, a search field, then the three names | Reasons, full ingredient lists, questions about what they will eat |
 | **Something was different** | Correcting a meal, today or earlier | Per person: ate less, ate more, ate nothing, something else | Nutrition numbers |
 | **Cook** | Working in the kitchen | One step per screen: a short title, the text with its amounts, a timer | Everything else |
 | **Plates** | Serving three different amounts | One small table: foods down, people across, grams in each cell, plus the side | Totals, people who are away |
-| **Recipes** | Browsing what the household cooks | Planned soon first, then liked and not had lately. Dish, minutes, what is at home | Placeholders for missing photos |
-| **Recipe** | Deciding and cooking | Ingredients, steps, source. Tonight's dish has Start cooking and Serve, any other has Plan it. Last, a closed Nutrition section | "Not for a while" and "Remove from Recipes", which stand at the end of Edit |
+| **Recipes** | Browsing what the household cooks | Planned soon first, then liked and not had lately. Dish, minutes, what it is made of, "all at home" or "3 to buy" | Placeholders for missing photos |
+| **Recipe** | Deciding and cooking | Ingredients, each "at home" or "to buy", steps, source. Then what each person gets from it: calories, protein, carbs, fat. Tonight's dish has Start cooking and Serve, any other has Plan it. Last, a closed Nutrition section | "Not for a while" and "Remove from Recipes", which stand at the end of Edit |
 | **Add a recipe** | Getting a recipe in | One field for a link, a dish or a wish, with the camera beside it | Five separate choices |
 | **Shopping** | Buying what is missing | Section 4 | Prices, claims about a shop's stock |
 | **At home** | Knowing what there is | "Use soon", then fridge, freezer, cupboard. "Still there?" and "nearly empty" only where true | Expiry countdowns |
@@ -47,7 +47,7 @@ Three tabs: Meals, Shopping, At home. Tonight and the next days share the Meals 
 - A list from "1 day" to "7 days", each with its last date. One tap fills them with three meals a day that fit everyone. Any meal can then be changed.
 
 **Replace**
-- One line per option: minutes on the left, a short dish name, and "all at home" only where true.
+- Per option: minutes on the left, a short dish name, "all at home" or "3 to buy" on the right, and below the name one small line with its main foods: "Ground beef, corn tortillas, avocados". The dish of today leads to its recipe.
 - A tap swaps the dish in place, and no row moves. The message offers "Undo". The row of the old dish now says "Not for a while" where its circle was: that hides the dish for 30 days (mine). A tap on its name takes it back.
 - Portions, sides and an open shopping list follow by themselves.
 - **Rows stay where they are while a sheet is open**, so that a second tap in the same place changes nothing else. "Plan it" offers the next day when it is opened again, "all at home" is what was true when the sheet opened, and before the first dish the room of "Who eats at home?" stays empty.
@@ -55,9 +55,9 @@ Three tabs: Meals, Shopping, At home. Tonight and the next days share the Meals 
 **Trade places.** Not in the first version; choosing the two dishes again does the same (mine).
 
 **Eating out**
-- **One person:** the dish stays and says "Lukasz eats out". The other plates don't change; less is cooked.
+- **One person:** the dish stays and says "without Lukasz". The other plates don't change; less is cooked.
 - **Everyone:** the row stays and says "Eating out" and never looks forgotten. Choosing a dish brings the meal back.
-- **One word for being away: "out".** "Eating out", "Filip out", "Ate out". The remark says who is out, not who is at home; if only one person is at home, "only Ewa". If nobody is out though somebody usually is: "Filip at home", or "everyone at home".
+- **A remark about a meal reads as part of the dish:** "Beef tacos, without Filip"; if only one person is at home, "only Ewa". "Filip out" was cryptic (owner). For the whole meal, in messages and about the past it is a sentence: "Eating out", "Filip eats out on Thursday", "Ate out". If nobody is out though somebody usually is: "Filip at home", or "everyone at home".
 - Somebody ate another dish: Earlier meals shows only the name, "Filip". The sheet says what it was. Different stories in one meal, being out included: only the names, "Lukasz and Filip".
 - The name of a dish on Meals and Earlier meals is never cut. Beside a long remark it goes on in a second line.
 - An absence that repeats, such as school lunch, is set once in Household under "Usually out", with a usual size (small, normal, big). Days show only exceptions (mine).
@@ -89,6 +89,8 @@ Three tabs: Meals, Shopping, At home. Tonight and the next days share the Meals 
 - Every item has a shop, suggested if need be. A suggestion looks like any other item.
 
 **Adding an item.** No message, and the page stands still while more is typed. When the field is left, the last item comes into view, once. "Edit" takes it away again.
+
+**What it is for (owner).** Below each item one small line with the meals that miss it if nobody buys it: "Beef tacos Thu, Chili Sat". What a dish can do without says so. The line is there from the start and does not change with a tick. The sheet of an item lists those meals; a tap on one offers another dish.
 
 **Moving an item.** "Edit" turns the checks into "Move". Tap an item, then the shop. The app remembers it.
 

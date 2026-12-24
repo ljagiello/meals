@@ -1,0 +1,221 @@
+// What a dish takes, and whether that is at home: for "To buy" on a dish, for the list of recipes and for what a line of the
+// shopping list is for. The one place that decides it in the app; private.home_check() decides the same for a whole list. Pure.
+import { SLOTS, type Slot } from "./drafts.ts";
+
+/** One food of one dish. */
+export type Use = {
+  productId: string;
+  name: string;
+  aisle: string;
+  /** In 100 g. null = not known. */
+  kcal: number | null;
+  /** As bought, with peel and core. null = "to taste", unless isOpen. */
+  grams: number | null;
+  /** Nobody has said how much yet. */
+  isOpen: boolean;
+  isStaple: boolean;
+  isOptional: boolean;
+  /** Yogurt or bread beside somebody's plate. */
+  isSide: boolean;
+};
+export type MealUse = Use & {
+  mealId: string;
+  date: string;
+  slot: Slot;
+  dish: string;
+  recipeId: string | null;
+};
+/** One row of the view stock_amounts. */
+export type InStock = {
+  productId: string;
+  /** null = it is there, nobody knows how much. */
+  estG: number | null;
+  lowG: number;
+  highG: number | null;
+  isLow: boolean;
+  isStale: boolean;
+};
+
+/** maybe = it was there, but nobody can say whether it is enough; or a pinch of something that was never written down. */
+export type FoodState = "home" | "maybe" | "buy";
+export type Need = Use & { state: FoodState };
+
+/** Grams that other meals take out of the same kitchen. Infinity = one of them takes some, and nobody knows how much. */
+export type Taken = Map<string, number>;
+
+function stateOf(use: Use, rows: InStock[], before: number): FoodState {
+  const isUnsure = use.isOpen || before === Number.POSITIVE_INFINITY;
+  const taken = Number.isFinite(before) ? before : 0;
+  const grams = use.grams ?? 0;
+  if (rows.length === 0)
+    return use.isStaple || (grams === 0 && !use.isOpen) ? "maybe" : "buy";
+  const there = rows.filter(({ estG }) => estG === null || estG > 0);
+  if (there.length === 0) return "buy";
+  const low = rows.reduce((sum, r) => sum + (r.isStale ? 0 : r.lowG), 0);
+  const isOpenEnded = rows.some(({ highG }) => highG === null);
+  const high = rows.reduce((sum, { highG }) => sum + (highG ?? 0), 0);
+  const wanted = 0.95 * grams;
+  if (grams > 0 && !isOpenEnded && Math.max(0, high - taken) < wanted)
+    return "buy";
+  if (use.isStaple && there.every(({ isLow }) => isLow)) return "buy";
+  if (isUnsure || (grams > 0 && Math.max(0, low - taken) < wanted))
+    return "maybe";
+  return there.every(({ isStale }) => isStale) ? "maybe" : "home";
+}
+
+const byProduct = (stock: InStock[]) =>
+  Map.groupBy(stock, ({ productId }) => productId);
+
+/** The foods of one dish, each with where it is. `taken` = what the meals before it take. */
+export function needsOf(uses: Use[], stock: InStock[], taken: Taken): Need[] {
+  const rows = byProduct(stock);
+  return uses.map((use) => ({
+    ...use,
+    state: stateOf(
+      use,
+      rows.get(use.productId) ?? [],
+      taken.get(use.productId) ?? 0,
+    ),
+  }));
+}
+
+const inOrder = (a: MealUse, b: MealUse) =>
+  a.date.localeCompare(b.date) || SLOTS.indexOf(a.slot) - SLOTS.indexOf(b.slot);
+
+/** Every planned meal with its foods. The first meal takes first, so a later one may miss what is at home now. */
+export function needsByMeal(
+  uses: MealUse[],
+  stock: InStock[],
+): { byMeal: Map<string, Need[]>; taken: Taken } {
+  const byMeal = new Map<string, Need[]>();
+  const taken: Taken = new Map();
+  const meals = Map.groupBy(uses.toSorted(inOrder), ({ mealId }) => mealId);
+  for (const [mealId, own] of meals) {
+    byMeal.set(mealId, needsOf(own, stock, taken));
+    take(taken, own);
+  }
+  return { byMeal, taken };
+}
+function take(taken: Taken, uses: Use[]) {
+  for (const { productId, grams, isOpen } of uses)
+    taken.set(
+      productId,
+      (taken.get(productId) ?? 0) +
+        (isOpen ? Number.POSITIVE_INFINITY : (grams ?? 0)),
+    );
+}
+
+/**
+ * A dish that is not planned yet: what has to be bought if it is cooked besides everything that is planned. `insteadOf` = the meal
+ * it would replace, whose food is free again.
+ */
+export function needsOfDish(
+  dish: Use[],
+  planned: MealUse[],
+  stock: InStock[],
+  insteadOf: string | null = null,
+): Need[] {
+  const taken: Taken = new Map();
+  take(
+    taken,
+    planned.filter(({ mealId }) => mealId !== insteadOf),
+  );
+  return needsOf(dish, stock, taken);
+}
+
+/** How many foods have to be bought. What is only maybe there does not count, and nobody has to buy what is optional. */
+export const toBuy = (needs: Need[]): number =>
+  needs.filter(({ state, isOptional }) => state === "buy" && !isOptional)
+    .length;
+
+/** Nothing to buy and nothing to look for. Salt that nobody wrote down is no reason to doubt. */
+export function isAllAtHome(needs: Need[]): boolean {
+  const wanted = needs.filter(
+    ({ grams, isOpen, isOptional }) =>
+      !isOptional && (grams !== null || isOpen),
+  );
+  return wanted.length > 0 && wanted.every(({ state }) => state === "home");
+}
+
+/* ---------- what a dish is made of ---------- */
+
+/** How much of the dish it is, 0 to 1: by weight and by calories, because a salad is light and butter is small. */
+function shares(uses: Use[]): Map<string, number> {
+  const main = uses.filter(({ isSide }) => !isSide);
+  const kcal = (use: Use) => ((use.grams ?? 0) * (use.kcal ?? 0)) / 100;
+  const allG = main.reduce((sum, { grams }) => sum + (grams ?? 0), 0) || 1;
+  const allKcal = main.reduce((sum, use) => sum + kcal(use), 0) || 1;
+  return new Map(
+    main.map((use) => [
+      use.productId,
+      ((use.grams ?? 0) / allG + kcal(use) / allKcal) / 2,
+    ]),
+  );
+}
+
+/** "Ground beef, corn tortillas, cabbage": what somebody who does not know the dish wants to hear first. */
+export function madeOf(uses: Use[], count = 3): string {
+  const share = shares(uses);
+  const names = uses
+    .filter((use) => !use.isSide && use.aisle !== "spices_sauces")
+    .toSorted(
+      (a, b) => (share.get(b.productId) ?? 0) - (share.get(a.productId) ?? 0),
+    )
+    .slice(0, count)
+    .map(({ name }) => name.replace(/^canned /i, ""));
+  const text = names.join(", ").toLowerCase();
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** Herbs and the like: the dish can be cooked without them. Anything else is needed, baking powder too. */
+export const canDoWithout = (use: Use, dish: Use[]): boolean =>
+  use.isOptional ||
+  use.isSide ||
+  (use.aisle === "produce" &&
+    !use.isOpen &&
+    (shares(dish).get(use.productId) ?? 0) < 0.02);
+
+/* ---------- what a line of the shopping list is for ---------- */
+
+export type WhatFor = MealUse & { canDoWithout: boolean };
+/**
+ * The meals that miss this food if nobody buys it. `boughtG` = what this list has brought already: the answer is the same before and
+ * after the tick, so no row changes under the finger.
+ */
+export function whatFor(
+  productId: string,
+  uses: MealUse[],
+  stock: InStock[],
+  boughtG: number,
+): WhatFor[] {
+  const { byMeal } = needsByMeal(
+    uses.filter((use) => use.productId === productId),
+    stock.filter((row) => row.productId === productId).map(without(boughtG)),
+  );
+  const dishes = Map.groupBy(uses, ({ mealId }) => mealId);
+  return uses
+    .filter(
+      (use) =>
+        use.productId === productId &&
+        byMeal.get(use.mealId)?.[0]?.state !== "home",
+    )
+    .toSorted(inOrder)
+    .map((use) => ({
+      ...use,
+      canDoWithout: canDoWithout(use, dishes.get(use.mealId) ?? []),
+    }));
+}
+/** The first place gives, then the next. */
+function without(grams: number) {
+  let left = grams;
+  return (row: InStock): InStock => {
+    const minus = Math.min(left, row.estG ?? row.lowG);
+    left -= minus;
+    return {
+      ...row,
+      estG: row.estG === null ? null : row.estG - minus,
+      lowG: Math.max(0, row.lowG - minus),
+      highG: row.highG === null ? null : row.highG - minus,
+    };
+  };
+}
